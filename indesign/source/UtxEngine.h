@@ -1,0 +1,391 @@
+//========================================================================================
+//
+//  The engine's line loop, from the demo's engine.js: lines, modifiers, the
+//  single-line composer's choice of break and the paragraph composer.
+//
+//========================================================================================
+
+#ifndef __UtxEngine_h__
+#define __UtxEngine_h__
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "UtxSolver.h"
+
+/*	Plain C++ with no InDesign types, like UtxSolver, so it is tested outside
+	InDesign (indesign/tests). It follows engine.js, but only as far as the
+	plug-in has got: word spaces (no letter spacing, glyph scaling or width
+	axis yet), no hyphenation, and modifiers written in C++ until QuickJS
+	runs the demo's (plan-develop.md, section 6, steps 14 and 15).
+*/
+
+/** Word spacing as fractions of the space width, like InDesign's
+	Justification settings. Only desired applies to every line; modifiers
+	that justify read min and max. */
+struct UtxWordSpacing
+{
+	double min = 0.8;
+	double desired = 1.0;
+	double max = 1.33;
+};
+
+/** A break penalty this high forbids the break, as in TeX. */
+const double kUtxForbidden = 10000;
+
+/** Where a tentative line ends (engine.js's break candidate). */
+struct UtxBreakCandidate
+{
+	/** After a run of spaces, at the paragraph's end, at a forced line break
+		(InDesign's; the demo has none), or inside a word because nothing
+		else fits. */
+	enum Kind { kSpace, kEnd, kLineEnd, kInside };
+
+	Kind kind = kSpace;
+	/** The item after the line's last. */
+	int end = 0;
+	/** Where the next line starts in the paragraph's text. */
+	int charIndex = 0;
+	/** The break's own penalty, before the modifiers'. */
+	double penalty = 0.0;
+};
+
+/** A modifier's state from line to line, ctx.lineState, or from paragraph
+	to paragraph, ctx.state: a JSON object's text, empty for {}. It goes
+	through JSON, so it holds what JSON can. */
+typedef std::string UtxState;
+
+/** Where a line starts in its paragraph: its index, and the state the lines
+	before it left. */
+struct UtxLineStart
+{
+	int lineIndex = 0;
+	UtxState lineState;
+};
+
+/** A frame, or a column of one: where a story's lines go. */
+struct UtxFrame
+{
+	double x = 0.0;
+	double y = 0.0;
+	double width = 0.0;
+	double height = 0.0;
+};
+
+/** Text a modifier sets at the start of a line, such as a paragraph mark,
+	and fixed space after it (plan.md's lineStart). */
+struct UtxLead
+{
+	std::u16string text;
+	double space = 0.0;
+};
+
+/** What a modifier's hooks know about the line they are asked about. */
+/** The paragraph's type, ctx.style: the size and leading at its start, and
+	its word spacing. */
+struct UtxTextStyle
+{
+	double fontSize = 0.0;
+	double leading = 0.0;
+	bool autoLeading = false;
+	UtxWordSpacing wordSpacing;
+};
+
+/** A run of a paragraph's text in one size and leading, as styleRuns
+	(plan.md) gets and returns them: start and end index ctx.text. */
+struct UtxStyleRun
+{
+	int start = 0;
+	int end = 0;
+	/** In points; 0 for the text's own, where a modifier leaves it out. */
+	double fontSize = 0.0;
+	/** In points, unless autoLeading; 0 and not auto for the text's own. */
+	double leading = 0.0;
+	bool autoLeading = false;
+};
+
+struct UtxLineContext
+{
+	/** The line's index in its paragraph. */
+	int lineIndex = 0;
+	/** What the lines before it left, through LineEnd. */
+	UtxState lineState;
+	/** What the paragraphs before left, through ParagraphEnd. */
+	UtxState state;
+	bool isLastLine = false;
+	UtxSpan span;
+	/** The paragraph's text, UTF-16 as in InDesign and JavaScript, which
+		items' charIndex index into; null if not known. */
+	const std::u16string* text = nullptr;
+	/** The next paragraph's text; null if there is none. */
+	const std::u16string* nextText = nullptr;
+	/** The frame the line is in. */
+	UtxFrame frame;
+	/** The width of some text in the paragraph's style; null if not known. */
+	std::function<double(const std::u16string& text)> measure;
+	/** The paragraph's type; its fontSize 0 if not known. */
+	UtxTextStyle style;
+};
+
+struct UtxEvaluation;
+
+/** A modifier: hooks that change how lines are set (plan.md), as far as the
+	engine calls them. */
+class UtxModifier
+{
+public:
+	virtual ~UtxModifier() {}
+
+	/** @return the id it is chosen by, e.g. "justify". */
+	virtual const char* GetID() const = 0;
+
+	/** Changes the line's expansions: how far they may shrink and stretch. */
+	virtual void Glue(UtxSolverLine& line, const UtxLineContext& ctx) const {}
+
+	/** Where a line no pin holds goes: 0 at the span's start, 1 at its end.
+		@return false if the modifier doesn't say. */
+	virtual bool Align(const UtxSolverLine& line, const UtxLineContext& ctx, double* align) const { return false; }
+
+	/** Adds the modifier's pins, as one group. */
+	virtual void Pins(const UtxSolverLine& line, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups) const {}
+
+	/** @return what breaking at the candidate costs, added to its penalty;
+		kUtxForbidden or more forbids it, unless nothing else fits. */
+	virtual double BreakPenalty(const UtxBreakCandidate& candidate, const UtxLineContext& ctx) const { return 0.0; }
+
+	/** @return true if it has LineEnd, so a line's lineState depends on the lines before it. */
+	virtual bool HasLineEnd() const { return false; }
+
+	/** After a line is solved, with its positions: state for the next line,
+		merged over the other modifiers'. */
+	virtual UtxState LineEnd(const UtxEvaluation& evaluation, const UtxLineContext& ctx) const { return UtxState(); }
+
+	/** Narrows the span a line goes in, before it is fitted.
+		@param span IN-OUT the span, as the modifiers before left it.
+		@param remaining IN the items still to be set, from the line's first.
+		@return true if the modifier has the hook. */
+	virtual bool LineSpan(UtxSpan& span, const std::vector<UtxSolverItem>& remaining, const UtxLineContext& ctx) const { return false; }
+
+	/** Moves the paragraph's first baseline, before its first line, e.g.
+		onto the previous paragraph's last line.
+		@param baseline IN-OUT the baseline, as the modifiers before left it.
+		@param ctx IN the paragraph's: line 0, no line state, no span.
+		@return true if the modifier has the hook. */
+	virtual bool FirstBaseline(double& baseline, const UtxLineContext& ctx) const { return false; }
+
+	/** Text to set at the start of the line, after LineSpan.
+		@return true if it defines one. */
+	virtual bool LineStart(UtxLead& lead, const UtxLineContext& ctx) const { return false; }
+
+	/** @return true if it has PlaceLine. */
+	virtual bool HasPlaceLine() const { return false; }
+
+	/** After the paragraph's lines are chosen, before ParagraphEnd: may write
+		the line's meta, which ParagraphEnd reads. */
+	virtual void PlaceLine(UtxEvaluation& line, const UtxLineContext& ctx) const {}
+
+	/** @return true if it has ParagraphEnd, so it reads ctx.state too. */
+	virtual bool HasParagraphEnd() const { return false; }
+
+	/** @return true if it has StyleRuns. */
+	virtual bool HasStyleRuns() const { return false; }
+
+	/** Before the paragraph is set: restyles its runs, which cover its text
+		in order. ctx has no line.
+		@return false to keep them as they were. */
+	virtual bool StyleRuns(std::vector<UtxStyleRun>& runs, const UtxLineContext& ctx) const { return false; }
+
+	/** After a paragraph's last line: state for the next paragraphs.
+		@param lines IN the paragraph's lines, solved, in order. */
+	virtual UtxState ParagraphEnd(const std::vector<UtxEvaluation>& lines, const UtxLineContext& ctx) const { return UtxState(); }
+};
+
+/** A paragraph's modifiers, in stack order. */
+typedef std::vector<std::shared_ptr<const UtxModifier>> UtxModifierStack;
+
+/** @return the modifier with that id, or null if there is none. */
+std::shared_ptr<const UtxModifier> UtxFindModifier(const std::string& id);
+
+/** InDesign's paragraph alignments. */
+enum UtxAlignment
+{
+	kUtxAlignLeft,
+	kUtxAlignCenter,
+	kUtxAlignRight,
+	kUtxAlignJustifyLeft,
+	kUtxAlignJustifyCenter,
+	kUtxAlignJustifyRight,
+	kUtxAlignJustifyAll
+};
+
+/** The modifiers that set lines as an InDesign alignment does: the fallback
+	for a paragraph with no modifiers on. Justify, Center, and two that only
+	this fallback uses: flush right, and justify with the last line too.
+	Flush left is no modifiers. */
+UtxModifierStack UtxAlignmentStack(UtxAlignment alignment);
+
+/** Lets an expansion shrink and stretch as far as its limits allow, in all
+	its parts. stretch false leaves it shrinking only. */
+void UtxApplyLimits(UtxExpansion& expansion, bool shrink = true, bool stretch = true);
+
+/** A line of items set in span, with its word spaces as expansions at the
+	desired word spacing, each with its limits. With a lead, its items go
+	first (charIndex -1), then an "indent" expansion of the lead's space, as
+	engine.js's makeLine has them. */
+UtxSolverLine UtxMakeLine(const std::vector<UtxSolverItem>& items, const UtxSpan& span, const UtxWordSpacing& wordSpacing,
+						  const std::vector<UtxSolverItem>& lead = {}, double leadSpace = 0.0);
+
+/** The paragraph's first baseline: proposed, as each modifier's
+	FirstBaseline moves it in turn. */
+double UtxFirstBaseline(const UtxModifierStack& stack, double proposed, const UtxLineContext& ctx);
+
+/** @return the lead the earliest modifier with LineStart defines, if any. */
+bool UtxLeadOf(const UtxModifierStack& stack, const UtxLineContext& ctx, UtxLead& lead);
+
+/** A tentative line: the line after its modifiers' glue, and its solution. */
+struct UtxEvaluation
+{
+	UtxSolverLine line;
+	UtxSolution solution;
+	/** The solver can set it. */
+	bool fits = false;
+	/** Its break's penalty, with the modifiers', and whether that allows it. */
+	double penalty = 0.0;
+	bool allowed = true;
+	/** What its hooks were told. */
+	UtxLineContext ctx;
+	/** Free-form notes from PlaceLine, as JSON object text: plan.md's line.meta. */
+	UtxState meta;
+};
+
+/** Glue, align, pins and solve for one tentative line, and its break's
+	penalty if the candidate is given. */
+UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine& line, const UtxLineContext& ctx,
+							  const UtxBreakCandidate* candidate = nullptr);
+
+/** The span a line goes in: the slot's, as the modifiers' LineSpan narrow
+	it, each from the one before.
+	@param remaining IN the items still to be set, from the line's first. */
+UtxSpan UtxLineSpan(const UtxModifierStack& stack, const UtxSpan& slot, const std::vector<UtxSolverItem>& remaining,
+					const UtxLineContext& ctx);
+
+/** Runs the modifiers' LineEnd on a tentative line.
+	@return the next line's lineState: their results merged in order. */
+UtxState UtxFinishLine(const UtxModifierStack& stack, const UtxEvaluation& evaluation);
+
+/** @return true if a modifier in the stack has LineEnd: then setting a line
+	needs the lines before it in its paragraph. */
+bool UtxHasLineState(const UtxModifierStack& stack);
+
+/** Runs the modifiers' PlaceLine on each of a paragraph's lines, then their
+	ParagraphEnd after its last line, with ctx as engine.js gives it: the
+	last line's, with the line state it left.
+	@param lines IN the paragraph's lines, solved, in order.
+	@param before IN the state the paragraph started with.
+	@return the next paragraph's state: their results merged over before, so
+		a paragraph whose modifiers have no ParagraphEnd passes it on. In
+		engine.js, where every paragraph has the same stack, the results
+		replace it, which comes to the same. */
+UtxState UtxFinishParagraph(const UtxModifierStack& stack, std::vector<UtxEvaluation> lines, const UtxState& before);
+
+/** @return true if a modifier in the stack has ParagraphEnd: then setting
+	its lines needs the paragraphs before. A modifier that reads ctx.state
+	is taken to have one, as all the demo's do. */
+bool UtxHasParagraphState(const UtxModifierStack& stack);
+
+/** The single-line composer's choice among a line's possible ends, in
+	order: the longest allowed break that fits, or the allowed one before it,
+	whichever costs less with its penalty. A forbidden break is still taken
+	if no other fits.
+	@param count IN how many ends there are.
+	@param naturalWidth IN the natural width of the line up to end n, to
+		guess where to start looking.
+	@param width IN the span's width.
+	@param evaluate IN the tentative line up to end n.
+	@return the chosen end's index, or -1 if none fits.
+*/
+int UtxBestLine(int count, const std::function<double(int)>& naturalWidth, double width,
+				const std::function<const UtxEvaluation&(int)>& evaluate);
+
+/** One of a paragraph's lines, as the paragraph composer chose it. Its first
+	item is the previous line's end. */
+struct UtxBreak
+{
+	/** The slot it is set in: a tile of one of the paragraph's rows. */
+	int slot = 0;
+	/** The item after its last. */
+	int end = 0;
+	/** The span it is set in: its slot's, narrowed by LineSpan. */
+	UtxSpan span;
+};
+
+/** What the paragraph composer asks about a paragraph. Positions are item
+	indices, from 0 to count; a line goes from a position to one of its ends,
+	in a slot. Slots are counted from 0, the paragraph's first. */
+struct UtxParagraph
+{
+	int count = 0;
+	/** The ends a line from a position may have, in order. */
+	std::function<std::vector<int>(int from)> ends;
+	/** The natural width of a line, to guess where to start looking. */
+	std::function<double(int from, int end)> naturalWidth;
+	/** The span of a line from a position in a slot, as the line with that
+		index and line state (UtxLineSpan). */
+	std::function<UtxSpan(int from, int slot, const UtxLineStart& at)> span;
+	/** The tentative line from a position to an end, in a slot's span, as the
+		line with that index and line state. */
+	std::function<UtxEvaluation(int from, int end, int slot, const UtxSpan& span, const UtxLineStart& at)> evaluate;
+	/** The next line's line state after a tentative line (UtxFinishLine);
+		none if null. */
+	std::function<UtxState(const UtxEvaluation& evaluation)> finish;
+	/** The slot after a line ending at end in slot: the next one, or the
+		next row's first after a forced line break. */
+	std::function<int(int slot, int end)> next;
+	/** True if a slot nothing fits in may be left empty, the line going in
+		the next slot. */
+	std::function<bool(int slot)> maySkip;
+	/** The slot after a slot left empty, for a line from a position; it
+		must be greater than slot. Null: slot + 1. */
+	std::function<int(int slot, int from)> skip;
+	/** Whether a tentative line may go in the slot it was fitted in, and
+		where: in another slot, *to, when it is taller than the slot's row was
+		asked for, as the line height retry (plan.md) does; it is then fitted
+		again there. Null: every line goes in its slot.
+		@return false if it may not go in slot at all.
+	*/
+	std::function<bool(int slot, int from, int end, int* to)> refit;
+	/** Where a line ends that fits nowhere, in a span whose slot can't be
+		left empty. After from. */
+	std::function<int(int from, const UtxSpan& span)> overflow;
+	/** TeX's \tolerance. */
+	double tolerance = 200;
+	/** The first line's index and line state: not the paragraph's first
+		line if composing starts later in it. */
+	UtxLineStart start;
+};
+
+/** The paragraph composer: Knuth and Plass's total-fit line breaking, as in
+	TeX. Finds the breaks with the least total demerits over the paragraph.
+	Nodes are breaks reached in a given slot, as a given line, with a given
+	fitness and line state, since all of them change what the next line can be.
+	@return the lines, or none if no breaks reach the paragraph's end.
+*/
+std::vector<UtxBreak> UtxBreakParagraph(const UtxParagraph& paragraph);
+
+/** @return true if a modifier in the stack has StyleRuns. */
+bool UtxHasStyleRuns(const UtxModifierStack& stack);
+
+/** Each modifier's StyleRuns in order, each on the runs before it, as
+	engine.js does. What a modifier's runs leave out keeps the runs' before
+	it: text no run covers, and a run's size or leading left at 0. Runs with
+	the same size and leading side by side are joined.
+	@param given IN the text's own runs, covering its length characters in order.
+	@return runs covering the text in order, each with a size and leading.
+*/
+std::vector<UtxStyleRun> UtxRestyleRuns(const UtxModifierStack& stack, const std::vector<UtxStyleRun>& given, int length,
+										const UtxLineContext& ctx);
+
+#endif // __UtxEngine_h__
+// End, UtxEngine.h.

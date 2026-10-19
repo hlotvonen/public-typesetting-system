@@ -1,0 +1,115 @@
+//========================================================================================
+//
+//  A paragraph's settings for the engine: its modifiers and word spacing.
+//
+//========================================================================================
+
+#ifndef __UtxParagraphSettings_h__
+#define __UtxParagraphSettings_h__
+
+#include <functional>
+
+#include "UtxEngine.h"
+#include "UtxModifierUse.h"
+#include "UtxStackEditor.h"
+
+class IComposeScanner;
+class IPairKernDict;
+
+/** Gives the kerning dictionary for a kerning method, the class in the text's
+	kerning attribute. RecomposeHelper and RebuildHelper both provide one,
+	as GetPairKernDict().
+*/
+typedef std::function<IPairKernDict*(ClassID kerningMethod)> UtxKernDictionaries;
+
+/** A glyph of a lead (UtxLead), which has no character in the text. */
+struct UtxLeadGlyph
+{
+	Text::GlyphID glyph;
+	double width;
+};
+
+/** What the engine needs to know about a paragraph. */
+struct UtxParagraphSettings
+{
+	UtxModifierStack stack;
+	/** The state the paragraphs before left it, ctx.state; empty unless a
+		modifier has ParagraphEnd. */
+	UtxState state;
+	UtxWordSpacing wordSpacing;
+	/** Text index of the paragraph's start. */
+	TextIndex paragraphStart = 0;
+	/** The paragraph's text, one UTF-16 unit per text index, for modifiers
+		from the modifier files; empty for other stacks. */
+	std::u16string text;
+	/** The next paragraph's text, if there is one and a modifier has
+		ParagraphEnd (ctx.nextText). */
+	std::u16string nextText;
+	bool hasNextText = false;
+	/** The parcel the paragraph is composed in (ctx.frame). */
+	UtxFrame frame;
+	/** Widths in the paragraph's first font, and its glyphs for a lead:
+		ctx.measure, and what UtxLeadOf asks for. Null for stacks not from
+		the modifier files. */
+	std::function<double(const std::u16string& text)> measure;
+	std::function<std::vector<UtxLeadGlyph>(const std::u16string& text)> shape;
+	/** The size and leading at the paragraph's start, and its word spacing (ctx.style). */
+	UtxTextStyle style;
+	/** Where its modifiers resized its text (StyleRuns), in order: start and
+		end from paragraphStart, the size and the leading in points. Empty
+		unless a modifier has StyleRuns. */
+	std::vector<UtxStyleRun> restyled;
+};
+
+/** Gets the settings of the paragraph at index: the modifiers on in its
+	Untext modifiers attribute (UtxModifiersAttr.cpp), its own or its style's,
+	and the word spacing from its Justification settings. With no modifiers
+	on, the modifiers for InDesign's alignment (UtxAlignmentStack).
+	Modifiers come from the
+	demo's modifier files in the plug-in's Resources/modifiers (UtxScriptHost);
+	if those can't be loaded, from the C++ ones (UtxFindModifier).
+	@param composeScanner IN the story's scanner.
+	@param index IN a text index in the paragraph.
+	@param paragraphStart IN text index of the paragraph's start.
+	@param paragraphEnd IN text index after its end.
+	@param frame IN the parcel it is composed in, for ctx.frame.
+	With a modifier that has ParagraphEnd, the state the paragraphs before
+	leave it too (UtxStateBefore), which needs their lines' text read.
+	@param settings OUT the settings.
+	@return kFalse if the paragraph's style couldn't be read.
+*/
+bool16 UtxGetParagraphSettings(IComposeScanner* composeScanner, const UtxKernDictionaries& kernDictionaries,
+								TextIndex index, TextIndex paragraphStart, TextIndex paragraphEnd,
+								const UtxFrame& frame, UtxParagraphSettings& settings);
+
+/** Checks that each modifier in a stack can be found, with its params:
+	what the composer will use.
+	@param error OUT why one can't, if one can't.
+*/
+bool UtxCheckModifierStack(const std::vector<UtxModifierUse>& stack, std::string& error);
+
+/** @return the ids of the modifiers there are, from the modifier files or else the C++ ones. */
+std::vector<std::string> UtxModifierIDs();
+
+/** @return the modifiers there are, as the panel shows them: id, name and
+	params, from the modifier files; or else the C++ ones, without params. */
+std::vector<UtxModifierInfo> UtxModifierInfos();
+
+/** @return a parcel's content bounds as a frame: x, y, width, height. */
+UtxFrame UtxFrameOf(const PMRect& bounds);
+
+/** Runs the paragraph's StyleRuns, with its state and frame, and keeps
+	where they resized its text in settings.restyled. UtxGetParagraphSettings
+	does it; UtxStateBefore, once it has an earlier paragraph's state. A
+	modifier's "auto" leading is the text's auto leading factor times its size.
+*/
+void UtxRestyle(IComposeScanner* composeScanner, UtxParagraphSettings& settings);
+
+/** The settings, but for the state the paragraphs before leave it, the
+	frame and the runs its modifiers restyle: for looking back over them
+	(UtxStateBefore). */
+bool16 UtxGetParagraphStack(IComposeScanner* composeScanner, TextIndex index, TextIndex paragraphStart,
+							TextIndex paragraphEnd, UtxParagraphSettings& settings);
+
+#endif // __UtxParagraphSettings_h__
+// End, UtxParagraphSettings.h.

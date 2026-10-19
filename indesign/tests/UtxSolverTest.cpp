@@ -1,0 +1,412 @@
+//========================================================================================
+//
+//  Solver tests: tests/solver.test.mjs's cases, against UtxSolver. Run with
+//  indesign/tests/run.sh.
+//
+//========================================================================================
+
+#include "UtxSolver.h"
+#include "UtxTest.h"
+
+#include <algorithm>
+
+using namespace UtxTest;
+
+namespace
+{
+	std::string Id(const UtxPin& pin)
+	{
+		switch (pin.at)
+		{
+			case UtxPin::kStart: return "start";
+			case UtxPin::kEnd: return "end";
+			case UtxPin::kExpansion: return "expansion " + std::to_string(pin.index);
+			case UtxPin::kItem: return "item " + std::to_string(pin.index);
+		}
+		return "";
+	}
+
+	void Ids(const std::vector<UtxPin>& pins, const std::vector<std::string>& expected)
+	{
+		std::vector<std::string> ids;
+		for (const UtxPin& pin : pins)
+		{
+			ids.push_back(Id(pin));
+		}
+		if (ids != expected)
+		{
+			std::string text = "pins";
+			for (const std::string& id : ids)
+			{
+				text += " [" + id + "]";
+			}
+			Fail(text);
+		}
+	}
+
+	// A line from a pattern: each letter is 10 wide, each space 5.
+	UtxSolverLine Line(const std::string& pattern, double x0 = 0.0, double x1 = 100.0)
+	{
+		UtxSolverLine line;
+		for (char c : pattern)
+		{
+			UtxSolverItem item;
+			item.isSpace = c == ' ';
+			item.width = item.isSpace ? 5.0 : 10.0;
+			line.items.push_back(item);
+		}
+		int last = static_cast<int>(line.items.size()) - 1;
+		while (last >= 0 && line.items[last].isSpace)
+		{
+			last--;
+		}
+		for (int k = 0; k <= last; k++)
+		{
+			line.naturalWidth += line.items[k].width;
+		}
+		line.expansions = UtxFindExpansions(line.items);
+		line.span.x0 = x0;
+		line.span.x1 = x1;
+		return line;
+	}
+
+	UtxSolverLine Glue(UtxSolverLine line, double shrink, double stretch)
+	{
+		for (UtxExpansion& e : line.expansions)
+		{
+			e.shrink = shrink == kUtxInfinity ? kUtxInfinity : e.natural * shrink;
+			e.stretch = stretch == kUtxInfinity ? kUtxInfinity : e.natural * stretch;
+		}
+		return line;
+	}
+
+	UtxPin Pin(UtxPin::At at, int index, double x, bool required)
+	{
+		UtxPin pin;
+		pin.at = at;
+		pin.index = index;
+		pin.x = x;
+		pin.required = required;
+		return pin;
+	}
+
+	UtxPin Start(double x, bool required = false) { return Pin(UtxPin::kStart, 0, x, required); }
+	UtxPin End(double x, bool required = false) { return Pin(UtxPin::kEnd, 0, x, required); }
+	UtxPin ExpansionPin(int expansion, double x, bool required = false) { return Pin(UtxPin::kExpansion, expansion, x, required); }
+	UtxPin ItemPin(int item, double x, bool required = false) { return Pin(UtxPin::kItem, item, x, required); }
+
+	UtxExpansion Letter(int after, double shrink, double stretch, int priority = 0)
+	{
+		UtxExpansion e;
+		e.after = after;
+		e.count = 0;
+		e.kind = UtxExpansion::kLetter;
+		e.shrink = shrink;
+		e.stretch = stretch;
+		e.priority = priority;
+		return e;
+	}
+
+	double RaggedCost(double unused, double width)
+	{
+		return std::min(100.0 * std::pow(unused / (kUtxRagZone * width), 3.0), 10000.0);
+	}
+}
+
+int main()
+{
+	const double inf = kUtxInfinity;
+
+	Test("no pins: natural spacing from the span start", []
+	{
+		const UtxSolution s = UtxSolve(Line("ab cd", 20, 100), {});
+		Ok(s.feasible, "feasible");
+		NearAll(s.xs, {20, 30, 40, 45, 55});
+		Ok(s.kept.empty(), "kept");
+	});
+
+	Test("start and end pins justify the line", [&]
+	{
+		// Natural 45 in a span of 100: the one expansion grows from 5 to 60.
+		const UtxSolution s = UtxSolve(Glue(Line("ab cd"), 0, inf), {{Start(0), End(100)}});
+		Ok(s.feasible, "feasible");
+		NearAll(s.xs, {0, 10, 20, 80, 90});
+		Ok(s.kept.size() == 2, "kept");
+		Near(s.ratios[0], 12);
+	});
+
+	Test("a preferred group that can't be met is dropped whole", []
+	{
+		// Stretch to 2× natural isn't enough to fill 100.
+		const UtxSolution s = UtxSolve(Glue(Line("ab cd"), 0, 1), {{Start(0), End(100)}});
+		Ok(s.feasible, "feasible");
+		Ok(s.kept.empty(), "kept");
+		Ids(s.dropped, {"start", "end"});
+		NearAll(s.xs, {0, 10, 20, 25, 35});
+	});
+
+	Test("two groups pinning the same point keep it once", [&]
+	{
+		const UtxSolution s = UtxSolve(Glue(Line("ab cd"), 0, inf), {{Start(0), End(100)}, {Start(0)}});
+		Ok(s.kept.size() == 2, "kept");
+		Ok(s.dropped.empty(), "dropped");
+	});
+
+	Test("a later group that conflicts with an earlier one is dropped", [&]
+	{
+		const UtxSolution s = UtxSolve(Glue(Line("ab cd"), 0, inf), {{Start(0), End(100)}, {End(90)}});
+		Ids(s.kept, {"start", "end"});
+		Ids(s.dropped, {"end"});
+	});
+
+	Test("required pins decide feasibility", []
+	{
+		// Expansion 0 centered at 50: "ab" (20) left of it fits, natural spacing.
+		const UtxSolution fits = UtxSolve(Line("ab cd"), {{ExpansionPin(0, 50, true)}});
+		Ok(fits.feasible, "fits");
+		NearAll(fits.xs, {27.5, 37.5, 47.5, 52.5, 62.5});
+		// At x 10 the left half (20 + 2.5) sticks out of the span.
+		const UtxSolution fails = UtxSolve(Line("ab cd"), {{ExpansionPin(0, 10, true)}});
+		Ok(!fails.feasible, "fails");
+	});
+
+	Test("a required item pin places the item's center", []
+	{
+		const UtxSolution s = UtxSolve(Line("ab cd"), {{ItemPin(3, 50, true)}});
+		Ok(s.feasible, "feasible");
+		Near(s.xs[3] + 5, 50);
+	});
+
+	Test("with infinite stretch, only infinite expansions stretch", [&]
+	{
+		UtxSolverLine l = Line("ab cd ef");
+		l.expansions[0].stretch = inf;
+		l.expansions[1].stretch = 100;
+		const UtxSolution s = UtxSolve(l, {{Start(0), End(100)}});
+		// Natural 70, so expansion 0 takes all 30.
+		NearAll(s.xs, {0, 10, 20, 55, 65, 75, 80, 90});
+	});
+
+	Test("an overflowing line is fully shrunk and infeasible", []
+	{
+		// Natural 80 in a span of 50; spaces may shrink by half, to 75.
+		const UtxSolution s = UtxSolve(Glue(Line("abc de fg", 0, 50), 0.5, 0), {});
+		Ok(!s.feasible, "infeasible");
+		NearAll(s.xs, {0, 10, 20, 30, 32.5, 42.5, 52.5, 55, 65});
+	});
+
+	Test("a line that fits by shrinking is shrunk only as much as needed", []
+	{
+		// Natural 80 in a span of 72: 8 of the 10 shrinkable points are used.
+		const UtxSolution s = UtxSolve(Glue(Line("abc de fg", 0, 72), 1, 0), {});
+		Ok(s.feasible, "feasible");
+		Near(s.xs[8] + 10, 72);
+	});
+
+	Test("align places a line no pin holds", [&]
+	{
+		UtxSolverLine centered = Line("ab cd");
+		centered.align = 0.5;
+		Near(UtxSolve(centered, {}).xs[0], (100 - 45) / 2.0);
+		UtxSolverLine right = Line("ab cd", 20, 100);
+		right.align = 1;
+		Near(UtxSolve(right, {}).xs[4] + 10, 100);
+		// Pins win over align.
+		UtxSolverLine pinned = Glue(Line("ab cd"), 0, inf);
+		pinned.align = 0.5;
+		Near(UtxSolve(pinned, {{Start(0), End(100)}}).xs[0], 0);
+	});
+
+	Test("align doesn't move an overflowing line off the span start", []
+	{
+		UtxSolverLine l = Line("abc de fg", 0, 50);
+		l.align = 1;
+		Near(UtxSolve(l, {}).xs[0], 0);
+	});
+
+	Test("pins out of order are infeasible", [&]
+	{
+		const UtxSolution s = UtxSolve(Glue(Line("ab cd"), 1, inf), {{Start(60, true), End(40, true)}});
+		Ok(!s.feasible, "infeasible");
+	});
+
+	Test("an expansion without items (letterspacing) stretches between two letters", [&]
+	{
+		UtxSolverLine l = Line("ab");
+		l.expansions.push_back(Letter(0, 0, inf));
+		const UtxSolution s = UtxSolve(l, {{Start(0), End(100)}});
+		Ok(s.feasible, "feasible");
+		NearAll(s.xs, {0, 90});
+	});
+
+	Test("a pin on a zero-width expansion lands between its letters", []
+	{
+		UtxSolverLine l = Line("abcd");
+		l.expansions.push_back(Letter(1, 0, 0));
+		const UtxSolution s = UtxSolve(l, {{ExpansionPin(0, 50, true)}});
+		NearAll(s.xs, {30, 40, 50, 60});
+	});
+
+	Test("cost: a ragged line costs the badness of its unused width, except the last line", []
+	{
+		// Natural 90 in 100: 10 unused.
+		Near(UtxSolve(Line("abc def gh"), {}).cost.total, RaggedCost(10, 100));
+		// Natural 45 in 100: 55 unused, over twice the rag zone.
+		Near(UtxSolve(Line("ab cd"), {}).cost.total, RaggedCost(55, 100));
+		Near(UtxSolve(Line("ab cd"), {}, true).cost.total, 0);
+	});
+
+	Test("cost: shrinking costs its badness", []
+	{
+		// 8 of 10 shrinkable points used: ratio 0.8.
+		const UtxSolution s = UtxSolve(Glue(Line("abc de fg", 0, 72), 1, 0), {});
+		Near(s.cost.glue, 100 * std::pow(0.8, 3));
+		Near(s.cost.ragged, 0);
+	});
+
+	Test("cost: infinite stretch is measured against natural width", [&]
+	{
+		// Natural 70 in 80: the two spaces (10) grow by 10, ratio 1.
+		const UtxSolution s = UtxSolve(Glue(Line("ab cd ef", 0, 80), 0, inf), {{Start(0), End(80)}});
+		Near(s.cost.total, 100);
+		// Very loose lines aren't capped, so they can still be told apart: the
+		// one space grows by 55, 11 times its width.
+		const UtxSolution loose = UtxSolve(Glue(Line("ab cd"), 0, inf), {{Start(0), End(100)}});
+		Near(loose.cost.total, 100 * std::pow(11.0, 3));
+	});
+
+	Test("cost: a dropped group adds a penalty", []
+	{
+		const UtxSolution s = UtxSolve(Glue(Line("ab cd"), 0, 1), {{Start(0), End(100)}});
+		Near(s.cost.dropped, kUtxDroppedPenalty);
+		Near(s.cost.total, kUtxDroppedPenalty + RaggedCost(55, 100));
+	});
+
+	Test("cost: a pinned axis counts the unused width on both sides", []
+	{
+		// "ab" and "cd" (20 each) around a space pinned at 50: 27.5 free on each side.
+		const UtxSolution s = UtxSolve(Line("ab cd"), {{ExpansionPin(0, 50, true)}});
+		Near(s.cost.ragged, RaggedCost(55, 100));
+	});
+
+	Test("overstretch: TeX's glue stretches past its stretch, at a badness over 100", []
+	{
+		// Natural 70 in 100; each space stretches 5, but the line needs 30.
+		const UtxSolution hard = UtxSolve(Glue(Line("ab cd ef"), 0, 1), {{Start(0), End(100)}});
+		Ok(hard.kept.empty(), "hard kept");
+		UtxSolverLine l = Glue(Line("ab cd ef"), 0, 1);
+		for (UtxExpansion& e : l.expansions)
+		{
+			e.overstretch = true;
+		}
+		const UtxSolution soft = UtxSolve(l, {{Start(0), End(100)}});
+		Ok(soft.kept.size() == 2, "soft kept");
+		NearAll(soft.xs, {0, 10, 20, 40, 50, 60, 80, 90});
+		Near(soft.cost.glue, 100 * std::pow(3.0, 3));
+	});
+
+	Test("overstretch: hard expansions take their full stretch, soft ones the rest", []
+	{
+		UtxSolverLine l = Glue(Line("ab cd ef"), 0, 1);
+		l.expansions[0].overstretch = true;
+		const UtxSolution s = UtxSolve(l, {{Start(0), End(100)}});
+		// Expansion 1 grows by its 5, expansion 0 by the other 25.
+		NearAll(s.xs, {0, 10, 20, 50, 60, 70, 80, 90});
+	});
+
+	Test("fitness classes follow TeX: tight, decent, loose, very loose", []
+	{
+		const auto justified = [](double x1, double shrink, double stretch)
+		{
+			return UtxSolve(Glue(Line("ab cd ef", 0, x1), shrink, stretch), {{Start(0), End(x1)}});
+		};
+		// Shrink 8 of 10: badness 51, tight.
+		Ok(justified(62, 1, 0).fitness == 0, "tight");
+		Ok(UtxSolve(Line("ab cd"), {}).fitness == 1, "decent");
+		// Stretch 8 of 10: loose. Past its stretch: very loose.
+		Ok(justified(78, 0, 1).fitness == 2, "loose");
+		UtxSolverLine l = Glue(Line("ab cd ef", 0, 90), 0, 1);
+		for (UtxExpansion& e : l.expansions)
+		{
+			e.overstretch = true;
+		}
+		Ok(UtxSolve(l, {{Start(0), End(90)}}).fitness == 3, "very loose");
+	});
+
+	Test("priorities: lower priorities stretch first", []
+	{
+		// Natural 70 in 78: the space expansion (priority 0) can take 5, the
+		// letterspacing (priority 1) the other 3.
+		UtxSolverLine l = Line("ab cd ef", 0, 78);
+		l.expansions[0].stretch = 5;
+		l.expansions[1].stretch = 0;
+		l.expansions.push_back(Letter(0, 0, 100, 1));
+		const UtxSolution s = UtxSolve(l, {{Start(0), End(78)}});
+		NearAll(s.widths, {10, 5, 3});
+		Near(s.xs[1], 13);
+	});
+
+	Test("letterspacing may shrink below zero", []
+	{
+		UtxSolverLine l = Line("abcd", 0, 37);
+		for (int after : {0, 1, 2})
+		{
+			l.expansions.push_back(Letter(after, 2, 0, 1));
+		}
+		const UtxSolution s = UtxSolve(l, {{Start(0), End(37)}});
+		Ok(s.feasible, "feasible");
+		NearAll(s.xs, {0, 9, 18, 27});
+	});
+
+	Test("a glyph that is its own expansion: parts by priority, and pins at its center", []
+	{
+		// "ab" with b scalable: a width part (priority 2, up to 4) before a scale
+		// part (priority 3, up to 10). Natural 20 in 26 needs 6: 4 + 2.
+		UtxSolverLine l = Line("ab", 0, 26);
+		UtxExpansion glyph;
+		glyph.after = 0;
+		glyph.count = 1;
+		glyph.kind = UtxExpansion::kGlyph;
+		glyph.natural = 10;
+		glyph.stretch = 4;
+		glyph.priority = 2;
+		UtxExpansionPart scale;
+		scale.priority = 3;
+		scale.stretch = 10;
+		glyph.more.push_back(scale);
+		l.expansions.push_back(glyph);
+		const UtxSolution s = UtxSolve(l, {{Start(0), End(26)}});
+		NearAll(s.widths, {16});
+		NearAll(s.parts[0], {4, 2});
+		// Pinning b's center at 50 places the glyph expansion's center there.
+		const UtxSolution pinned = UtxSolve(Line("ab"), {{ItemPin(1, 50, true)}});
+		Near(pinned.xs[1] + 5, 50);
+		UtxSolverLine own = Line("ab");
+		UtxExpansion wide;
+		wide.after = 0;
+		wide.count = 1;
+		wide.kind = UtxExpansion::kGlyph;
+		wide.natural = 12;
+		own.expansions.push_back(wide);
+		own.naturalWidth = 22;
+		const UtxSolution scaled = UtxSolve(own, {{ItemPin(1, 50, true)}});
+		Near(scaled.xs[1] + 6, 50);
+	});
+
+	Test("overstretch without any stretch shares by natural width, infinitely bad", []
+	{
+		UtxSolverLine l = Line("ab cd ef");
+		for (UtxExpansion& e : l.expansions)
+		{
+			e.overstretch = true;
+		}
+		const UtxSolution s = UtxSolve(l, {{Start(0), End(100)}});
+		NearAll(s.widths, {20, 20});
+		// The two spaces (10) grow by 30: 10000 plus a ratio of 3 against natural.
+		Near(s.cost.total, 10000 + 100 * std::pow(3.0, 3));
+	});
+
+	return Finish();
+}
+
+// End, UtxSolverTest.cpp.

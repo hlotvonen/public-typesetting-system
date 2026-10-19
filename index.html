@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hookable Composer</title>
+<style>
+  html, body { height: 100%; margin:0;}
+  body {
+    display: grid;
+    grid-template-columns: minmax(18rem, 24rem) 1fr;
+    grid-template-areas: "controls output";
+    align-items: start;
+    font-family: monospace;
+    font-size: 9pt;
+  }
+  #controls { background:#eee; grid-area: controls; display: grid; overflow: auto; height: 100%;}
+  #output { grid-area: output; overflow: auto; height: 100%; }
+
+  fieldset {
+    background:white;
+  }
+  .field {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "label input";
+  }
+  .field > span { grid-area: label; }
+  .field > :not(span) { grid-area: input; }
+  .field.range {
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "label value" "input input";
+  }
+  .field.range > output { grid-area: value; }
+
+  #text { width: 100%; box-sizing: border-box; }
+
+  #stack { display: grid; padding:0; margin:0;}
+  #stack li { border-top:1px solid peachpuff;}
+  .modifier {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    grid-template-areas:
+      "enable up down"
+      "params params params";
+  }
+  .modifier > .enable { grid-area: enable; }
+  .modifier > .up { grid-area: up; }
+  .modifier > .down { grid-area: down; }
+  .modifier > .params { grid-area: params; display: grid; }
+
+  /* Justification: one row per means, minimum / desired / maximum. */
+  .justification {
+    display: grid;
+    grid-template-columns: 1fr repeat(3, 4.5rem);
+    grid-template-areas: "label min desired max";
+  }
+  .justification > input { width: 100%; box-sizing: border-box; }
+</style>
+</head>
+<body>
+<form id="controls">
+  <fieldset>
+    <legend>Text</legend>
+    <textarea id="text" rows="14" spellcheck="false">Call me Ishmael. Some years ago, never mind how long precisely, having little or no money in my purse, and nothing particular to interest me on shore, I thought I would sail about a little and see the watery part of the world.
+It is a way I have of driving off the spleen and regulating the circulation. Whenever I find myself growing grim about the mouth; whenever it is a damp, drizzly November in my soul; then, I account it high time to get to sea as soon as I can.
+This is my substitute for pistol and ball.
+
+There now is your insular city of the Manhattoes, belted round by wharves as Indian isles by coral reefs; commerce surrounds it with her surf.</textarea>
+  </fieldset>
+
+  <fieldset>
+    <legend>Font</legend>
+    <label class="field"><span>Bundled</span>
+      <select id="bundledFont">
+        <option value="fonts/EBGaramond.ttf" selected>EB Garamond</option>
+        <option value="fonts/NotoSerif-wdth-wght.ttf">Noto Serif (width axis)</option>
+      </select>
+    </label>
+    <label class="field"><span>OTF or TTF</span><input type="file" id="font" accept=".otf,.ttf,font/otf,font/ttf"></label>
+    <output id="fontName"></output>
+  </fieldset>
+
+  <fieldset>
+    <legend>Frame</legend>
+    <label class="field"><span>Width (pt)</span><input type="number" id="frameWidth" value="320" min="1" step="1"></label>
+    <label class="field"><span>Height (pt)</span><input type="number" id="frameHeight" value="400" min="1" step="1"></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Text wrap</legend>
+    <label class="field"><span>Object</span>
+      <select id="wrapShape">
+        <option value="none" selected>None</option>
+        <option value="rectangle">Rectangle</option>
+        <option value="ellipse">Ellipse</option>
+      </select>
+    </label>
+    <label class="field"><span>X in frame (pt)</span><input type="number" id="wrapX" value="110" step="1"></label>
+    <label class="field"><span>Y in frame (pt)</span><input type="number" id="wrapY" value="40" step="1"></label>
+    <label class="field"><span>Width (pt)</span><input type="number" id="wrapWidth" value="100" min="1" step="1"></label>
+    <label class="field"><span>Height (pt)</span><input type="number" id="wrapHeight" value="110" min="1" step="1"></label>
+    <label class="field"><span>Offset (pt)</span><input type="number" id="wrapOffset" value="6" min="0" step="1"></label>
+    <label class="field"><span>Wrap to</span>
+      <select id="wrapSide">
+        <option value="both" selected>Both sides</option>
+        <option value="largest">Largest area</option>
+        <option value="left">Left side</option>
+        <option value="right">Right side</option>
+      </select>
+    </label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Type</legend>
+    <label class="field"><span>Font size (pt)</span><input type="number" id="fontSize" value="12" min="1" step="0.5"></label>
+    <label class="field"><span>Leading (pt)</span><input type="number" id="leading" value="15" min="1" step="0.5"></label>
+    <label class="field"><span>Auto leading (120%)</span><input type="checkbox" id="autoLeading"></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Justification</legend>
+    <div class="justification">
+      <span></span><span>Min</span><span>Desired</span><span>Max</span>
+      <span>Word spacing (%)</span>
+      <input type="number" id="wordSpaceMin" value="80" min="0" step="1">
+      <input type="number" id="wordSpaceDesired" value="100" min="1" step="1">
+      <input type="number" id="wordSpaceMax" value="150" min="0" step="1">
+      <span>Letter spacing (%)</span>
+      <input type="number" id="letterSpaceMin" value="0" step="1">
+      <input type="number" id="letterSpaceDesired" value="0" step="1">
+      <input type="number" id="letterSpaceMax" value="0" step="1">
+      <span>Glyph scaling (%)</span>
+      <input type="number" id="glyphScaleMin" value="100" min="1" step="1">
+      <input type="number" id="glyphScaleDesired" value="100" min="1" step="1">
+      <input type="number" id="glyphScaleMax" value="100" min="1" step="1">
+      <label><input type="checkbox" id="widthAxis"> Width axis</label>
+      <input type="number" id="wdthMin" step="0.5">
+      <input type="number" id="wdthDesired" step="0.5">
+      <input type="number" id="wdthMax" step="0.5">
+    </div>
+    <output id="axisNote"></output>
+  </fieldset>
+
+  <fieldset>
+    <legend>Composer</legend>
+    <label class="field"><span>Composer</span>
+      <select id="composer">
+        <option value="paragraph" selected>Paragraph</option>
+        <option value="single-line">Single-line</option>
+      </select>
+    </label>
+    <label class="field"><span>Tolerance</span><input type="number" id="tolerance" value="200" min="0" step="10"></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Hyphenation</legend>
+    <label class="field"><span>Hyphenate</span><input type="checkbox" id="hyphenate" checked></label>
+    <label class="field"><span>Words with at least (letters)</span><input type="number" id="hyphenMinWord" value="5" min="1" step="1"></label>
+    <label class="field"><span>After first (letters)</span><input type="number" id="hyphenMinBefore" value="2" min="1" step="1"></label>
+    <label class="field"><span>Before last (letters)</span><input type="number" id="hyphenMinAfter" value="2" min="1" step="1"></label>
+    <label class="field"><span>Hyphen limit (0: none)</span><input type="number" id="hyphenLimit" value="3" min="0" step="1"></label>
+    <label class="field"><span>Penalty</span><input type="number" id="hyphenPenalty" value="50" min="0" step="10"></label>
+    <label class="field"><span>Hyphenate capitalized words</span><input type="checkbox" id="hyphenCapitalized" checked></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Modifier stack</legend>
+    <ol id="stack"></ol>
+  </fieldset>
+
+  <fieldset>
+    <legend>Overlays</legend>
+    <div id="overlayToggles"></div>
+  </fieldset>
+</form>
+
+<div id="output"></div>
+
+<script type="module">
+  import { compose, createFrame, ellipse, paramDefaults, rectangle } from "./engine.js";
+  import { loadFont, shape } from "./shaper.js";
+  import { createHyphenator } from "./hyphenator.js";
+  import { render, MARGIN } from "./render.js";
+  import { overlays, OVERLAYS } from "./overlays.js";
+  import modifiers from "./modifiers/index.js";
+
+  const PATTERNS = "hyphenation/hyph-en-us.pat.txt";
+  const EXCEPTIONS = "hyphenation/hyph-en-us.hyp.txt";
+  const registry = Object.fromEntries(modifiers.map((modifier) => [modifier.id, modifier]));
+
+  const $ = (id) => document.getElementById(id);
+  const form = $("controls");
+  const output = $("output");
+
+  let font = null;
+  let hyphenate = null;
+  let stack = modifiers.map((modifier) => ({
+    id: modifier.id,
+    enabled: modifier.id === "semi-justify",
+    params: paramDefaults(modifier.params),
+  }));
+  const enabledOverlays = new Set(OVERLAYS.filter((o) => o.enabled).map((o) => o.id));
+
+  // Redraws at most once per frame, with the latest values: input events can
+  // come faster than a compose and redraw, and handling each one in turn
+  // falls further and further behind.
+  let pending = false;
+  function scheduleUpdate() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      update();
+    });
+  }
+
+  // The wrap object, from the Text wrap controls, in frame coordinates.
+  function wrapOptions() {
+    const shape = $("wrapShape").value;
+    const [x, y, w, h, offset] = ["wrapX", "wrapY", "wrapWidth", "wrapHeight", "wrapOffset"].map((id) => $(id).valueAsNumber);
+    if (shape === "none" || ![x, y, w, h].every(Number.isFinite) || !(w > 0 && h > 0)) return {};
+    const left = MARGIN + x;
+    const top = MARGIN + y;
+    const points = shape === "ellipse"
+      ? ellipse(left + w / 2, top + h / 2, w / 2, h / 2)
+      : rectangle(left, top, w, h);
+    return { side: $("wrapSide").value, wraps: [{ points, offset: Math.max(offset || 0, 0) }] };
+  }
+
+  function update() {
+    if (!font) return;
+    const numbers = ["frameWidth", "frameHeight", "fontSize", "leading"].map((id) => $(id).valueAsNumber);
+    if (numbers.some((value) => !(value > 0))) return;
+    const [width, height, fontSize] = numbers;
+    const leading = $("autoLeading").checked ? "auto" : numbers[3];
+    $("leading").disabled = $("autoLeading").checked;
+    // Min, desired and max from three inputs, as fractions of their percent.
+    const triple = (prefix, scale = 100) => {
+      const [min, desired, max] = ["Min", "Desired", "Max"].map((suffix) => $(prefix + suffix).valueAsNumber / scale);
+      return { min, desired, max };
+    };
+    const wordSpacing = triple("wordSpace");
+    const letterSpacing = triple("letterSpace");
+    const glyphScaling = triple("glyphScale");
+    const widthAxis = { enabled: $("widthAxis").checked, ...triple("wdth", 1) };
+    if (![wordSpacing, letterSpacing, glyphScaling].every((t) => Object.values(t).every(Number.isFinite))) return;
+    if (!(wordSpacing.desired > 0) || wordSpacing.min < 0 || !(glyphScaling.min > 0)) return;
+    const counts = ["tolerance", "hyphenMinWord", "hyphenMinBefore", "hyphenMinAfter", "hyphenLimit", "hyphenPenalty"]
+      .map((id) => $(id).valueAsNumber);
+    if (counts.some((value) => !(value >= 0))) return;
+    const [tolerance, minWord, minBefore, minAfter, limit, penalty] = counts;
+
+    const style = {
+      font, fontSize, leading,
+      wordSpacing, letterSpacing, glyphScaling, widthAxis,
+      composer: $("composer").value,
+      tolerance,
+      hyphenation: {
+        enabled: $("hyphenate").checked, minWord, minBefore, minAfter, limit, penalty,
+        capitalized: $("hyphenCapitalized").checked,
+      },
+      modifiers: stack.map((use) => ({ ...use, params: { ...use.params } })),
+    };
+    const story = { paragraphs: $("text").value.split(/\r?\n/).map((text) => ({ text, style })) };
+    const frame = createFrame(MARGIN, MARGIN, width, height, wrapOptions());
+
+    try {
+      const result = compose(story, frame, { shape, hyphenate, modifiers: registry });
+      output.innerHTML = render(result, story, frame, overlays(result, story, frame, enabledOverlays));
+    } catch (error) {
+      output.textContent = error.message;
+      console.error(error);
+    }
+  }
+
+  // Modifier stack UI, generated from each modifier's params declaration.
+
+  function buildStack() {
+    $("stack").replaceChildren(...stack.map((use, index) => {
+      const modifier = registry[use.id];
+      const item = document.createElement("li");
+      item.className = "modifier";
+
+      const enable = document.createElement("label");
+      enable.className = "enable";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = use.enabled;
+      checkbox.addEventListener("input", () => { use.enabled = checkbox.checked; });
+      enable.append(checkbox, " ", modifier.name);
+
+      const up = moveButton("up", "↑", index, -1);
+      const down = moveButton("down", "↓", index, 1);
+
+      const params = document.createElement("div");
+      params.className = "params";
+      for (const [key, spec] of Object.entries(modifier.params ?? {})) {
+        params.append(paramControl(spec, use.params[key], (value) => { use.params[key] = value; }));
+      }
+
+      item.append(enable, up, down, params);
+      return item;
+    }));
+  }
+
+  function moveButton(className, text, index, delta) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className;
+    button.textContent = text;
+    button.disabled = index + delta < 0 || index + delta >= stack.length;
+    button.addEventListener("click", () => {
+      const [use] = stack.splice(index, 1);
+      stack.splice(index + delta, 0, use);
+      buildStack();
+      scheduleUpdate();
+    });
+    return button;
+  }
+
+  function paramControl(spec, value, set) {
+    const label = document.createElement("label");
+    label.className = "field";
+    const text = document.createElement("span");
+    text.textContent = spec.label ?? "";
+    let input;
+
+    if (spec.type === "number") {
+      input = document.createElement("input");
+      const ranged = spec.min != null && spec.max != null;
+      input.type = ranged ? "range" : "number";
+      for (const attr of ["min", "max", "step"]) if (spec[attr] != null) input[attr] = spec[attr];
+      input.value = value;
+      if (ranged) {
+        label.classList.add("range");
+        const shown = document.createElement("output");
+        shown.value = value;
+        input.addEventListener("input", () => { shown.value = input.value; });
+        label.append(text, shown, input);
+      }
+      input.addEventListener("input", () => { set(input.valueAsNumber); });
+    } else if (spec.type === "boolean") {
+      input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = value;
+      input.addEventListener("input", () => { set(input.checked); });
+    } else if (spec.type === "select") {
+      input = document.createElement("select");
+      for (const option of spec.options) {
+        const { value: optionValue, label: optionLabel } =
+          typeof option === "object" ? option : { value: option, label: option };
+        input.append(new Option(optionLabel, optionValue, false, optionValue === value));
+      }
+      input.addEventListener("input", () => { set(input.value); });
+    } else if (spec.type === "text") {
+      input = document.createElement("input");
+      input.type = "text";
+      input.value = value;
+      input.addEventListener("input", () => { set(input.value); });
+    } else {
+      throw new Error(`Unknown param type "${spec.type}"`);
+    }
+
+    if (!label.contains(input)) label.append(text, input);
+    return label;
+  }
+
+  // Overlay toggles.
+
+  $("overlayToggles").replaceChildren(...OVERLAYS.map((overlay) => {
+    const label = document.createElement("label");
+    label.className = "field";
+    const text = document.createElement("span");
+    text.textContent = overlay.label;
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = enabledOverlays.has(overlay.id);
+    checkbox.addEventListener("input", () => {
+      if (checkbox.checked) enabledOverlays.add(overlay.id);
+      else enabledOverlays.delete(overlay.id);
+    });
+    label.append(text, checkbox);
+    return label;
+  }));
+
+  // Fonts.
+
+  async function useFont(data, name) {
+    try {
+      font = loadFont(data, name);
+      $("fontName").value = name;
+      showWidthAxis(font.axes.wdth);
+      scheduleUpdate();
+    } catch (error) {
+      $("fontName").value = `Could not load ${name}: ${error.message}`;
+    }
+  }
+
+  // The width axis controls take the font's own range, or are off for a
+  // font without one.
+  function showWidthAxis(axis) {
+    const ids = ["widthAxis", "wdthMin", "wdthDesired", "wdthMax"];
+    for (const id of ids) $(id).disabled = !axis;
+    if (!axis) {
+      $("axisNote").value = `${font.name} has no width axis.`;
+      return;
+    }
+    for (const id of ids.slice(1)) Object.assign($(id), { min: axis.min, max: axis.max });
+    $("wdthMin").value = axis.min;
+    $("wdthDesired").value = axis.default;
+    $("wdthMax").value = axis.max;
+    $("axisNote").value = `Width axis ${axis.min}–${axis.max}, default ${axis.default}.`;
+  }
+
+  async function useBundledFont(url) {
+    const response = await fetch(url);
+    if (response.ok) await useFont(await response.arrayBuffer(), url.split("/").pop());
+    else $("fontName").value = `Could not fetch ${url}`;
+  }
+
+  $("font").addEventListener("change", async (event) => {
+    const file = event.target.files[0];
+    if (file) await useFont(await file.arrayBuffer(), file.name);
+  });
+  $("bundledFont").addEventListener("change", (event) => useBundledFont(event.target.value));
+
+  // Wiring. Control listeners update state first; the form listener redraws.
+
+  form.addEventListener("input", (event) => {
+    if (event.target.id !== "font" && event.target.id !== "bundledFont") scheduleUpdate();
+  });
+  form.addEventListener("submit", (event) => event.preventDefault());
+
+  // Hyphenation patterns. Without them, text just isn't hyphenated.
+  async function loadHyphenator() {
+    try {
+      const [patterns, exceptions] = await Promise.all([PATTERNS, EXCEPTIONS].map(async (url) => {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Could not fetch ${url}`);
+        return response.text();
+      }));
+      hyphenate = createHyphenator(patterns, exceptions);
+      scheduleUpdate();
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  buildStack();
+  loadHyphenator();
+  await useBundledFont($("bundledFont").value);
+</script>
+</body>
+</html>

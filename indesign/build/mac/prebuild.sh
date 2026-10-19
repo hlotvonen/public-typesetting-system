@@ -1,0 +1,15 @@
+#!/bin/sh
+# Run by the Xcode targets before they compile: builds QuickJS, and copies
+# the demo's modifier files (../../../modifiers) into the plug-in's
+# Resources/modifiers, where Untext loads them from.
+
+set -e
+
+here="$(cd "$(dirname "$0")" && pwd)"
+"$here/../../third_party/build-quickjs.sh"
+
+modifiers="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/modifiers"
+rm -rf "$modifiers"
+mkdir -p "$modifiers"
+cp "$here/../../../modifiers/"*.js "$modifiers/"
+echo "Copied the modifier files into $modifiers"

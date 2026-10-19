@@ -1,0 +1,391 @@
+// Engine tests, with a stand-in shaper: letters 10 wide, spaces 5, one item
+// per character. Run with: node tests/engine.test.mjs
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { compose, createFrame, ellipse, rectangle, runsOf } from "../engine.js";
+import modifierList from "../modifiers/index.js";
+
+const font = { ascender: 0.8, descender: -0.2, upem: 1000 };
+
+const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-6, `${actual} ≠ ${expected}`);
+const registry = Object.fromEntries(modifierList.map((m) => [m.id, m]));
+
+// ligatures: char indices whose character merges into the item before it.
+function shapeWith(ligatures = new Set()) {
+  return ({ text }) => {
+    const items = [];
+    [...text].forEach((char, k) => {
+      const width = char === " " ? 5 : char === "-" ? 5 : 10;
+      if (ligatures.has(k)) {
+        items[items.length - 1].width += width;
+        return;
+      }
+      items.push({ kind: "glyph", gid: 0, char: k, font, size: 10, width, ascent: 8, descent: 2, isSpace: char === " ", x: 0 });
+    });
+    return items;
+  };
+}
+
+function setLines(text, { width = 100, frame: frameOptions, modifiers = [], shape = shapeWith(), hyphenate, ...style } = {}) {
+  const paragraphs = text.split("\n").map((t) => ({
+    text: t,
+    style: { font, fontSize: 10, leading: 12, modifiers: modifiers.map((id) => ({ id, enabled: true, params: {} })), ...style },
+  }));
+  return compose({ paragraphs }, createFrame(0, 0, width, 1000, frameOptions), { shape, hyphenate, modifiers: registry }).lines;
+}
+
+// The text of a line, with an added hyphen shown.
+function lineText(text, line) {
+  return line.items.map((item) => (item.char < 0 ? "-" : text[item.char])).join("").trimEnd();
+}
+
+test("hyphenation breaks a word and adds a hyphen", () => {
+  const text = "aaaa bbbbbbbbbb";
+  const hyphenate = () => [10]; // bbbbb-bbbbb
+  const on = setLines(text, { hyphenate, hyphenation: { enabled: true } });
+  assert.deepEqual(on.map((l) => lineText(text, l)), ["aaaa bbbbb-", "bbbbb"]);
+  assert.equal(on[0].break, "hyphen");
+  const off = setLines(text, { hyphenate });
+  assert.deepEqual(off.map((l) => lineText(text, l)), ["aaaa", "bbbbbbbbbb"]);
+});
+
+test("hyphenation honors the minimum letters before and after", () => {
+  const text = "aaaa bbbbbbbbbb";
+  const hyphenate = () => [10];
+  const lines = setLines(text, { hyphenate, hyphenation: { enabled: true, minAfter: 6 } });
+  assert.deepEqual(lines.map((l) => lineText(text, l)), ["aaaa", "bbbbbbbbbb"]);
+});
+
+test("no hyphen break inside a ligature", () => {
+  const text = "aaaa bbbbbbbbbb";
+  const lines = setLines(text, { hyphenate: () => [10], hyphenation: { enabled: true }, shape: shapeWith(new Set([10])) });
+  assert.deepEqual(lines.map((l) => lineText(text, l).replace(/b+/g, (m) => m)), ["aaaa", "bbbbbbbbb"]);
+});
+
+test("the hyphen limit stops a run of hyphenated lines", () => {
+  const text = "cccccccccccccccccccccccccccccccccccccccc";
+  const hyphenate = () => [8, 16, 24, 32];
+  const breaks = (limit) => setLines(text, { width: 90, hyphenate, hyphenation: { enabled: true, limit } }).map((l) => l.break);
+  assert.deepEqual(breaks(0), ["hyphen", "hyphen", "hyphen", "hyphen", "end"]);
+  assert.deepEqual(breaks(2), ["hyphen", "hyphen", "end"]);
+});
+
+test("a break penalty of 10000 forbids the break unless nothing else fits", () => {
+  // "a b cc dd": without Bind short words the first line ends at "b".
+  const text = "aa a bb cc";
+  const plain = setLines(text, { width: 50 });
+  assert.equal(lineText(text, plain[0]), "aa a");
+  const bound = setLines(text, { width: 50, modifiers: ["short-words"] });
+  assert.equal(lineText(text, bound[0]), "aa");
+  assert.equal(lineText(text, bound[1]), "a bb");
+});
+
+// TeX's demerits for a paragraph's lines, as the paragraph composer counts
+// them.
+function demerits(lines) {
+  let total = 0;
+  let fitness = 1;
+  let hyphens = 0;
+  for (const line of lines) {
+    total += (10 + line.cost) ** 2 + Math.sign(line.penalty) * line.penalty ** 2;
+    if (line.break === "hyphen" && hyphens > 0) total += 10000;
+    if (line.break === "end" && hyphens > 0) total += 5000;
+    if (Math.abs(line.fitness - fitness) > 1) total += 10000;
+    fitness = line.fitness;
+    hyphens = line.break === "hyphen" ? hyphens + 1 : 0;
+  }
+  return total;
+}
+
+// A small seeded random number generator, so the texts are the same each run.
+function random(seed) {
+  return () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+}
+
+test("the paragraph composer never does worse than the single-line composer", () => {
+  const next = random(7);
+  for (let round = 0; round < 40; round++) {
+    const words = Array.from({ length: 30 }, () => "x".repeat(1 + Math.floor(next() * 9)));
+    const text = words.join(" ");
+    const width = 80 + Math.floor(next() * 120);
+    for (const modifiers of [["justify"], ["tex-justify"], ["semi-justify"], []]) {
+      const options = { width, modifiers };
+      const single = demerits(setLines(text, { ...options, composer: "single-line" }));
+      const paragraph = demerits(setLines(text, { ...options, composer: "paragraph" }));
+      assert.ok(paragraph <= single + 1e-6, `${modifiers} at ${width}: ${paragraph} > ${single}`);
+    }
+  }
+});
+
+test("the paragraph composer keeps line state in order (mesostic)", () => {
+  const text = "a clever cat ate all the lovely little lemons, my friend said, and then I went home with milk and a small meal while she made tea";
+  const lines = setLines(text, { width: 120, modifiers: ["mesostic"], composer: "paragraph" });
+  const anchored = lines.flatMap((line) => line.pins
+    .filter((pin) => pin.at === "item")
+    .map((pin) => text[line.items[pin.item].char].toLowerCase()));
+  // Each anchored line moves one character along "Call me Ishmael": c, a, l,
+  // l, then a space (not an item pin), m, e, ...
+  const expected = [..."callmeishmael"];
+  assert.deepEqual(anchored, expected.slice(0, anchored.length));
+  assert.ok(anchored.length >= 5, `only ${anchored.join("")}`);
+});
+
+// A font with a width axis: at wdth w, letters are w / 10 wide (10 at 100).
+const variable = { ...font, axes: { wdth: { min: 50, default: 100, max: 150 } } };
+function variableShape({ text }, variations) {
+  const wdth = variations?.wdth ?? 100;
+  return [...text].map((char, k) => ({
+    kind: "glyph", gid: char.charCodeAt(0), char: k, font: variable, size: 10,
+    width: char === " " ? 5 : wdth / 10, ascent: 8, descent: 2, isSpace: char === " ", x: 0,
+  }));
+}
+
+const lineEnd = (line) => {
+  const last = line.items.findLast((item) => !item.isSpace);
+  return last.x + (last.drawnWidth ?? last.width);
+};
+
+test("letter spacing is used only when word spaces are at their limit", () => {
+  // "aaaa bbbb" is 85 wide; 100 needs 15. The space may stretch by 2.5 (to
+  // 150%), letter spacing by 1 per gap (20% of a 5 wide space), 6 gaps.
+  const text = "aaaa bbbb cc";
+  const lines = setLines(text, {
+    modifiers: ["justify"], wordSpacing: { min: 1, desired: 1, max: 1.5 },
+    letterSpacing: { min: 0, desired: 0, max: 0.2 },
+  });
+  const first = lines[0];
+  assert.equal(lineText(text, first), "aaaa bbbb");
+  near(lineEnd(first), 100);
+  // Letters take their full 6 × 1; the space the other 9 (overstretching past 2.5).
+  near(first.meta.letterSpace, 0.2);
+  near(first.meta.wordSpace, (5 + 9) / 5);
+});
+
+test("glyph scaling stretches glyphs, after word spaces and letter spacing", () => {
+  const text = "aaaa bbbb cc";
+  const lines = setLines(text, {
+    modifiers: ["semi-justify"], wordSpacing: { min: 1, desired: 1, max: 1.5 },
+    glyphScaling: { min: 1, desired: 1, max: 1.2 },
+  });
+  const first = lines[0];
+  near(lineEnd(first), 100);
+  // The space takes 2.5, the 8 glyphs (80 wide) the other 12.5: 15.6%.
+  near(first.meta.glyphScale, 1 + 12.5 / 80);
+  assert.ok(first.items.filter((item) => !item.isSpace).every((item) => Math.abs(item.scaleX - (1 + 12.5 / 80)) < 1e-6));
+});
+
+test("the width axis widens glyphs before glyph scaling, at one value per line", () => {
+  // At wdth 100 letters are 10 wide; up to 120 they reach 12, down to 80, 8.
+  // "cccccc" doesn't fit on the first line even at 80.
+  const text = "aaaa bbbb cccccc";
+  const lines = setLines(text, {
+    shape: variableShape, font: variable, modifiers: ["semi-justify"], wordSpacing: { min: 1, desired: 1, max: 1 },
+    widthAxis: { enabled: true, min: 80, desired: 100, max: 120 },
+    glyphScaling: { min: 1, desired: 1, max: 1.1 },
+  });
+  const first = lines[0];
+  near(lineEnd(first), 100);
+  // 15 over 8 glyphs: the axis gives up to 16, so wdth 100 + 15/16 × 20.
+  near(first.meta.wdth, 100 + (15 / 16) * 20);
+  assert.equal(first.meta.glyphScale, undefined);
+  for (const item of first.items.filter((item) => !item.isSpace)) near(item.variations.wdth, first.meta.wdth);
+});
+
+test("the width axis is ignored for a font without one", () => {
+  const text = "aaaa bbbb cc";
+  const lines = setLines(text, { modifiers: ["justify"], widthAxis: { enabled: true, min: 80, desired: 100, max: 120 } });
+  assert.equal(lines[0].meta.wdth, undefined);
+});
+
+
+// Text wrap. Lines are 12 apart; with ascent 8 the first band is 0..12.
+const words = "aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv ww xx yy zz";
+
+test("a frame's spans leave out a wrap object across the whole band", () => {
+  const frame = createFrame(0, 0, 200, 100, { wraps: [{ points: rectangle(80, 20, 40, 30), offset: 5 }] });
+  assert.deepEqual(frame.getSpans(0, 12), [{ x0: 0, x1: 200 }]);
+  // The band 8..20 reaches the object's offset (from y 15).
+  assert.deepEqual(frame.getSpans(8, 12), [{ x0: 0, x1: 75 }, { x0: 125, x1: 200 }]);
+  assert.deepEqual(frame.getSpans(60, 12), [{ x0: 0, x1: 200 }]);
+  const sides = (side) => createFrame(0, 0, 200, 100, { side, wraps: [{ points: rectangle(50, 20, 40, 30) }] }).getSpans(24, 12);
+  assert.deepEqual(sides("largest"), [{ x0: 90, x1: 200 }]);
+  assert.deepEqual(sides("left"), [{ x0: 0, x1: 50 }]);
+  assert.deepEqual(sides("right"), [{ x0: 90, x1: 200 }]);
+});
+
+test("an ellipse narrows the span along its curve", () => {
+  const frame = createFrame(0, 0, 200, 200, { wraps: [{ points: ellipse(100, 100, 50, 50) }] });
+  const [left] = frame.getSpans(94, 12); // band through the middle
+  assert.ok(Math.abs(left.x1 - 50) < 0.2);
+  const [nearTop] = frame.getSpans(50, 6); // band 50..56, near the top
+  assert.ok(nearTop.x1 > 70 && nearTop.x1 < 90);
+});
+
+test("with both sides, each span of a row is its own line, in reading order", () => {
+  const lines = setLines(words, { width: 200, frame: { wraps: [{ points: rectangle(80, 14, 40, 30) }] } });
+  const rows = new Map();
+  for (const line of lines) {
+    if (!rows.has(line.baseline)) rows.set(line.baseline, []);
+    rows.get(line.baseline).push(line);
+  }
+  const [first, second, third] = [...rows.values()];
+  assert.equal(first.length, 1);
+  assert.equal(second.length, 2);
+  assert.deepEqual(second.map((line) => [line.span.x0, line.span.x1]), [[0, 80], [120, 200]]);
+  assert.equal(third.length, 2);
+  // Reading order: the left line's text comes before the right line's.
+  assert.ok(second[0].end <= second[1].start);
+  for (const line of lines) {
+    const last = line.items.findLast((item) => !item.isSpace);
+    assert.ok(line.items[0].x >= line.span.x0 && last.x + last.width <= line.span.x1 + 1e-6);
+  }
+});
+
+test("rows with only narrow spans are skipped", () => {
+  // A wide object leaves 20 on each side: under 3 em (30), so the text jumps
+  // below it.
+  const lines = setLines(words, { width: 200, frame: { wraps: [{ points: rectangle(20, 14, 160, 30) }] } });
+  for (const line of lines) assert.ok(line.span.x1 - line.span.x0 === 200);
+  const baselines = [...new Set(lines.map((line) => line.baseline))];
+  assert.deepEqual(baselines.slice(0, 3), [8, 56, 68]);
+});
+
+test("the paragraph composer fills the same slots as the single-line composer", () => {
+  const options = { width: 200, modifiers: ["justify"], frame: { wraps: [{ points: ellipse(100, 40, 40, 30) }] } };
+  const single = setLines(words, options);
+  const paragraph = setLines(words, { ...options, composer: "paragraph" });
+  const slots = (lines) => lines.map((line) => `${line.baseline} ${line.span.x0.toFixed(2)}`);
+  const prefix = Math.min(single.length, paragraph.length);
+  assert.deepEqual(slots(paragraph).slice(0, prefix), slots(single).slice(0, prefix));
+});
+
+test("the next paragraph starts in the next span of the same row", () => {
+  const lines = setLines("aa bb\ncc dd", { width: 200, frame: { wraps: [{ points: rectangle(80, 0, 40, 30) }] } });
+  assert.equal(lines.length, 2);
+  assert.equal(lines[0].baseline, lines[1].baseline);
+  assert.equal(lines[1].span.x0, 120);
+});
+
+// A stand-in shaper that follows the run's size: letters one size wide,
+// spaces and hyphens half, ascent and descent from the font. At size 10 it
+// is shapeWith()'s.
+function sized({ text, style: { font: runFont, fontSize } }) {
+  return [...text].map((char, k) => ({
+    kind: "glyph", gid: 0, char: k, font: runFont, size: fontSize,
+    width: char === " " || char === "-" ? fontSize / 2 : fontSize,
+    ascent: runFont.ascender * fontSize, descent: -runFont.descender * fontSize, isSpace: char === " ", x: 0,
+  }));
+}
+
+// One paragraph with runs, set by the sized shaper.
+function setRuns(text, runs, { width = 100, frame: frameOptions, modifiers = [], hyphenate, ...style } = {}) {
+  const paragraph = {
+    text, runs,
+    style: { font, fontSize: 10, leading: 12, modifiers: modifiers.map((id) => ({ id, enabled: true, params: {} })), ...style },
+  };
+  return compose({ paragraphs: [paragraph] }, createFrame(0, 0, width, 1000, frameOptions),
+    { shape: sized, hyphenate, modifiers: registry }).lines;
+}
+
+const big = (start, end, more = {}) => ({ start, end, fontSize: 20, leading: 24, ...more });
+
+test("runs: the style fills in what runs leave out, later runs win", () => {
+  const style = { font, fontSize: 10, leading: 12 };
+  const runs = runsOf({ text: "aaaa bbbb", runs: [big(5, 9), { start: 7, end: 20, leading: "auto" }] }, style);
+  assert.deepEqual(runs.map(({ start, end, fontSize, leading }) => [start, end, fontSize, leading]),
+    [[0, 5, 10, 12], [5, 7, 20, 24], [7, 9, 10, 12]]);
+  assert.deepEqual(runsOf({ text: "" }, style).map(({ start, end }) => [start, end]), [[0, 0]]);
+});
+
+test("auto leading is 120% of the run's size", () => {
+  const lines = setRuns("aa BB", [big(3, 5, { leading: "auto" })]);
+  near(lines[0].leading, 24);
+  near(setRuns("aa", [], { leading: "auto" })[0].leading, 12);
+});
+
+for (const composer of ["single-line", "paragraph"]) {
+  test(`${composer}: the story's first line sits at its tallest item's ascent`, () => {
+    const lines = setRuns("aa BB cc dd ee", [big(3, 5)], { composer });
+    assert.deepEqual(lines.map((line) => line.baseline), [16, 28]);
+    assert.equal(lines[0].leading, 24);
+  });
+
+  test(`${composer}: a taller line is one of its own leadings below the row before`, () => {
+    const lines = setRuns("aa bb cc dd EE ff", [big(12, 14)], { composer });
+    assert.deepEqual(lines.map((line) => line.baseline), [8, 32]);
+    assert.deepEqual(lines.map((line) => line.leading), [12, 24]);
+  });
+
+  test(`${composer}: a line found taller is asked for its space again, across its own band`, () => {
+    // The rectangle is below the band a line of size 10 asks for on the
+    // second row, inside a line of size 20's.
+    const frame = { wraps: [{ points: rectangle(50, 30, 50, 5) }] };
+    const text = "aa bb cc dd ee FF";
+    const lines = setRuns(text, [big(15, 17)], { composer, frame });
+    const words = lines.map((line) => text.slice(line.items[0].char, line.items.at(-1).char + 1).trim());
+    // "ee FF" fits the second row as asked for, but not once it's asked for
+    // with its own height; the paragraph composer evens out the rag.
+    assert.deepEqual(words, composer === "paragraph" ? ["aa bb cc", "dd ee", "FF"] : ["aa bb cc dd", "ee", "FF"]);
+    assert.deepEqual(lines.map((line) => line.baseline), [8, 20, 44]);
+    assert.deepEqual(lines.map((line) => line.span.x1), [100, 100, 50]);
+  });
+}
+
+test("a space is as wide as its own font's, and a hyphen is in the run of the letter before it", () => {
+  const spaced = setRuns("aa BB cc", [big(2, 5)], { width: 200 });
+  near(spaced[0].naturalWidth, 20 + 10 + 40 + 5 + 20);
+  const text = "aaaa BBBBBBBBBB";
+  const lines = setRuns(text, [{ start: 5, end: 15, fontSize: 12 }], {
+    width: 120, hyphenate: () => [10], hyphenation: { enabled: true },
+  });
+  assert.equal(lines[0].break, "hyphen");
+  assert.equal(lines[0].items.at(-1).size, 12);
+});
+
+// Modifiers by id from the registry, with params, for setRuns.
+function stackOf(uses) {
+  return uses.map(([id, params = {}]) => ({ id, enabled: true, params }));
+}
+
+function setStyled(text, uses, options = {}) {
+  const paragraph = { text, style: { font, fontSize: 10, leading: 12, modifiers: stackOf(uses) } };
+  const extra = { "test-runs": options.modifier };
+  return compose({ paragraphs: [paragraph] }, createFrame(0, 0, options.width ?? 200, 1000),
+    { shape: sized, modifiers: { ...registry, ...extra } }).lines;
+}
+
+const sizes = (lines) => lines.flatMap((line) => line.items.filter((item) => !item.isSpace).map((item) => item.size));
+
+test("styleRuns: each modifier gets the runs before it, and returning nothing keeps them", () => {
+  const seen = [];
+  const modifier = {
+    id: "test-runs",
+    styleRuns(runs, ctx, params) {
+      seen.push(runs.map(({ start, end, fontSize }) => [start, end, fontSize]));
+      if (params.keep) return undefined;
+      runs[0].fontSize = 99; // a copy: the engine's runs don't change
+      return [{ start: 0, end: 2, fontSize: 20 }];
+    },
+  };
+  const lines = setStyled("aa bb", [["test-runs"], ["test-runs", { keep: true }]], { modifier });
+  assert.deepEqual(seen, [[[0, 5, 10]], [[0, 2, 20], [2, 5, 10]]]);
+  assert.deepEqual(sizes(lines), [20, 20, 10, 10]);
+});
+
+test("cascade: the first word largest, each next smaller, down to the paragraph's size", () => {
+  const lines = setStyled("aa bb cc dd ee", [["cascade", { largest: 20, factor: 75, leading: "auto" }]], { width: 400 });
+  assert.deepEqual(sizes(lines), [20, 20, 15, 15, 11.25, 11.25, 10, 10, 10, 10]);
+  near(lines[0].leading, 24);
+  const paragraphs = setStyled("aa bb", [["cascade", { largest: 20, factor: 75, leading: "paragraph" }]]);
+  near(paragraphs[0].leading, 12);
+});
+
+test("pattern size: matches at another size; an invalid pattern changes nothing", () => {
+  const lines = setStyled("aa Bb cc Dd", [["pattern-size", { size: 14 }]]);
+  assert.deepEqual(sizes(lines), [10, 10, 14, 14, 10, 10, 14, 14]);
+  assert.deepEqual(sizes(setStyled("aa Bb", [["pattern-size", { pattern: "(" }]])), [10, 10, 10, 10]);
+});

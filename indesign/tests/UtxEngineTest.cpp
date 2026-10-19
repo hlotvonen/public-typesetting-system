@@ -1,0 +1,862 @@
+//========================================================================================
+//
+//  Engine tests: lines, the C++ modifiers, the single-line composer's choice
+//  of break, and modifier stacks. Run with indesign/tests/run.sh.
+//
+//========================================================================================
+
+#include "UtxEngine.h"
+#include "UtxJson.h"
+#include "UtxModifierUse.h"
+#include "UtxTest.h"
+
+using namespace UtxTest;
+
+namespace
+{
+	// Items from a pattern: each letter is 10 wide, each space 5.
+	std::vector<UtxSolverItem> Items(const std::string& pattern)
+	{
+		std::vector<UtxSolverItem> items;
+		for (char c : pattern)
+		{
+			UtxSolverItem item;
+			item.isSpace = c == ' ';
+			item.width = item.isSpace ? 5.0 : 10.0;
+			items.push_back(item);
+		}
+		return items;
+	}
+
+	UtxSpan Span(double x0, double x1)
+	{
+		UtxSpan span;
+		span.x0 = x0;
+		span.x1 = x1;
+		return span;
+	}
+
+	UtxLineContext Context(const UtxSpan& span, bool isLastLine = false)
+	{
+		UtxLineContext ctx;
+		ctx.span = span;
+		ctx.isLastLine = isLastLine;
+		return ctx;
+	}
+
+	UtxModifierStack Stack(const std::vector<std::string>& ids)
+	{
+		UtxModifierStack stack;
+		for (const std::string& id : ids)
+		{
+			stack.push_back(UtxFindModifier(id));
+		}
+		return stack;
+	}
+
+	UtxSolution Set(const std::string& pattern, const std::vector<std::string>& ids, bool isLastLine = false,
+					double width = 100.0, UtxWordSpacing wordSpacing = UtxWordSpacing())
+	{
+		const UtxSpan span = Span(0, width);
+		return UtxEvaluateLine(Stack(ids), UtxMakeLine(Items(pattern), span, wordSpacing), Context(span, isLastLine)).solution;
+	}
+
+	// A tentative line with only what UtxBestLine reads.
+	UtxEvaluation Tentative(bool fits, double cost, bool allowed = true)
+	{
+		UtxEvaluation evaluation;
+		evaluation.fits = fits;
+		evaluation.solution.cost.total = cost;
+		evaluation.allowed = allowed;
+		evaluation.penalty = allowed ? 0 : kUtxForbidden;
+		return evaluation;
+	}
+
+	// Odd lines flush left, even lines flush right, by their index, as the
+	// demo's Alternate rag does.
+	class AlternateByIndex : public UtxModifier
+	{
+	public:
+		const char* GetID() const override { return "alternate-by-index"; }
+
+		bool Align(const UtxSolverLine& line, const UtxLineContext& ctx, double* align) const override
+		{
+			*align = ctx.lineIndex % 2 == 0 ? 0 : 1;
+			return true;
+		}
+	};
+
+	// Counts the lines it has seen that start with "a" in its line state,
+	// and sets the line after an odd count flush right.
+	class CountByState : public UtxModifier
+	{
+	public:
+		const char* GetID() const override { return "count-by-state"; }
+
+		bool Align(const UtxSolverLine& line, const UtxLineContext& ctx, double* align) const override
+		{
+			*align = Count(ctx) % 2 == 0 ? 0 : 1;
+			return true;
+		}
+
+		bool HasLineEnd() const override { return true; }
+
+		UtxState LineEnd(const UtxEvaluation& evaluation, const UtxLineContext& ctx) const override
+		{
+			const int first = evaluation.line.items.empty() ? -1 : evaluation.line.items[0].charIndex;
+			const bool a = first >= 0 && (*ctx.text)[first] == u'a';
+			return "{\"count\":" + std::to_string(Count(ctx) + (a ? 1 : 0)) + "}";
+		}
+
+	private:
+		static int Count(const UtxLineContext& ctx)
+		{
+			UtxJson state;
+			std::string error;
+			if (ctx.lineState.empty() || !UtxParseJson(ctx.lineState, state, error) || state.Find("count") == nullptr)
+			{
+				return 0;
+			}
+			return static_cast<int>(state.Find("count")->number);
+		}
+	};
+
+	// Indents the paragraph's first line by 30, as the demo's Continue x
+	// narrows it; notes each line's index in its meta.
+	class IndentFirst : public UtxModifier
+	{
+	public:
+		const char* GetID() const override { return "indent-first"; }
+
+		bool LineSpan(UtxSpan& span, const std::vector<UtxSolverItem>& remaining, const UtxLineContext& ctx) const override
+		{
+			if (ctx.lineIndex == 0)
+			{
+				span.x0 += 30;
+			}
+			return true;
+		}
+
+		bool HasPlaceLine() const override { return true; }
+
+		void PlaceLine(UtxEvaluation& line, const UtxLineContext& ctx) const override
+		{
+			line.meta = "{\"placed\":" + std::to_string(ctx.lineIndex) + "}";
+		}
+
+		bool HasParagraphEnd() const override { return true; }
+
+		UtxState ParagraphEnd(const std::vector<UtxEvaluation>& lines, const UtxLineContext& ctx) const override
+		{
+			return "{\"lastMeta\":" + lines.back().meta + "}";
+		}
+	};
+
+	// Counts a story's lines in its paragraph state.
+	class CountLines : public UtxModifier
+	{
+	public:
+		const char* GetID() const override { return "count-lines"; }
+
+		bool HasParagraphEnd() const override { return true; }
+
+		UtxState ParagraphEnd(const std::vector<UtxEvaluation>& lines, const UtxLineContext& ctx) const override
+		{
+			UtxJson state;
+			std::string error;
+			int before = 0;
+			if (!ctx.state.empty() && UtxParseJson(ctx.state, state, error) && state.Find("lines") != nullptr)
+			{
+				before = static_cast<int>(state.Find("lines")->number);
+			}
+			return "{\"lines\":" + std::to_string(before + static_cast<int>(lines.size())) +
+				   ",\"last\":" + std::to_string(ctx.lineIndex) + "}";
+		}
+	};
+
+	// Forbids a break after a word of one letter, as the demo's Bind short
+	// words does; reads the text.
+	class BindShortWords : public UtxModifier
+	{
+	public:
+		const char* GetID() const override { return "bind-short-words"; }
+
+		double BreakPenalty(const UtxBreakCandidate& candidate, const UtxLineContext& ctx) const override
+		{
+			const std::u16string& text = *ctx.text;
+			int k = candidate.charIndex;
+			while (k > 0 && text[k - 1] == u' ')
+			{
+				k--;
+			}
+			const bool one = candidate.kind == UtxBreakCandidate::kSpace && k >= 1 && text[k - 1] != u' ' &&
+							 (k == 1 || text[k - 2] == u' ');
+			return one ? kUtxForbidden : 0;
+		}
+	};
+
+	int Best(const std::vector<UtxEvaluation>& lines, const std::vector<double>& widths, double width)
+	{
+		return UtxBestLine(static_cast<int>(lines.size()),
+						   [&widths](int n) { return widths[n]; }, width,
+						   [&lines](int n) -> const UtxEvaluation& { return lines[n]; });
+	}
+
+	std::string ParseError(const std::string& text)
+	{
+		std::vector<UtxModifierUse> stack;
+		std::string error;
+		return UtxParseModifierStack(text, stack, error) ? std::string() : error;
+	}
+
+	// A paragraph from a pattern, its lines breaking after runs of spaces, in
+	// slots of the same width, one after another. Slots may not be left empty;
+	// a line that fits nowhere ends at its first possible end.
+	UtxParagraph Paragraph(const std::string& pattern, const std::vector<std::string>& ids,
+						   const std::function<double(int)>& width, const UtxModifierStack& more = {})
+	{
+		const std::vector<UtxSolverItem> items = Items(pattern);
+		UtxModifierStack stack = Stack(ids);
+		stack.insert(stack.end(), more.begin(), more.end());
+		const std::shared_ptr<const std::u16string> text = std::make_shared<std::u16string>(pattern.begin(), pattern.end());
+		const int count = static_cast<int>(items.size());
+		UtxParagraph paragraph;
+		paragraph.count = count;
+		paragraph.ends = [items, count](int from)
+		{
+			std::vector<int> ends;
+			for (int k = from; k < count - 1; k++)
+			{
+				if (items[k].isSpace && !items[k + 1].isSpace)
+				{
+					ends.push_back(k + 1);
+				}
+			}
+			ends.push_back(count);
+			return ends;
+		};
+		paragraph.naturalWidth = [items](int from, int end)
+		{
+			const std::vector<UtxSolverItem> line(items.begin() + from, items.begin() + end);
+			return UtxMakeLine(line, Span(0, 0), UtxWordSpacing()).naturalWidth;
+		};
+		paragraph.span = [items, stack, width, text](int from, int slot, const UtxLineStart& at)
+		{
+			UtxLineContext ctx = Context(Span(0, width(slot)));
+			ctx.text = text.get();
+			ctx.lineIndex = at.lineIndex;
+			ctx.lineState = at.lineState;
+			const std::vector<UtxSolverItem> remaining(items.begin() + from, items.end());
+			return UtxLineSpan(stack, ctx.span, remaining, ctx);
+		};
+		paragraph.evaluate = [items, stack, count, text](int from, int end, int slot, const UtxSpan& span, const UtxLineStart& at)
+		{
+			std::vector<UtxSolverItem> line(items.begin() + from, items.begin() + end);
+			for (size_t k = 0; k < line.size(); k++)
+			{
+				line[k].charIndex = from + static_cast<int>(k);
+			}
+			UtxLineContext ctx = Context(span, end == count);
+			ctx.text = text.get();
+			ctx.lineIndex = at.lineIndex;
+			ctx.lineState = at.lineState;
+			UtxBreakCandidate candidate;
+			candidate.kind = end == count ? UtxBreakCandidate::kEnd : UtxBreakCandidate::kSpace;
+			candidate.end = end;
+			candidate.charIndex = end;
+			return UtxEvaluateLine(stack, UtxMakeLine(line, span, UtxWordSpacing()), ctx, &candidate);
+		};
+		paragraph.finish = [stack](const UtxEvaluation& evaluation) { return UtxFinishLine(stack, evaluation); };
+		paragraph.next = [](int slot, int end) { return slot + 1; };
+		paragraph.maySkip = [](int slot) { return false; };
+		paragraph.overflow = [paragraph](int from, const UtxSpan& span) { return paragraph.ends(from)[0]; };
+		return paragraph;
+	}
+
+	UtxParagraph Paragraph(const std::string& pattern, const std::vector<std::string>& ids, double width,
+						   const UtxModifierStack& more = {})
+	{
+		return Paragraph(pattern, ids, [width](int slot) { return width; }, more);
+	}
+
+	// The paragraph's lines as the single-line composer sets them, one slot after another.
+	std::vector<UtxBreak> SingleLines(const UtxParagraph& paragraph)
+	{
+		std::vector<UtxBreak> breaks;
+		UtxLineStart at;
+		for (int from = 0, slot = 0; from < paragraph.count; slot++)
+		{
+			const std::vector<int> ends = paragraph.ends(from);
+			const UtxSpan span = paragraph.span(from, slot, at);
+			std::vector<UtxEvaluation> lines;
+			for (int end : ends)
+			{
+				lines.push_back(paragraph.evaluate(from, end, slot, span, at));
+			}
+			const int best = UtxBestLine(static_cast<int>(ends.size()),
+										 [&](int n) { return paragraph.naturalWidth(from, ends[n]); },
+										 span.x1 - span.x0, [&lines](int n) -> const UtxEvaluation& { return lines[n]; });
+			const int end = best < 0 ? paragraph.overflow(from, span) : ends[best];
+			const UtxEvaluation chosen = best < 0 ? paragraph.evaluate(from, end, slot, span, at) : lines[best];
+			from = end;
+			breaks.push_back(UtxBreak{slot, from, span});
+			at.lineState = paragraph.finish(chosen);
+			at.lineIndex++;
+		}
+		return breaks;
+	}
+
+	// The lines along the breaks, each set as the line it is, with the line
+	// state the ones before it left.
+	std::vector<UtxEvaluation> Replay(const UtxParagraph& paragraph, const std::vector<UtxBreak>& breaks)
+	{
+		std::vector<UtxEvaluation> lines;
+		UtxLineStart at;
+		int from = 0;
+		for (const UtxBreak& line : breaks)
+		{
+			lines.push_back(paragraph.evaluate(from, line.end, line.slot, line.span, at));
+			at.lineState = paragraph.finish(lines.back());
+			at.lineIndex++;
+			from = line.end;
+		}
+		return lines;
+	}
+
+	// TeX's demerits for a paragraph's lines, as the paragraph composer counts them.
+	double Demerits(const UtxParagraph& paragraph, const std::vector<UtxBreak>& breaks)
+	{
+		double total = 0.0;
+		int fitness = 1;
+		for (const UtxEvaluation& evaluation : Replay(paragraph, breaks))
+		{
+			const UtxSolution& solution = evaluation.solution;
+			total += (10 + solution.cost.total) * (10 + solution.cost.total) +
+					 (evaluation.penalty < 0 ? -1 : 1) * evaluation.penalty * evaluation.penalty;
+			if (std::abs(solution.fitness - fitness) > 1)
+			{
+				total += 10000;
+			}
+			fitness = solution.fitness;
+		}
+		return total;
+	}
+
+	// A small seeded random number generator, so the texts are the same each
+	// run: the demo's, in tests/engine.test.mjs.
+	std::function<double()> Random(uint64_t seed)
+	{
+		return [seed]() mutable
+		{
+			seed = (seed * 1664525 + 1013904223) % 4294967296;
+			return seed / 4294967296.0;
+		};
+	}
+
+	std::vector<int> Slots(const std::vector<UtxBreak>& breaks)
+	{
+		std::vector<int> slots;
+		for (const UtxBreak& line : breaks)
+		{
+			slots.push_back(line.slot);
+		}
+		return slots;
+	}
+}
+
+int main()
+{
+	Test("a line's word spaces have their word spacing's limits, unused", []
+	{
+		const UtxSolverLine line = UtxMakeLine(Items("ab  cd ef "), Span(0, 100), UtxWordSpacing());
+		Ok(line.expansions.size() == 2, "one expansion per run of spaces, none trailing");
+		Near(line.expansions[0].natural, 10);
+		Near(line.expansions[0].limits.shrink, 10 * 0.2);
+		Near(line.expansions[0].limits.stretch, 10 * 0.33);
+		Near(line.expansions[0].shrink, 0);
+		Near(line.expansions[0].stretch, 0);
+		Near(line.naturalWidth, 75);
+	});
+
+	Test("desired word spacing sets the spaces' natural width", []
+	{
+		UtxWordSpacing wordSpacing;
+		wordSpacing.desired = 1.2;
+		const UtxSolverLine line = UtxMakeLine(Items("ab cd"), Span(0, 100), wordSpacing);
+		Near(line.expansions[0].natural, 6);
+		// Limits are fractions of the space itself, not of its desired width.
+		Near(line.expansions[0].limits.shrink, 5 * 0.4);
+		Near(line.naturalWidth, 46);
+	});
+
+	Test("no modifiers: flush left at natural spacing", []
+	{
+		const UtxSolution s = Set("ab cd", {});
+		NearAll(s.xs, {0, 10, 20, 25, 35});
+	});
+
+	Test("justify pins both ends, except on the last line", []
+	{
+		UtxWordSpacing loose;
+		loose.max = 20;
+		// Natural 45 in 100: the space grows from 5 to 60, within max.
+		const UtxSolution s = Set("ab cd", {"justify"}, false, 100, loose);
+		Ok(s.feasible, "feasible");
+		Ok(s.kept.size() == 2, "kept");
+		NearAll(s.xs, {0, 10, 20, 80, 90});
+		const UtxSolution last = Set("ab cd", {"justify"}, true, 100, loose);
+		Ok(last.kept.empty(), "last line kept");
+		NearAll(last.xs, {0, 10, 20, 25, 35});
+	});
+
+	Test("justify stretches word spaces past their maximum rather than drop its pins", []
+	{
+		// The space may stretch to 1.33 × 5, far short of 60.
+		const UtxSolution s = Set("ab cd", {"justify"});
+		Ok(s.kept.size() == 2, "kept");
+		Ok(s.dropped.empty(), "dropped");
+		NearAll(s.xs, {0, 10, 20, 80, 90});
+		Ok(s.fitness == 3, "very loose");
+	});
+
+	Test("justify lets a line fit by shrinking its word spaces", []
+	{
+		// "abc de fgh" is 30 + 5 + 20 + 5 + 30 = 90 in 88; each space may shrink by 1.
+		Ok(!Set("abc de fgh", {}, false, 88).feasible, "ragged doesn't fit");
+		const UtxSolution s = Set("abc de fgh", {"justify"}, false, 88);
+		Ok(s.feasible, "justified fits");
+		Near(s.xs[9] + 10, 88);
+	});
+
+	Test("center centers lines no pin holds: justified text's last line", []
+	{
+		Near(Set("ab cd", {"center"}).xs[0], 27.5);
+		UtxWordSpacing loose;
+		loose.max = 20;
+		Near(Set("ab cd", {"justify", "center"}, false, 100, loose).xs[0], 0);
+		Near(Set("ab cd", {"justify", "center"}, true, 100, loose).xs[0], 27.5);
+	});
+
+	Test("semi justify justifies a line only within the word spacing", []
+	{
+		// "abc de fgh" is 90 wide with two spaces of 5, each stretching up to
+		// 1.65 and shrinking by 1. In 92 it can be justified; in 100 it can't.
+		const UtxSolution near = Set("abc de fgh", {"semi-justify"}, false, 92);
+		Ok(near.kept.size() == 2, "near kept");
+		Near(near.xs[9] + 10, 92);
+		const UtxSolution far = Set("abc de fgh", {"semi-justify"}, false, 100);
+		Ok(far.kept.empty() && far.dropped.size() == 2, "far dropped");
+		NearAll(far.xs, {0, 10, 20, 30, 35, 45, 55, 60, 70, 80});
+		// A line that fits by shrinking is shrunk.
+		Near(Set("abc de fgh", {"semi-justify"}, false, 88).xs[9] + 10, 88);
+	});
+
+	Test("semi justify: the last line only shrinks", []
+	{
+		const UtxSolution last = Set("abc de fgh", {"semi-justify"}, true, 92);
+		Ok(last.kept.empty(), "not pinned");
+		Near(last.xs[9] + 10, 90);
+		Near(Set("abc de fgh", {"semi-justify"}, true, 88).xs[9] + 10, 88);
+	});
+
+	Test("InDesign's alignments as modifiers, the fallback with none on", []
+	{
+		const auto stack = [](UtxAlignment alignment)
+		{
+			std::vector<std::string> ids;
+			for (const std::shared_ptr<const UtxModifier>& modifier : UtxAlignmentStack(alignment))
+			{
+				ids.push_back(modifier->GetID());
+			}
+			return ids;
+		};
+		Ok(stack(kUtxAlignLeft).empty(), "left");
+		Ok(stack(kUtxAlignJustifyCenter) == std::vector<std::string>({"justify", "center"}), "justify center");
+		const auto xs = [](UtxAlignment alignment, bool isLastLine)
+		{
+			UtxWordSpacing loose;
+			loose.max = 20;
+			const UtxSpan span = Span(0, 100);
+			return UtxEvaluateLine(UtxAlignmentStack(alignment), UtxMakeLine(Items("ab cd"), span, loose),
+								   Context(span, isLastLine)).solution.xs;
+		};
+		Near(xs(kUtxAlignRight, false)[0], 55);
+		Near(xs(kUtxAlignJustifyRight, false)[3], 80);
+		Near(xs(kUtxAlignJustifyRight, true)[0], 55);
+		NearAll(xs(kUtxAlignJustifyAll, true), {0, 10, 20, 80, 90});
+		Near(xs(kUtxAlignJustifyLeft, true)[3], 25);
+	});
+
+	Test("modifiers are found by id", []
+	{
+		Ok(UtxFindModifier("justify") != nullptr, "justify");
+		Ok(UtxFindModifier("center") != nullptr, "center");
+		Ok(UtxFindModifier("mesostic") == nullptr, "not yet in C++");
+		Ok(UtxFindModifier("flush-right") == nullptr && UtxFindModifier("justify-all") == nullptr,
+		   "the alignment fallback's own aren't chosen by id");
+	});
+
+	Test("best line: the longest that fits", []
+	{
+		const std::vector<UtxEvaluation> lines = {
+			Tentative(true, 50), Tentative(true, 20), Tentative(true, 5), Tentative(false, 0)};
+		Ok(Best(lines, {20, 40, 60, 80}, 70) == 2, "longest");
+		// A wrong guess still finds it.
+		Ok(Best(lines, {20, 40, 60, 80}, 10) == 2, "guess too short");
+		Ok(Best(lines, {20, 40, 60, 80}, 100) == 2, "guess too long");
+	});
+
+	Test("best line: the one before the longest, if it costs less", []
+	{
+		const std::vector<UtxEvaluation> lines = {Tentative(true, 50), Tentative(true, 5), Tentative(true, 30)};
+		Ok(Best(lines, {20, 40, 60}, 70) == 1, "cheaper before");
+	});
+
+	Test("best line: a forbidden break only if no other fits", []
+	{
+		const std::vector<UtxEvaluation> lines = {Tentative(true, 50), Tentative(true, 40), Tentative(true, 5, false)};
+		Ok(Best(lines, {20, 40, 60}, 70) == 1, "the allowed one before");
+		const std::vector<UtxEvaluation> forbidden = {Tentative(true, 50, false), Tentative(true, 5, false)};
+		Ok(Best(forbidden, {20, 40}, 70) == 1, "the longest, when all are forbidden");
+	});
+
+	Test("a break penalty of 10000 forbids the break unless nothing else fits", []
+	{
+		// As engine.test.mjs: "aa a bb cc" in 50, its first line "aa a" unless
+		// a short word may not end a line. The paragraph composer too.
+		const std::string text = "aa a bb cc";
+		const UtxModifierStack bind = {std::make_shared<BindShortWords>()};
+		Ok(SingleLines(Paragraph(text, {}, 50))[0].end == 5, "plain: aa a");
+		Ok(SingleLines(Paragraph(text, {}, 50, bind))[0].end == 3, "bound: aa");
+		const std::vector<UtxBreak> breaks = UtxBreakParagraph(Paragraph(text, {}, 50, bind));
+		Ok(!breaks.empty() && breaks[0].end == 3 && breaks.size() > 1 && breaks[1].end == 8, "paragraph composer: aa / a bb");
+		// "a bbbbbbbb": the only break that fits is forbidden, so it is taken.
+		Ok(SingleLines(Paragraph("a bbbbbbbb", {}, 50, bind))[0].end == 2, "taken when nothing else fits");
+		Ok(UtxBreakParagraph(Paragraph("a bbbbbbbb", {}, 50, bind))[0].end == 2, "paragraph composer too");
+	});
+
+	Test("each line is told its index, in both composers", []
+	{
+		const UtxModifierStack alternate = {std::make_shared<AlternateByIndex>()};
+		const UtxParagraph paragraph = Paragraph("aaa bbb ccc ddd eee fff", {}, 75, alternate);
+		for (const std::vector<UtxBreak>& breaks : {SingleLines(paragraph), UtxBreakParagraph(paragraph)})
+		{
+			const std::vector<UtxEvaluation> lines = Replay(paragraph, breaks);
+			Ok(lines.size() == 3, "three lines");
+			for (size_t n = 0; n < lines.size(); n++)
+			{
+				Ok(lines[n].ctx.lineIndex == static_cast<int>(n), "index");
+				Near(lines[n].solution.xs[0], n % 2 == 0 ? 0 : 10, "line " + std::to_string(n));
+			}
+		}
+	});
+
+	Test("each line gets the line state the lines before it left, in both composers", []
+	{
+		const UtxModifierStack count = {std::make_shared<CountByState>()};
+		// Lines start with a, b, a, a: counts before each line 0, 1, 1, 2.
+		const UtxParagraph paragraph = Paragraph("aaa bbb bbb ccc aaa ddd aaa", {}, 75, count);
+		Ok(UtxHasLineState(count) && !UtxHasLineState(Stack({"justify"})), "has line state");
+		for (const std::vector<UtxBreak>& breaks : {SingleLines(paragraph), UtxBreakParagraph(paragraph)})
+		{
+			const std::vector<UtxEvaluation> lines = Replay(paragraph, breaks);
+			Ok(lines.size() == 4, "four lines");
+			const std::vector<std::string> states = {"", "{\"count\":1}", "{\"count\":1}", "{\"count\":2}"};
+			for (size_t n = 0; n < lines.size() && n < states.size(); n++)
+			{
+				Ok(lines[n].ctx.lineState == states[n], "line " + std::to_string(n) + ": " + lines[n].ctx.lineState);
+			}
+			Near(lines[1].solution.xs[0], 10, "flush right after one");
+			Near(lines[3].solution.xs[0], 0, "flush left after two");
+		}
+		Ok(UtxMergeObjects({"{\"a\":1,\"b\":2}", "", "{\"b\":3}", "[1]"}) == "{\"a\":1,\"b\":3}", "merged as Object.assign");
+		Ok(UtxMergeObjects({"{}"}).empty(), "no members, no state");
+	});
+
+	Test("paragraph state: each paragraph's results merged over the state before it", []
+	{
+		const UtxModifierStack count = {std::make_shared<CountLines>()};
+		const UtxParagraph paragraph = Paragraph("aaa bbb ccc ddd eee fff", {}, 75, count);
+		std::vector<UtxEvaluation> lines = Replay(paragraph, UtxBreakParagraph(paragraph));
+		for (UtxEvaluation& line : lines)
+		{
+			line.ctx.state = "{\"lines\":2,\"other\":true}";
+		}
+		Ok(UtxHasParagraphState(count) && !UtxHasParagraphState(Stack({"justify"})), "has paragraph state");
+		const UtxState after = UtxFinishParagraph(count, lines, lines[0].ctx.state);
+		Ok(after == "{\"lines\":5,\"other\":true,\"last\":2}", "counted on: " + after);
+		Ok(UtxFinishParagraph(Stack({"justify"}), lines, "{\"lines\":2}") == "{\"lines\":2}", "passed on");
+		Ok(UtxFinishParagraph(count, {}, "{\"lines\":2}") == "{\"lines\":2}", "no lines");
+	});
+
+	Test("line span: a modifier narrows a line's span before it is fitted, in both composers", []
+	{
+		const UtxModifierStack indent = {std::make_shared<IndentFirst>()};
+		const UtxParagraph paragraph = Paragraph("aaa bbb ccc ddd eee", {"justify"}, 105, indent);
+		for (const std::vector<UtxBreak>& breaks : {SingleLines(paragraph), UtxBreakParagraph(paragraph)})
+		{
+			Ok(breaks.size() == 2 && breaks[0].end == 8 && breaks[1].end == 19, "two words on the first line, three on the second");
+			const std::vector<UtxEvaluation> lines = Replay(paragraph, breaks);
+			Near(breaks[0].span.x0, 30, "narrowed");
+			Near(breaks[1].span.x0, 0, "the second line's isn't");
+			Near(lines[0].solution.xs[0], 30, "set in it");
+			Near(lines[0].solution.xs[6] + 10, 105, "justified to its end");
+		}
+	});
+
+	Test("place line: notes in a line's meta reach paragraph end", []
+	{
+		const UtxModifierStack indent = {std::make_shared<IndentFirst>()};
+		const UtxParagraph paragraph = Paragraph("aaa bbb ccc ddd eee", {}, 105, indent);
+		const std::vector<UtxEvaluation> lines = Replay(paragraph, UtxBreakParagraph(paragraph));
+		Ok(UtxFinishParagraph(indent, lines, "") == "{\"lastMeta\":{\"placed\":1}}", UtxFinishParagraph(indent, lines, ""));
+		Ok(lines[0].meta.empty(), "the lines passed in are left as they were");
+	});
+
+	Test("a lead: a modifier's text at the line's start, then its space", []
+	{
+		// As engine.js's makeLine: the lead's items first, then an indent.
+		UtxSolverItem mark;
+		mark.width = 10;
+		const UtxSolverLine line = UtxMakeLine(Items("ab cd"), Span(0, 100), UtxWordSpacing(), {mark}, 5);
+		Ok(line.lead == 1 && line.items.size() == 6 && line.items[0].charIndex == -1, "lead items");
+		Ok(line.expansions.size() == 2 && line.expansions[0].kind == UtxExpansion::kIndent && line.expansions[0].after == 0, "indent");
+		Near(line.naturalWidth, 60);
+		const UtxSolution s = UtxEvaluateLine({}, line, Context(Span(0, 100))).solution;
+		NearAll(s.xs, {0, 15, 25, 35, 40, 50});
+		// A space alone: the indent follows no item.
+		Ok(UtxMakeLine(Items("ab"), Span(0, 100), UtxWordSpacing(), {}, 5).expansions[0].after == -1, "space alone");
+	});
+
+	Test("first baseline and line start: each moves the baseline in turn; the earliest lead wins", []
+	{
+		class Mover : public UtxModifier
+		{
+		public:
+			Mover(double by, const char16_t* text) : fBy(by), fText(text) {}
+			const char* GetID() const override { return "mover"; }
+			bool FirstBaseline(double& baseline, const UtxLineContext& ctx) const override
+			{
+				baseline += fBy;
+				return true;
+			}
+			bool LineStart(UtxLead& lead, const UtxLineContext& ctx) const override
+			{
+				lead.text = fText;
+				lead.space = 3;
+				return true;
+			}
+
+		private:
+			const double fBy;
+			const char16_t* fText;
+		};
+		const UtxModifierStack stack = {std::make_shared<Mover>(-10, u"\u00b6"), std::make_shared<Mover>(-2, u"x")};
+		Near(UtxFirstBaseline(stack, 100, UtxLineContext()), 88);
+		UtxLead lead;
+		Ok(UtxLeadOf(stack, UtxLineContext(), lead) && lead.text == u"\u00b6" && lead.space == 3, "the earliest");
+		Ok(!UtxLeadOf(Stack({"justify"}), UtxLineContext(), lead), "none");
+	});
+
+	Test("best line: none fits", []
+	{
+		const std::vector<UtxEvaluation> lines = {Tentative(false, 0), Tentative(false, 0)};
+		Ok(Best(lines, {20, 40}, 10) == -1, "none");
+		Ok(Best({}, {}, 10) == -1, "no ends");
+	});
+
+	Test("the paragraph composer never does worse than the single-line composer", []
+	{
+		const std::function<double()> next = Random(7);
+		int better = 0;
+		for (int round = 0; round < 40; round++)
+		{
+			std::string text;
+			for (int word = 0; word < 30; word++)
+			{
+				text += (word > 0 ? " " : "") + std::string(1 + static_cast<int>(next() * 9), 'x');
+			}
+			const double width = 80 + static_cast<int>(next() * 120);
+			for (const std::vector<std::string>& ids : {std::vector<std::string>{"justify"},
+														 std::vector<std::string>{"semi-justify"},
+														 std::vector<std::string>{}})
+			{
+				const UtxParagraph paragraph = Paragraph(text, ids, width);
+				const std::vector<UtxBreak> breaks = UtxBreakParagraph(paragraph);
+				Ok(!breaks.empty() && breaks.back().end == paragraph.count, "reaches the end");
+				const double single = Demerits(paragraph, SingleLines(paragraph));
+				const double total = Demerits(paragraph, breaks);
+				Ok(total <= single + 1e-6, "worse at width " + std::to_string(width));
+				better += total < single - 1e-6 ? 1 : 0;
+			}
+		}
+		Ok(better > 0, "never better: not looking past the longest line");
+	});
+
+	Test("the paragraph composer: lines in consecutive slots, from the first", []
+	{
+		const UtxParagraph paragraph = Paragraph("aaa bbb ccc ddd eee fff ggg", {"justify"}, 75);
+		const std::vector<UtxBreak> breaks = UtxBreakParagraph(paragraph);
+		Ok(Slots(breaks) == std::vector<int>({0, 1, 2, 3}), "slots");
+		Ok(breaks.size() == 4 && breaks[0].end == 8, "two words a line");
+	});
+
+	Test("the paragraph composer leaves a slot empty where nothing fits, if it may", []
+	{
+		UtxParagraph paragraph = Paragraph("aaa bbb ccc", {}, [](int slot) { return slot == 0 ? 20.0 : 100.0; });
+		paragraph.maySkip = [](int slot) { return slot == 0; };
+		const std::vector<UtxBreak> breaks = UtxBreakParagraph(paragraph);
+		Ok(breaks.size() == 1 && breaks[0].slot == 1 && breaks[0].end == 11, "in the second slot");
+	});
+
+	Test("the paragraph composer goes on in the slot next says", []
+	{
+		UtxParagraph paragraph = Paragraph("aaa bbb ccc ddd", {}, 75);
+		paragraph.next = [](int slot, int end) { return end == 8 ? 5 : slot + 1; };
+		const std::vector<UtxBreak> breaks = UtxBreakParagraph(paragraph);
+		Ok(Slots(breaks) == std::vector<int>({0, 5}), "next row");
+	});
+
+	// Slots 100 and up are the rows asked for again for a line holding an X,
+	// as for a taller line: narrower, as beside a wrap object.
+	const auto TallRows = [](UtxParagraph& paragraph, const std::string& pattern)
+	{
+		paragraph.span = [span = paragraph.span](int from, int slot, const UtxLineStart& at)
+		{
+			UtxSpan narrowed = span(from, slot, at);
+			if (slot >= 100) narrowed.x1 = 40;
+			return narrowed;
+		};
+		paragraph.next = [](int slot, int end) { return slot % 100 + 1; };
+		paragraph.refit = [pattern](int slot, int from, int end, int* to)
+		{
+			const bool tall = pattern.substr(from, end - from).find('X') != std::string::npos;
+			*to = tall && slot < 100 ? slot + 100 : slot;
+			return true;
+		};
+	};
+
+	Test("the paragraph composer fits a taller line again where refit says", [&TallRows]
+	{
+		const std::string pattern = "aaa bbb Xcc ddd";
+		UtxParagraph paragraph = Paragraph(pattern, {}, 75);
+		TallRows(paragraph, pattern);
+		const std::vector<UtxBreak> breaks = UtxBreakParagraph(paragraph);
+		Ok(Slots(breaks) == std::vector<int>({0, 101, 2}), "the X's line in its own row");
+		Ok(breaks.size() == 3 && breaks[1].end == 12 && breaks[1].span.x1 == 40, "fitted there");
+	});
+
+	Test("the paragraph composer keeps a line out of a slot refit refuses it", []
+	{
+		const std::string pattern = "aaa bbb Xcc ddd";
+		UtxParagraph paragraph = Paragraph(pattern, {}, 75);
+		paragraph.refit = [pattern](int slot, int from, int end, int* to)
+		{
+			*to = slot;
+			return slot != 1 || pattern.substr(from, end - from).find('X') == std::string::npos;
+		};
+		// Rows only have later tiles beside intrusions, where slots may be left empty.
+		paragraph.maySkip = [](int slot) { return slot == 1; };
+		const std::vector<UtxBreak> breaks = UtxBreakParagraph(paragraph);
+		int from = 0;
+		bool kept = !breaks.empty();
+		for (const UtxBreak& line : breaks)
+		{
+			kept = kept && (line.slot != 1 || line.end <= 8);
+			from = line.end;
+		}
+		Ok(kept && from == 15, "no X in the second slot");
+	});
+
+	Test("the paragraph composer leaves a slot empty for the slot skip says", []
+	{
+		UtxParagraph paragraph = Paragraph("aaa bbb ccc", {}, [](int slot) { return slot == 0 ? 20.0 : 100.0; });
+		paragraph.maySkip = [](int slot) { return slot == 0; };
+		paragraph.skip = [](int slot, int from) { return 7; };
+		const std::vector<UtxBreak> breaks = UtxBreakParagraph(paragraph);
+		Ok(breaks.size() == 1 && breaks[0].slot == 7, "in slot 7");
+	});
+
+	Test("the paragraph composer sets a line that fits nowhere as overflow says", []
+	{
+		const UtxParagraph paragraph = Paragraph("aa bbbbbbbbbbbb cc", {"justify"}, 75);
+		const std::vector<UtxBreak> breaks = UtxBreakParagraph(paragraph);
+		Ok(breaks.size() == 3 && breaks[0].end == 3 && breaks[1].end == 16, "the long word on its own");
+		Ok(UtxBreakParagraph(Paragraph("", {}, 75)).empty(), "no items, no lines");
+	});
+
+	Test("style runs: each modifier on the runs before it; what it leaves out keeps theirs", []
+	{
+		// Sets characters 1 to 3 at size, and leaves the leading as it was.
+		class Resize : public UtxModifier
+		{
+		public:
+			explicit Resize(double size, bool autoLeading = false) : fSize(size), fAuto(autoLeading) {}
+			const char* GetID() const override { return "resize"; }
+			bool HasStyleRuns() const override { return true; }
+			bool StyleRuns(std::vector<UtxStyleRun>& runs, const UtxLineContext& ctx) const override
+			{
+				seen.push_back(static_cast<int>(runs.size()));
+				UtxStyleRun run;
+				run.start = 1;
+				run.end = 3;
+				run.fontSize = fSize;
+				run.autoLeading = fAuto;
+				runs = {run};
+				return true;
+			}
+			mutable std::vector<int> seen;
+		private:
+			double fSize;
+			bool fAuto;
+		};
+		UtxStyleRun given;
+		given.end = 5;
+		given.fontSize = 10;
+		given.leading = 12;
+		const std::shared_ptr<Resize> first = std::make_shared<Resize>(20, true);
+		const std::shared_ptr<Resize> second = std::make_shared<Resize>(30);
+		const std::vector<UtxStyleRun> runs = UtxRestyleRuns({first, second}, {given}, 5, UtxLineContext());
+		Ok(first->seen == std::vector<int>({1}) && second->seen == std::vector<int>({3}), "each gets the runs before it");
+		Ok(runs.size() == 3 && runs[0].end == 1 && runs[1].end == 3 && runs[2].end == 5, "cut at 1 and 3, joined again");
+		Ok(runs[1].fontSize == 30 && runs[1].autoLeading && runs[0].fontSize == 10 && runs[2].leading == 12, "sizes and leading");
+		Ok(!UtxHasStyleRuns(Stack({"justify"})), "justify has none");
+	});
+
+	Test("modifier stack: ids in UTF-8, raw or escaped", []
+	{
+		std::vector<UtxModifierUse> stack;
+		std::string error;
+		Ok(UtxParseModifierStack("[{ \"id\": \"B\xC3\xB6" "dy\" }, { \"id\": \"Le\\u00e7on \\ud83d\\ude00\" }]", stack, error), error);
+		Ok(stack.size() == 2 && stack[0].id == "B\xC3\xB6" "dy", "raw");
+		Ok(stack.size() == 2 && stack[1].id == "Le\xC3\xA7on \xF0\x9F\x98\x80", "escaped");
+	});
+
+	Test("modifier stack: the attribute's list, read and written again", []
+	{
+		std::vector<UtxModifierUse> stack;
+		std::string error;
+		const std::string text = "[{\"id\": \"justify\"}, {\"id\": \"space-axis\", \"enabled\": false, \"params\": {\"position\": 40}}]";
+		Ok(UtxParseModifierStack(text, stack, error), error);
+		Ok(stack.size() == 2 && stack[1].id == "space-axis" && !stack[1].enabled && stack[1].params == "{\"position\":40}", "read");
+		const std::string written = UtxStackText(stack);
+		Ok(written == "[\n  {\"id\": \"justify\"},\n  {\"id\": \"space-axis\", \"enabled\": false, \"params\": {\"position\":40}}\n]", written);
+		std::vector<UtxModifierUse> again;
+		Ok(UtxParseModifierStack(written, again, error) && again.size() == 2 && again[1].params == stack[1].params, "read again");
+		Ok(UtxStackText({}) == "[]", "none");
+		Ok(!UtxParseModifierStack("{}", stack, error) && error == "expected a list of modifiers", "not a list");
+		Ok(!UtxParseModifierStack("[{}]", stack, error) && error == "a modifier has no \"id\"", "no id");
+	});
+
+	Test("modifier stack: errors say what's wrong", []
+	{
+		Ok(ParseError("[{ \"id\": \"a\" },]") != "", "trailing comma");
+		Ok(ParseError("[{ \"id\": \"a\", \"params\": [] }]") == "the params of \"a\" aren't an object", "params not an object");
+		Ok(ParseError("[{ \"id\": \"a\" },\n { \"id\": ]").find("line 2") != std::string::npos, "line number");
+		Ok(ParseError("") != "", "empty");
+	});
+
+	return Finish();
+}
+
+// End, UtxEngineTest.cpp.

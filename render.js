@@ -1,0 +1,68 @@
+// compose() result → SVG markup. One SVG unit is one point. Never calls the
+// engine.
+
+export const MARGIN = 24;       // around the frame
+export const META_WIDTH = 260;  // right margin for the meta overlay
+
+const fontIds = new WeakMap();
+let nextFontId = 0;
+
+export function render(result, story, frame, overlayMarkup = "") {
+  const { lines } = result;
+  const defs = new Map();
+  const marks = [];
+
+  // Glyph items are drawn from their font's outline; box items (inline
+  // images, drop caps) as an outline of their box until they get content.
+  const drawItem = (item, baseline) => {
+    if (item.kind === "box") {
+      marks.push(`<rect x="${n(item.x)}" y="${n(baseline - item.ascent)}" width="${n(item.width)}" height="${n(item.ascent + item.descent)}" fill="none" stroke="currentColor" stroke-width="0.5"/>`);
+      return;
+    }
+    // Each set of axis values (a width-axis instance) gets its own paths.
+    const path = item.font.glyphPath(item.gid, item.variations);
+    if (!path) return;
+    const instance = variationIds(item.variations);
+    const id = `f${idOf(item.font)}g${item.gid}${instance}`;
+    if (!defs.has(id)) defs.set(id, `<path id="${id}" d="${path}"/>`);
+    const scale = item.size / item.font.upem;
+    const scaleX = scale * (item.scaleX ?? 1);
+    marks.push(`<use href="#${id}" transform="translate(${n(item.x)} ${n(baseline)}) scale(${n4(scaleX)} ${n4(-scale)})"/>`);
+  };
+  for (const line of lines) {
+    for (const item of line.items) drawItem(item, line.baseline);
+  }
+  for (const item of result.items) drawItem(item, item.baseline);
+
+  const width = frame.x + frame.width + META_WIDTH;
+  const bottom = lines.reduce((max, line) => Math.max(max, line.baseline + line.descent), frame.y + frame.height);
+  const height = bottom + MARGIN * 2;
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${n(width)}pt" height="${n(height)}pt" viewBox="0 0 ${n(width)} ${n(height)}">`
+    + `<defs>${[...defs.values()].join("")}</defs>`
+    + `<g id="text">${marks.join("")}</g>`
+    + overlayMarkup
+    + `</svg>`;
+}
+
+export function n(value) {
+  return Math.round(value * 100) / 100;
+}
+
+function n4(value) {
+  return Math.round(value * 1e6) / 1e6;
+}
+
+// A suffix for path ids that tells instances apart, e.g. "v80.5" for wdth
+// 80.5; "" at the font's defaults. Values are rounded to 0.1.
+function variationIds(variations) {
+  if (!variations) return "";
+  return Object.keys(variations).sort()
+    .map((tag) => `-${tag}${Math.round(variations[tag] * 10) / 10}`.replace(/\./g, "_"))
+    .join("");
+}
+
+function idOf(font) {
+  if (!fontIds.has(font)) fontIds.set(font, nextFontId++);
+  return fontIds.get(font);
+}

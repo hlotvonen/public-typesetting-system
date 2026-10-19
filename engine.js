@@ -1,0 +1,971 @@
+// compose(story, frame, options) → { lines, items }
+//
+// lines are the positioned lines; items are positioned things outside the
+// line flow (drop caps, margin notes), none yet.
+//
+// Pure: no DOM, no globals. Shaping, hyphenation and the modifier registry
+// are passed in through options, so this file can be ported to C++ line by
+// line.
+//
+// options = {
+//   shape(paragraph) → Item[],
+//   hyphenate(text) → number[],  // optional: indices k where text may break
+//                                // between text[k - 1] and text[k]
+//   modifiers: { [id]: Modifier },
+// }
+
+import { findExpansions, solve } from "./solver.js";
+
+// Word spacing as fractions of the space width, like InDesign's Justification
+// settings. Only desired applies to every line; modifiers that justify read
+// min and max.
+export const DEFAULT_WORD_SPACING = { min: 0.8, desired: 1, max: 1.33 };
+
+// Letter spacing as fractions of the space width, as in InDesign: 0 adds
+// nothing between letters. Glyph scaling as fractions of each glyph's width.
+// The width axis of a variable font, in the axis's own units; off unless
+// enabled, and only for a font that has one.
+export const DEFAULT_LETTER_SPACING = { min: 0, desired: 0, max: 0 };
+export const DEFAULT_GLYPH_SCALING = { min: 1, desired: 1, max: 1 };
+export const DEFAULT_WIDTH_AXIS = { enabled: false };
+
+// The order in which justification uses its means, as in InDesign: word
+// spaces first, then letter spacing, then the width axis, glyph scaling last.
+export const PRIORITY = { space: 0, letter: 1, width: 2, scale: 3 };
+
+// Hyphenation settings, like InDesign's: words of at least minWord letters,
+// at least minBefore letters before the hyphen and minAfter after it, at most
+// limit hyphenated lines in a row (0: no limit). penalty is the cost of
+// breaking at a hyphen, TeX's \hyphenpenalty.
+export const DEFAULT_HYPHENATION = {
+  enabled: false, minWord: 5, minBefore: 2, minAfter: 2, limit: 3, penalty: 50, capitalized: true,
+};
+
+// The paragraph composer's demerits, TeX's: \linepenalty, \adjdemerits,
+// \doublehyphendemerits and \finalhyphendemerits.
+const LINE_PENALTY = 10;
+const ADJACENT_DEMERITS = 10000;
+const DOUBLE_HYPHEN_DEMERITS = 10000;
+const FINAL_HYPHEN_DEMERITS = 5000;
+// How many shorter lines the paragraph composer tries after the longest one.
+const SHORTER_LINES = 6;
+// The paragraph composer drops a node whose demerits are this much worse than
+// the best at the same break: more than the paragraph's own state (fitness,
+// hyphens) can ever win back. Line state and line numbers could in principle
+// win back more, so for modifiers that use them this is a heuristic.
+const PRUNE_MARGIN = ADJACENT_DEMERITS + DOUBLE_HYPHEN_DEMERITS + FINAL_HYPHEN_DEMERITS;
+
+// A break penalty this high forbids the break, as in TeX.
+export const FORBIDDEN = 10000;
+
+// Spans narrower than this many ems are skipped, unless they're the frame's
+// full width: a sliver beside a wrap object can't hold a word.
+export const MIN_SPAN_EMS = 3;
+
+// Auto leading, as in InDesign: this much of the font size.
+export const AUTO_LEADING = 1.2;
+
+const EPSILON = 1e-6;
+
+export function compose(story, frame, options) {
+  const { shape, hyphenate, modifiers = {} } = options;
+  const lines = [];
+  let state = Object.freeze({});
+  // Where the next paragraph goes: after the row and span of the last line
+  // set (see placeLine), and that slot itself.
+  let cursor = { baseline: null, spans: null, spanIndex: 0, fixed: false };
+  let lastSlot = null;
+
+  story.paragraphs.forEach((paragraph, paragraphIndex) => {
+    const style = {
+      composer: "single-line",
+      tolerance: 200,
+      ...paragraph.style,
+      wordSpacing: { ...DEFAULT_WORD_SPACING, ...paragraph.style.wordSpacing },
+      letterSpacing: { ...DEFAULT_LETTER_SPACING, ...paragraph.style.letterSpacing },
+      glyphScaling: { ...DEFAULT_GLYPH_SCALING, ...paragraph.style.glyphScaling },
+      widthAxis: widthAxisOf(paragraph.style),
+      hyphenation: { ...DEFAULT_HYPHENATION, ...paragraph.style.hyphenation },
+    };
+    const stack = resolveStack(style.modifiers, modifiers);
+    // Text shaped on its own, in the paragraph's style, or in a run's.
+    const styleRun = { font: style.font, fontSize: style.fontSize, leading: leadingOf(style.leading, style.fontSize) };
+    const shapeText = (text, run = styleRun) => shapeAt(
+      { text, style: { ...paragraph.style, font: run.font, fontSize: run.fontSize } }, style, shape, run.font === style.font,
+    ).map((item) => ({ ...item, leading: run.leading }));
+    // The width of some text in the paragraph's style, for hooks that need to
+    // know whether something fits.
+    const measured = new Map();
+    const measure = (text) => {
+      if (!measured.has(text)) measured.set(text, shapeText(text).reduce((sum, item) => sum + item.width, 0));
+      return measured.get(text);
+    };
+    const nextText = story.paragraphs[paragraphIndex + 1]?.text ?? null;
+    const base = { paragraphIndex, text: paragraph.text, nextText, style, frame, state, measure };
+
+    // Modifiers may restyle the paragraph's runs before it's shaped. Each gets
+    // the runs before it, covering the text, as copies.
+    let given = coverRuns(paragraph.text, paragraph.runs, style);
+    callEach(stack, "styleRuns", (hook, params) => {
+      given = coverRuns(paragraph.text, hook(given.map((run) => ({ ...run })), base, params) ?? given, style);
+    });
+    const runs = given.map(resolveRun);
+    const items = shapeRuns(paragraph, runs, style, shape);
+    const spaceWidth = spaceWidthsOf(usesLetterSpacing(style), runs, shapeText);
+    const candidates = breakCandidates(paragraph, items, runs, style, shapeText, hyphenate);
+    const widths = naturalWidths(items, style, spaceWidth);
+    // An empty line's height is the paragraph end's run's.
+    const endRun = runs[runs.length - 1];
+    const endHeight = {
+      ascent: endRun.font.ascender * endRun.fontSize, descent: -endRun.font.descender * endRun.fontSize, leading: endRun.leading,
+    };
+    const paragraphCtx = { ...base, lineState: Object.freeze({}), lineIndex: 0, isLastLine: false, span: null };
+
+    callEach(stack, "paragraphStart", (hook, params) => hook(paragraphCtx, params));
+
+    // Modifiers may move the paragraph's first baseline, e.g. back onto the
+    // previous paragraph's last line. On that line's row it starts in that
+    // line's span, on any other row in its first.
+    const firstHeight = items.length > 0 ? heightOf(items[0]) : endHeight;
+    const proposed = placeLine(frame, cursor, firstHeight, style).baseline;
+    let moved = proposed;
+    callEach(stack, "firstBaseline", (hook, params) => {
+      moved = hook(moved, paragraphCtx, params) ?? moved;
+    });
+    const start = moved === proposed ? cursor : {
+      baseline: moved, spans: null, spanIndex: lastSlot && moved === lastSlot.baseline ? lastSlot.spanIndex : 0, fixed: true,
+    };
+
+    // Line lineIndex of the paragraph, from item i, after cursor (where the
+    // line before it went): returns its break candidates, a guess at the
+    // longest that fits, and evaluate(candidate) → a tentative line.
+    const lineFrom = ({ i, lineIndex, lineState, hyphens }, after) => {
+      // Where the line goes and its span, asked for as if it were `height`
+      // tall: { ascent, leading }.
+      const setups = new Map();
+      const setupFor = (height) => {
+        const key = `${height.ascent}|${height.leading}`;
+        if (setups.has(key)) return setups.get(key);
+        const slot = placeLine(frame, after, height, style);
+        let span = slot.span;
+
+        // Modifiers may narrow the span before the line is fitted. They see the
+        // items still to be set, starting with the line's first.
+        const remaining = items.slice(i);
+        callEach(stack, "lineSpan", (hook, params) => {
+          span = hook(span, remaining, { ...base, lineState, lineIndex, span }, params) ?? span;
+        });
+
+        // Text a modifier sets at the start of the line, such as a paragraph
+        // mark, then a fixed space: the earliest defined wins.
+        let lineStart = null;
+        for (const { modifier, params } of stack) {
+          lineStart = modifier.lineStart?.({ ...base, lineState, lineIndex, span }, params) ?? null;
+          if (lineStart) break;
+        }
+        const lead = {
+          items: lineStart?.text ? shapeText(lineStart.text).map((item) => ({ ...item, char: -1 })) : [],
+          space: Math.max(lineStart?.space ?? 0, 0),
+        };
+        const leadWidth = lead.items.reduce((sum, item) => sum + item.width, 0) + lead.space;
+        const setup = { height, slot, span, lead, leadWidth };
+        setups.set(key, setup);
+        return setup;
+      };
+
+      const { limit } = style.hyphenation;
+      const hyphenOk = !(limit > 0 && hyphens >= limit);
+      const ends = candidates.filter((c) => (c.end > i || items.length === 0) && (c.kind !== "hyphen" || hyphenOk));
+
+      // A tentative line, fitted in the space asked for with the height of
+      // its first item. If it turns out taller, its space is asked for again
+      // with its own height and it's fitted again, as InDesign does.
+      const cache = new Map();
+      const fit = (candidate, setup) => {
+        const { slot, span, lead } = setup;
+        const line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight);
+        const ctx = { ...base, lineState, lineIndex, span, isLastLine: candidate.end === items.length };
+        const { solution, fits } = evaluateLine(stack, line, ctx);
+        let penalty = candidate.penalty;
+        callEach(stack, "breakPenalty", (hook, params) => {
+          penalty += hook(candidate, ctx, params) ?? 0;
+        });
+        const allowed = penalty < FORBIDDEN;
+        return { line, ctx, slot, solution, fits, allowed, penalty, candidate, next: null };
+      };
+      const first = i < items.length ? heightOf(items[i]) : endHeight;
+      const evaluate = (candidate) => {
+        if (!cache.has(candidate)) {
+          let setup = setupFor(first);
+          let entry = fit(candidate, setup);
+          for (let retry = 0; retry < 2 && taller(entry.line, setup.height); retry++) {
+            setup = setupFor({
+              ascent: Math.max(entry.line.ascent, setup.height.ascent),
+              leading: Math.max(entry.line.leading, setup.height.leading),
+            });
+            entry = fit(candidate, setup);
+          }
+          cache.set(candidate, entry);
+        }
+        return cache.get(candidate);
+      };
+
+      const { span, leadWidth } = setupFor(first);
+      const guess = guessIndex(ends, (c) => widths.between(i, c) + leadWidth, span.x1 - span.x0);
+      return { ends, guess, evaluate };
+    };
+
+    // Applies a tentative line's solution and runs lineEnd, which gives the
+    // next line's state. Returns that state.
+    const finish = (entry) => {
+      if (entry.next) return entry.next;
+      applySolution(entry.line, entry.solution, entry.penalty);
+      const results = [];
+      callEach(stack, "lineEnd", (hook, params) => results.push(hook(entry.line, entry.ctx, params) ?? {}));
+      entry.next = Object.freeze(Object.assign({}, ...results));
+      return entry.next;
+    };
+
+    const composer = { items, candidates, style, lineFrom, finish, start };
+    const entries = (style.composer === "paragraph" && items.length > 0 && composeParagraph(composer))
+      || composeSingleLines(composer);
+
+    const paragraphLines = [];
+    for (const entry of entries) {
+      const { line, ctx } = entry;
+      describe(line, entry.solution, style);
+      if (line.baseline + line.descent > frame.y + frame.height) line.meta.overset = true;
+      callEach(stack, "placeLine", (hook, params) => hook(line, ctx, params));
+      paragraphLines.push(line);
+      lines.push(line);
+    }
+    const last = entries[entries.length - 1];
+    lastSlot = last.slot;
+    cursor = afterSlot(last.slot);
+
+    const ctx = {
+      ...base, lineState: last.next, lineIndex: paragraphLines.length - 1, isLastLine: true,
+      span: last.line.span,
+    };
+    const results = [];
+    callEach(stack, "paragraphEnd", (hook, params) =>
+      results.push(hook(paragraphLines, ctx, params) ?? {}));
+    state = Object.freeze(Object.assign({}, ...results));
+  });
+
+  return { lines, items: [] };
+}
+
+// The height a line is asked for with: its ascent, for the story's first
+// line and the top of the band, and its leading, the distance from the row
+// before.
+function heightOf(item) {
+  return { ascent: item.ascent, leading: item.leading };
+}
+
+function taller(line, height) {
+  return line.ascent > height.ascent + EPSILON || line.leading > height.leading + EPSILON;
+}
+
+// The single-line composer: one line at a time, the longest that fits or the
+// one before it, whichever costs less. Returns the chosen tentative lines.
+function composeSingleLines({ items, lineFrom, finish, start }) {
+  const entries = [];
+  let at = { i: 0, lineIndex: 0, lineState: Object.freeze({}), hyphens: 0 };
+  let cursor = start;
+  do {
+    const entry = bestLine(lineFrom(at, cursor));
+    const lineState = finish(entry);
+    entries.push(entry);
+    cursor = afterSlot(entry.slot);
+    at = {
+      i: entry.candidate.end,
+      lineIndex: at.lineIndex + 1,
+      lineState,
+      hyphens: entry.candidate.kind === "hyphen" ? at.hyphens + 1 : 0,
+    };
+  } while (at.i < items.length);
+  return entries;
+}
+
+function bestLine({ ends, guess, evaluate }) {
+  const longest = longestFitting(ends, (n) => evaluate(ends[n]).fits, guess);
+  if (longest < 0) {
+    const overflow = evaluate(ends[0]);
+    overflow.line.meta.overflow = true;
+    return overflow;
+  }
+  // The longest allowed break, and the allowed one before it. A forbidden
+  // break is still taken if no other fits.
+  const allowedBelow = (n) => {
+    while (n >= 0 && !(evaluate(ends[n]).fits && evaluate(ends[n]).allowed)) n--;
+    return n;
+  };
+  const best = allowedBelow(longest);
+  if (best < 0) return evaluate(ends[longest]);
+  const chosen = evaluate(ends[best]);
+  const before = allowedBelow(best - 1);
+  const previous = before >= 0 ? evaluate(ends[before]) : null;
+  const total = (entry) => entry.solution.cost.total + entry.penalty;
+  return previous && total(previous) < total(chosen) ? previous : chosen;
+}
+
+// The paragraph composer: Knuth and Plass's total-fit line breaking, as in
+// TeX. Finds the breaks with the least total demerits over the paragraph.
+// Nodes are breaks reached with a given line number, hyphen run, fitness,
+// line state and row, since all of them change what the next line can be.
+// Returns the chosen tentative lines, or null to fall back to the single-line
+// composer.
+function composeParagraph({ items, candidates, style, lineFrom, finish, start: cursor }) {
+  const start = {
+    i: 0, lineIndex: 0, lineState: Object.freeze({}), hyphens: 0, fitness: 1, cursor,
+    demerits: 0, previous: null, entry: null,
+  };
+  const nodes = new Map([[0, new Map([["", start]])]]); // position → key → node
+
+  // Nodes that differ only in fitness, or in a hyphen run still under the
+  // limit, get the same lines.
+  const { limit } = style.hyphenation;
+  const shared = new Map();
+  const linesAt = (node) => {
+    const blocked = limit > 0 && node.hyphens >= limit;
+    const key = `${node.i}|${node.lineIndex}|${blocked}|${cursorKey(node.cursor)}|${JSON.stringify(node.lineState)}`;
+    if (!shared.has(key)) {
+      const setup = lineFrom(node, node.cursor);
+      shared.set(key, linesFrom(setup, style.tolerance));
+    }
+    return shared.get(key);
+  };
+
+  const positions = [0, ...candidates.map((c) => c.end)]; // candidates are in order
+  for (const position of positions) {
+    if (position === items.length) break;
+    const here = [...(nodes.get(position)?.values() ?? [])];
+    const best = Math.min(...here.map((node) => node.demerits));
+    for (const node of here) {
+      if (node.demerits > best + PRUNE_MARGIN) continue;
+      for (const entry of linesAt(node)) {
+        const lineState = finish(entry);
+        const hyphen = entry.candidate.kind === "hyphen";
+        const { fitness } = entry.solution;
+        let demerits = (LINE_PENALTY + entry.solution.cost.total) ** 2
+          + Math.sign(entry.penalty) * entry.penalty ** 2;
+        if (hyphen && node.hyphens > 0) demerits += DOUBLE_HYPHEN_DEMERITS;
+        if (entry.candidate.end === items.length && node.hyphens > 0) demerits += FINAL_HYPHEN_DEMERITS;
+        if (Math.abs(fitness - node.fitness) > 1) demerits += ADJACENT_DEMERITS;
+
+        const next = {
+          i: entry.candidate.end,
+          lineIndex: node.lineIndex + 1,
+          lineState,
+          hyphens: hyphen ? node.hyphens + 1 : 0,
+          fitness,
+          cursor: afterSlot(entry.slot),
+          demerits: node.demerits + demerits,
+          previous: node,
+          entry,
+        };
+        const key = `${next.lineIndex}|${next.hyphens}|${fitness}|${cursorKey(next.cursor)}|${JSON.stringify(lineState)}`;
+        if (!nodes.has(next.i)) nodes.set(next.i, new Map());
+        const there = nodes.get(next.i);
+        if (!there.has(key) || next.demerits < there.get(key).demerits) there.set(key, next);
+      }
+    }
+  }
+
+  let best = null;
+  for (const node of nodes.get(items.length)?.values() ?? []) {
+    if (!best || node.demerits < best.demerits) best = node;
+  }
+  if (!best) return null;
+  const entries = [];
+  for (let node = best; node.entry; node = node.previous) entries.unshift(node.entry);
+  return entries;
+}
+
+// The tentative lines the paragraph composer considers from one break: the
+// longest that fits and up to SHORTER_LINES shorter ones, those with a cost
+// within tolerance (TeX's \tolerance) at an allowed break. If none is within
+// tolerance, all of them, as in TeX's final pass; if every break is forbidden,
+// the longest; if none fits, the shortest, flagged as overflowing.
+function linesFrom({ ends, guess, evaluate }, tolerance) {
+  const longest = longestFitting(ends, (n) => evaluate(ends[n]).fits, guess);
+  if (longest < 0) {
+    const overflow = evaluate(ends[0]);
+    overflow.line.meta.overflow = true;
+    return [overflow];
+  }
+  const accepted = [];
+  const fitting = [];
+  for (let n = longest; n >= 0 && longest - n <= SHORTER_LINES; n--) {
+    const entry = evaluate(ends[n]);
+    if (!entry.fits) break;
+    if (!entry.allowed) continue;
+    fitting.push(entry);
+    if (entry.solution.cost.total <= tolerance) accepted.push(entry);
+    else if (accepted.length > 0) break; // shorter lines only get looser
+  }
+  if (accepted.length > 0) return accepted;
+  return fitting.length > 0 ? fitting : [evaluate(ends[longest])];
+}
+
+// Where a line goes, after cursor, if it is `height` tall: { ascent,
+// leading }. Slots are usable spans in reading order: left to right along a
+// row, then the next row. A row's baseline is one leading below the row
+// before; the story's first row sits at the line's ascent below the frame's
+// top. Its spans are asked for across the band from the line's top, one
+// leading tall, and later lines on the row take its other spans at the same
+// baseline. A row with no usable span is skipped. A cursor is where the line
+// before went: its row's baseline (null at the story's start) and spans, and
+// the next span's index; fixed when a firstBaseline hook chose its baseline,
+// whose spans are then asked for with the line's height.
+// Returns { baseline, span, spanIndex, spans }.
+function placeLine(frame, cursor, { ascent, leading }, style) {
+  let { baseline, spans, spanIndex } = cursor;
+  if (cursor.fixed) {
+    spans = usableSpans(frame, frame.getSpans(baseline - ascent, leading), style);
+  } else if (baseline === null || !spans || spanIndex >= spans.length) {
+    baseline = baseline === null ? frame.y + ascent : baseline + leading;
+    spans = null;
+    spanIndex = 0;
+  }
+  for (let rows = 0; ; rows++) {
+    spans ??= usableSpans(frame, frame.getSpans(baseline - ascent, leading), style);
+    if (spanIndex < spans.length) return { baseline, span: spans[spanIndex], spanIndex, spans };
+    if (rows >= 10000) {
+      // A frame that never has room: give up and use its full width.
+      return { baseline, span: { x0: frame.x, x1: frame.x + frame.width }, spanIndex: 0, spans: [] };
+    }
+    baseline += leading;
+    spanIndex = 0;
+    spans = null;
+  }
+}
+
+// The cursor after a line set in slot.
+function afterSlot(slot) {
+  return { baseline: slot.baseline, spans: slot.spans, spanIndex: slot.spanIndex + 1, fixed: false };
+}
+
+function cursorKey(cursor) {
+  return `${cursor.baseline}|${cursor.spanIndex}|${cursor.fixed}`;
+}
+
+function usableSpans(frame, spans, style) {
+  const min = MIN_SPAN_EMS * style.fontSize;
+  return spans.filter((span) => span.x1 - span.x0 >= Math.min(min, frame.width) - EPSILON);
+}
+
+// A frame: a rectangle, with optional text wrap. wraps are objects the text
+// flows around, each { points: [[x, y], …], offset }, a polygon in frame
+// coordinates (rectangle() and ellipse() make them) and the gap to keep from
+// it. side, as InDesign's Wrap To: "both" (text on both sides, each span its
+// own line), "largest" (only the widest span), "left" or "right" (only that
+// side of each object).
+export function createFrame(x, y, width, height, { wraps = [], side = "both" } = {}) {
+  return {
+    x, y, width, height, wraps, side,
+    // The spans free of wrap objects across the band [top, top + bandHeight],
+    // left to right.
+    getSpans(top, bandHeight) {
+      let spans = [{ x0: x, x1: x + width }];
+      for (const wrap of wraps) {
+        const offset = wrap.offset ?? 0;
+        const extent = bandExtent(wrap.points, top - offset, top + bandHeight + offset);
+        if (!extent) continue;
+        const left = extent.min - offset;
+        const right = extent.max + offset;
+        if (side === "left") spans = subtract(spans, left, x + width);
+        else if (side === "right") spans = subtract(spans, x, right);
+        else spans = subtract(spans, left, right);
+      }
+      if (side === "largest" && spans.length > 1) {
+        spans = [spans.reduce((best, span) => (span.x1 - span.x0 > best.x1 - best.x0 + EPSILON ? span : best))];
+      }
+      return spans;
+    },
+  };
+}
+
+export function rectangle(x, y, width, height) {
+  return [[x, y], [x + width, y], [x + width, y + height], [x, y + height]];
+}
+
+export function ellipse(cx, cy, rx, ry, sides = 64) {
+  return Array.from({ length: sides }, (_, k) => {
+    const angle = (2 * Math.PI * k) / sides;
+    return [cx + rx * Math.cos(angle), cy + ry * Math.sin(angle)];
+  });
+}
+
+// The horizontal extent of a polygon within the band y0..y1: { min, max }, or
+// null if it doesn't reach into the band. The whole band counts, not just the
+// baseline, so ascenders and descenders keep clear too.
+function bandExtent(points, y0, y1) {
+  let min = Infinity;
+  let max = -Infinity;
+  points.forEach(([ax, ay], k) => {
+    const [bx, by] = points[(k + 1) % points.length];
+    const low = Math.max(Math.min(ay, by), y0);
+    const high = Math.min(Math.max(ay, by), y1);
+    if (low > high) return;
+    const xAt = (yy) => (ay === by ? null : ax + ((yy - ay) * (bx - ax)) / (by - ay));
+    const xs = ay === by ? [ax, bx] : [xAt(low), xAt(high)];
+    for (const value of xs) {
+      min = Math.min(min, value);
+      max = Math.max(max, value);
+    }
+  });
+  return min <= max ? { min, max } : null;
+}
+
+function subtract(spans, left, right) {
+  const out = [];
+  for (const span of spans) {
+    if (right <= span.x0 || left >= span.x1) {
+      out.push(span);
+      continue;
+    }
+    if (left > span.x0) out.push({ x0: span.x0, x1: left });
+    if (right < span.x1) out.push({ x0: right, x1: span.x1 });
+  }
+  return out;
+}
+
+export function paramDefaults(declaration = {}) {
+  const params = {};
+  for (const [key, spec] of Object.entries(declaration)) params[key] = spec.default;
+  return params;
+}
+
+function resolveStack(uses = [], modifiers) {
+  return uses
+    .filter((use) => use.enabled)
+    .map((use) => {
+      const modifier = modifiers[use.id];
+      if (!modifier) throw new Error(`Unknown modifier "${use.id}"`);
+      return { modifier, params: { ...paramDefaults(modifier.params), ...use.params } };
+    });
+}
+
+function callEach(stack, name, call) {
+  for (const { modifier, params } of stack) {
+    if (modifier[name]) call(modifier[name].bind(modifier), params);
+  }
+}
+
+// Natural widths of the paragraph's items, with spaces, letter spacing and
+// glyph scaling at their desired values, as prefix sums. between(start,
+// candidate) is the natural width of a line from start to the candidate,
+// trailing spaces excluded and a hyphen included. It ignores spaces at the
+// very start of a paragraph and letters within one cluster, so it's only used
+// as a guess.
+function naturalWidths(items, style, spaceWidth) {
+  const words = style.wordSpacing.desired;
+  const glyphs = style.glyphScaling.desired;
+  const letters = style.letterSpacing.desired;
+  const prefix = [0];
+  const visibleEnd = [0]; // one past the last non-space item before each index
+  items.forEach((item, k) => {
+    prefix.push(prefix[k] + (item.isSpace ? item.width * words : item.width * glyphs + letters * spaceWidth(item)));
+    visibleEnd.push(item.isSpace ? visibleEnd[k] : k + 1);
+  });
+  return {
+    between: (start, { end, pre }) => prefix[Math.max(visibleEnd[end], start)] - prefix[start]
+      + pre.reduce((sum, item) => sum + item.width, 0),
+  };
+}
+
+// Index of the last candidate whose natural width is at most `width`, or 0.
+function guessIndex(ends, widthOf, width) {
+  let low = 0;
+  let high = ends.length - 1;
+  let guess = 0;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (widthOf(ends[mid]) <= width) {
+      guess = mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return guess;
+}
+
+// Walks from the guess to the last index that fits before the fit result
+// changes, assuming fit is monotonic in line length. -1 if none fits.
+function longestFitting(ends, fits, guess) {
+  if (fits(guess)) {
+    let n = guess;
+    while (n + 1 < ends.length && fits(n + 1)) n++;
+    return n;
+  }
+  for (let n = guess - 1; n >= 0; n--) {
+    if (fits(n)) return n;
+  }
+  return -1;
+}
+
+// The width axis settings for a paragraph, kept inside the font's own range,
+// or null if they're off or the font has no width axis.
+function widthAxisOf(style) {
+  const settings = { ...DEFAULT_WIDTH_AXIS, ...style.widthAxis };
+  const axis = style.font.axes?.wdth;
+  if (!settings.enabled || !axis) return null;
+  const clamp = (value, fallback) => Math.min(Math.max(value ?? fallback, axis.min), axis.max);
+  const desired = clamp(settings.desired, axis.default);
+  return {
+    min: Math.min(clamp(settings.min, axis.min), desired),
+    desired,
+    max: Math.max(clamp(settings.max, axis.max), desired),
+  };
+}
+
+// Shapes text at the desired width axis value. If the axis may vary, also at
+// its minimum and maximum, and gives each item a widthRange: its width at
+// those two ends. That needs the same glyphs at every width; if they differ,
+// the items get no range and the axis stays at desired. The axis applies
+// only to text in the paragraph's own font (withAxis).
+function shapeAt(paragraph, style, shape, withAxis = true) {
+  const axis = withAxis ? style.widthAxis : null;
+  const items = shape(paragraph, axis ? { wdth: axis.desired } : undefined);
+  if (axis && (axis.min < axis.desired || axis.max > axis.desired)) {
+    const narrow = shape(paragraph, { wdth: axis.min });
+    const wide = shape(paragraph, { wdth: axis.max });
+    const same = (other) => other.length === items.length && other.every((item, k) => item.gid === items[k].gid);
+    if (same(narrow) && same(wide)) {
+      items.forEach((item, k) => { item.widthRange = { min: narrow[k].width, max: wide[k].width }; });
+    }
+  }
+  return items;
+}
+
+// The paragraph's runs, covering its text in order, each with its font, size
+// and leading in points: paragraph.runs over the style.
+export function runsOf(paragraph, style) {
+  return coverRuns(paragraph.text, paragraph.runs, style).map(resolveRun);
+}
+
+// Runs covering text in order, each with its font, size and leading ("auto"
+// left as it is): the style fills in what a run leaves out and the text
+// between runs. Overlapping runs are cut back, later ones winning; an empty
+// paragraph has one empty run.
+function coverRuns(text, given = [], style) {
+  const attributes = (run = {}) => ({
+    font: run.font ?? style.font,
+    fontSize: run.fontSize ?? style.fontSize,
+    leading: run.leading ?? style.leading,
+  });
+  // Each character's run, by its index in given; -1 for the style.
+  const owner = new Array(text.length).fill(-1);
+  given.forEach((run, r) => {
+    for (let k = Math.max(run.start ?? 0, 0); k < Math.min(run.end ?? text.length, text.length); k++) owner[k] = r;
+  });
+  // Neighbors with the same attributes are one run, so they're shaped together.
+  const runs = [];
+  for (let k = 0; k < text.length;) {
+    let end = k + 1;
+    while (end < text.length && owner[end] === owner[k]) end++;
+    const run = { start: k, end, ...attributes(given[owner[k]]) };
+    const last = runs[runs.length - 1];
+    if (last && last.font === run.font && last.fontSize === run.fontSize && last.leading === run.leading) last.end = end;
+    else runs.push(run);
+    k = end;
+  }
+  if (runs.length === 0) runs.push({ start: 0, end: 0, ...attributes() });
+  return runs;
+}
+
+function resolveRun(run) {
+  return { ...run, leading: leadingOf(run.leading, run.fontSize) };
+}
+
+// Leading in points: a number, or "auto", AUTO_LEADING of the size.
+export function leadingOf(leading, fontSize) {
+  return leading === "auto" ? AUTO_LEADING * fontSize : leading;
+}
+
+// The paragraph's items: each run shaped on its own, in its font and size,
+// so nothing is kerned across a run's boundary. Items carry their run's
+// leading, and char indexes the paragraph's text.
+function shapeRuns(paragraph, runs, style, shape) {
+  return runs.flatMap((run) => {
+    if (run.end === run.start) return [];
+    const text = paragraph.text.slice(run.start, run.end);
+    const runStyle = { ...paragraph.style, font: run.font, fontSize: run.fontSize };
+    return shapeAt({ text, style: runStyle }, style, shape, run.font === style.font).map((item) => ({
+      ...item, char: item.char + run.start, leading: run.leading,
+    }));
+  });
+}
+
+// spaceWidth(item): the width of a space in the item's font and size, the
+// unit of letter spacing; 0 when the paragraph has no letter spacing.
+function spaceWidthsOf(used, runs, shapeText) {
+  const widths = new Map();
+  return (item) => {
+    if (!used) return 0;
+    const key = `${runs.findIndex((run) => run.font === item.font)}|${item.size}`;
+    if (!widths.has(key)) {
+      const run = { ...runs[0], font: item.font, fontSize: item.size };
+      widths.set(key, shapeText(" ", run)[0]?.width ?? 0);
+    }
+    return widths.get(key);
+  };
+}
+
+function usesLetterSpacing({ letterSpacing: { min, desired, max } }) {
+  return min !== 0 || desired !== 0 || max !== 0;
+}
+
+function usesGlyphExpansions({ glyphScaling: { min, desired, max }, widthAxis }) {
+  return min !== 1 || desired !== 1 || max !== 1 || widthAxis !== null;
+}
+
+// Where lines may end, in order: after each space, at each hyphenation point
+// the paragraph's settings allow, and at the paragraph end. Each candidate is
+// { end, kind, char, penalty, pre }: the line takes the items before end, then
+// pre (the hyphen); char is where the next line starts in the text.
+function breakCandidates(paragraph, items, runs, style, shapeText, hyphenate) {
+  const { text } = paragraph;
+  const charAt = (end) => (end < items.length ? items[end].char : text.length);
+  const candidates = [];
+  items.forEach((item, index) => {
+    if (item.isSpace && index + 1 < items.length) {
+      candidates.push({ end: index + 1, kind: "space", char: charAt(index + 1), penalty: 0, pre: [] });
+    }
+  });
+
+  const settings = style.hyphenation;
+  if (settings.enabled && hyphenate) {
+    // A hyphen break needs an item to start exactly there; a point inside a
+    // ligature isn't one.
+    const itemAt = new Map();
+    items.forEach((item, j) => {
+      if (j > 0 && item.char !== items[j - 1].char && !items[j - 1].isSpace) itemAt.set(item.char, j);
+    });
+    // The hyphen is shaped on its own, in the run of the letter before it, so
+    // it isn't kerned to that letter.
+    const hyphens = new Map();
+    const hyphenIn = (run) => {
+      if (!hyphens.has(run)) hyphens.set(run, { ...shapeText("-", run)[0], char: -1 });
+      return hyphens.get(run);
+    };
+    for (const k of hyphenate(text)) {
+      const j = itemAt.get(k);
+      if (j === undefined || !hyphenAllowed(text, k, settings)) continue;
+      const run = runs.find((r) => r.start < k && k <= r.end);
+      candidates.push({ end: j, kind: "hyphen", char: k, penalty: settings.penalty, pre: [hyphenIn(run)] });
+    }
+  }
+
+  candidates.push({ end: items.length, kind: "end", char: text.length, penalty: 0, pre: [] });
+  return candidates.sort((a, b) => a.end - b.end);
+}
+
+function hyphenAllowed(text, k, { minWord, minBefore, minAfter, capitalized }) {
+  const letter = /\p{L}/u;
+  let start = k;
+  while (start > 0 && letter.test(text[start - 1])) start--;
+  let end = k;
+  while (end < text.length && letter.test(text[end])) end++;
+  if (end - start < minWord || k - start < minBefore || end - k < minAfter) return false;
+  return capitalized || text[start] === text[start].toLowerCase();
+}
+
+// lead: items a lineStart hook set at the start of the line, and the fixed
+// space after them, an expansion of kind "indent".
+// The line's height is its items' (an empty line takes endHeight, the
+// paragraph end's): their greatest ascent, descent and leading.
+function makeLine(paragraph, items, start, candidate, baseline, span, style, spaceWidth, lead, endHeight) {
+  const lineItems = [...lead.items, ...items.slice(start, candidate.end), ...candidate.pre]
+    .map((item) => ({ ...item, x: 0 }));
+  const indent = lead.space > 0 || lead.items.length > 0
+    ? [{ after: lead.items.length - 1, count: 0, kind: "indent", natural: lead.space, shrink: 0, stretch: 0 }]
+    : [];
+  const expansions = [
+    ...indent,
+    ...wordSpaces(lineItems, style),
+    ...(usesLetterSpacing(style) ? letterSpaces(lineItems, style, spaceWidth, lead.items.length) : []),
+    ...(usesGlyphExpansions(style) ? glyphExpansions(lineItems, style) : []),
+  ];
+  const ascent = lineItems.length ? Math.max(...lineItems.map((item) => item.ascent)) : endHeight.ascent;
+  const descent = lineItems.length ? Math.max(...lineItems.map((item) => item.descent)) : endHeight.descent;
+  const leading = lineItems.length ? Math.max(...lineItems.map((item) => item.leading)) : endHeight.leading;
+  return {
+    paragraph,
+    start,
+    end: candidate.end,
+    break: candidate.kind,
+    lead: lead.items.length,
+    items: lineItems,
+    baseline,
+    ascent,
+    descent,
+    leading,
+    span,
+    naturalWidth: naturalWidth(lineItems, expansions),
+    expansions,
+    align: 0,
+    pins: [],
+    cost: 0,
+    penalty: 0,
+    fitness: 1,
+    meta: {},
+  };
+}
+
+// The line's expansions, each with limits: how far the paragraph's
+// justification settings let it shrink and stretch. Lines only use their
+// natural widths unless a modifier that justifies applies the limits.
+
+function wordSpaces(items, { wordSpacing: { min, desired, max } }) {
+  return findExpansions(items, desired).map((e) => {
+    const space = desired > 0 ? e.natural / desired : 0;
+    return {
+      ...e,
+      priority: PRIORITY.space,
+      limits: { shrink: space * Math.max(desired - min, 0), stretch: space * Math.max(max - desired, 0) },
+    };
+  });
+}
+
+// Between two letters that aren't in one cluster (a base and its mark).
+// Each in the unit of the letter before it: its font's space width.
+function letterSpaces(items, { letterSpacing: { min, desired, max } }, spaceWidth, leadLength) {
+  const expansions = [];
+  for (let k = 0; k + 1 < items.length; k++) {
+    const [a, b] = [items[k], items[k + 1]];
+    if (a.isSpace || b.isSpace || b.width === 0 || (a.char === b.char && b.char >= 0)) continue;
+    if (k === leadLength - 1) continue; // the lead's own space follows it
+    const unit = spaceWidth(a);
+    expansions.push({
+      after: k, count: 0, kind: "letter", natural: desired * unit, shrink: 0, stretch: 0,
+      priority: PRIORITY.letter, unit,
+      limits: { shrink: Math.max(desired - min, 0) * unit, stretch: Math.max(max - desired, 0) * unit },
+    });
+  }
+  return expansions;
+}
+
+// Each glyph as an expansion holding itself: a width-axis part, then a glyph
+// scaling part.
+function glyphExpansions(items, { glyphScaling: { min, desired, max } }) {
+  const expansions = [];
+  items.forEach((item, k) => {
+    if (item.isSpace || item.width === 0) return;
+    const range = item.widthRange ?? { min: item.width, max: item.width };
+    expansions.push({
+      after: k - 1, count: 1, kind: "glyph", natural: item.width * desired, shrink: 0, stretch: 0,
+      priority: PRIORITY.width, more: [{ priority: PRIORITY.scale, shrink: 0, stretch: 0 }],
+      limits: {
+        shrink: Math.max(item.width - range.min, 0) * desired,
+        stretch: Math.max(range.max - item.width, 0) * desired,
+        more: [{
+          priority: PRIORITY.scale,
+          shrink: range.min * Math.max(desired - min, 0),
+          stretch: range.max * Math.max(max - desired, 0),
+        }],
+      },
+    });
+  });
+  return expansions;
+}
+
+// Glue, align, pins and solve for one tentative line. It fits if the solver
+// can set it and every fitsLine agrees.
+function evaluateLine(stack, line, ctx) {
+  callEach(stack, "glue", (hook, params) => hook(line, ctx, params));
+  line.naturalWidth = naturalWidth(line.items, line.expansions); // glue may change natural
+  line.align = 0;
+  for (const { modifier, params } of stack) {
+    const align = modifier.align?.(line, ctx, params);
+    if (align !== undefined) {
+      line.align = align;
+      break; // the earliest defined value wins, as with pins
+    }
+  }
+  const groups = [];
+  callEach(stack, "pins", (hook, params) => groups.push(hook(line, ctx, params) ?? []));
+  const solution = solve(line, groups, { isLastLine: ctx.isLastLine });
+  const fits = solution.feasible && stack.every(({ modifier, params }) =>
+    !modifier.fitsLine || modifier.fitsLine(line, ctx, params));
+  return { solution, fits };
+}
+
+// Positions, pins and cost: what lineEnd may read. The paragraph composer
+// applies this to every tentative line it may choose, so it's kept small.
+function applySolution(line, solution, penalty) {
+  line.items.forEach((item, k) => { item.x = solution.xs[k]; });
+  line.pins = solution.kept.map(({ id, key, pos, ...pin }) => pin);
+  line.cost = solution.cost.total;
+  line.penalty = penalty;
+  line.fitness = solution.fitness;
+}
+
+// For a chosen line: each glyph's axis value and scale, and the meta.
+function describe(line, solution, style) {
+  const penalty = line.penalty;
+
+  // A glyph expansion's width-axis part sets the glyph's axis value, its
+  // scaling part the horizontal scale on top.
+  const axis = style.widthAxis;
+  const scales = [];
+  const axisValues = [];
+  line.expansions.forEach((e, i) => {
+    if (e.kind !== "glyph") return;
+    const item = line.items[e.after + 1];
+    const [byAxis, byScale] = solution.parts[i];
+    const desired = style.glyphScaling.desired;
+    const advance = item.width + byAxis / desired;
+    if (axis && item.widthRange) {
+      const { shrink, stretch } = e.limits;
+      const value = byAxis >= 0
+        ? axis.desired + (stretch > 0 ? byAxis / stretch : 0) * (axis.max - axis.desired)
+        : axis.desired - (shrink > 0 ? -byAxis / shrink : 0) * (axis.desired - axis.min);
+      item.variations = { ...item.variations, wdth: value };
+      axisValues.push(value);
+    }
+    item.scaleX = advance > 0 ? (advance * desired + byScale) / advance : 1;
+    item.drawnWidth = solution.widths[i];
+    scales.push(item.scaleX);
+  });
+
+  // Meta: each means of justification the line has, when it can vary.
+  const flexible = (e) => e.shrink > 0 || e.stretch > 0 || e.overstretch || (e.more ?? []).some((p) => p.shrink > 0 || p.stretch > 0);
+  const average = (values) => values.reduce((sum, v) => sum + v, 0) / values.length;
+  const of = (kinds) => line.expansions.map((e, i) => ({ e, width: solution.widths[i] }))
+    .filter(({ e }) => kinds.includes(e.kind));
+  const spaces = of(["space", "sentence"]);
+  if (spaces.some(({ e }) => flexible(e))) {
+    const desired = style.wordSpacing.desired;
+    line.meta.wordSpace = spaces.reduce((sum, { width }) => sum + width, 0)
+      / spaces.reduce((sum, { e }) => sum + e.natural / desired, 0);
+  }
+  const letters = of(["letter"]);
+  if (letters.some(({ e }) => flexible(e) || e.natural !== 0)) {
+    line.meta.letterSpace = average(letters.map(({ e, width }) => (e.unit > 0 ? width / e.unit : 0)));
+  }
+  if (scales.length > 0 && scales.some((scale) => Math.abs(scale - 1) > 1e-4)) line.meta.glyphScale = average(scales);
+  if (axisValues.length > 0) line.meta.wdth = average(axisValues);
+  if (solution.dropped.length > 0) {
+    line.meta.dropped = solution.dropped.map((pin) => pin.id).join(", ");
+  }
+  line.meta.cost = solution.cost.total;
+  if (penalty !== 0) line.meta.penalty = penalty;
+}
+
+// Sum of item widths, with each expansion at its natural width, trailing
+// spaces excluded.
+function naturalWidth(items, expansions) {
+  let last = items.length - 1;
+  while (last >= 0 && items[last].isSpace) last--;
+  let width = 0;
+  for (let k = 0; k <= last; k++) width += items[k].width;
+  for (const e of expansions) {
+    for (let j = 1; j <= e.count; j++) width -= items[e.after + j].width;
+    width += e.natural;
+  }
+  return width;
+}

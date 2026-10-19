@@ -1,0 +1,134 @@
+# Untext for InDesign
+
+The InDesign C++ composer plug-in for the engine described in ../plan.md. It adds two composers to the composer menus (Paragraph panel menu, Paragraph Style Options → Justification, Control panel), as the demo's two:
+
+- **Untext Single-line Composer** chooses one line at a time: the longest line the solver can set, or the one before it if that costs less.
+- **Untext Paragraph Composer** chooses a paragraph's lines together, as TeX does (Knuth and Plass): the breaks with the least total demerits, trying the longest line and up to six shorter ones from each break, within a tolerance of 200. It sets the whole paragraph in one go, from its start, as the Adobe Paragraph Composer does. Lines of different heights (a word in a larger size or leading) are set as the single-line composer sets them: each row is asked for with the height of its first line's first character, and asked for again with the line's own height when the line is taller. Beside a wrap object, a row's later tiles can't hold a line taller than its first.
+
+The port follows the order in ../plan-develop.md, section 6. So far (steps 12 to 14) Untext sets its own lines:
+
+- Lines break after spaces, at forced line breaks and at the paragraph's end. Each row's tiles (text wrap) are filled left to right; paragraph indents apply. A paragraph ending partway along a row leaves the rest of the row empty, as in InDesign.
+- Glyphs go where the solver (`source/UtxSolver.cpp`, the port of `solver.js`) puts them, with the paragraph's modifiers (below): the demo's own modifier files, run in QuickJS. Word spaces take their natural width from the Justification settings' desired word spacing; a modifier that justifies may use their minimum and maximum.
+- Glyphs are shaped with the OpenType ligatures (`liga`, `clig`) and contextual alternates (`calt`) the text's attributes turn on, kerned with its kerning method (Metrics, Optical) and tracked. A ligature's glyph is on its first character and the others get an invisible glyph of no width, so a wax run has as many glyphs as characters. Not yet: manual kerning, other OpenType features, horizontal scale checks, letter spacing and glyph scaling, hyphenation; tabs are set as spaces.
+- A paragraph with no modifiers on is set as its InDesign alignment says (Align Left, Center, Right, the four Justify ones), with the same modifiers: Justify and Center, and for Align Right and Justify All Lines two that only this fallback has. Towards and Away from Spine are taken as left and right for now: which they are depends on the page, which the composer isn't told. With modifiers on, they set the alignment and InDesign's is ignored.
+- A paragraph Untext can't set yet goes to the Adobe Paragraph Composer: inline or anchored objects, tables, footnotes and other markers, vertical text, scripts other than Latin, and combining marks. So does any line Untext fails to compose or rebuild.
+
+## Modifiers
+
+A paragraph's modifiers are its **Untext modifiers** attribute: a paragraph attribute holding the stack as JSON, a list of modifiers in stack order, each `{ "id", "enabled", "params" }` as in the demo. Paragraph styles hold it, so it is inherited through Based On, and paragraphs can override it, like any paragraph attribute. It is saved with the document; a document that has it asks for Untext when opened without it.
+
+The **Untext panel** (Window › Untext) edits it for the selected text:
+
+- It shows the selection's paragraph style, and a row for each modifier in its stack, up to 8: a checkbox to turn it on or off, with its name; **Edit** to show its settings; ↑ and ↓ to move it; × to remove it. **Add** puts the modifier chosen beside it at the end.
+- Below the rows are the settings of the modifier being edited (marked ▸), made from its `params` declaration: a number or text field, a menu for a choice, a checkbox for on or off. A number out of its range, or not a number, isn't taken, and the panel says why. A setting left at its default isn't stored.
+- Edits are kept until they are applied or reverted, also while other text is selected, so they can be applied there.
+- **Apply to Style** sets the stack in the selection's paragraph style, for every paragraph in it. With no modifiers, it takes the stack out of the style, which then takes its Based On style's again.
+- **Apply to Paragraphs** sets it on the selected paragraphs, as an override. The Paragraph Styles panel's Clear Overrides takes them back to their style's.
+- **Revert** shows the selection's stack again, unedited.
+- A stack is checked before it is applied (known modifiers, params they accept), and both can be undone.
+
+With the attribute not set, which is where every document starts, or with no modifiers on, a paragraph is set as its InDesign alignment says (above). (Until step 16, a file, `~/Library/Application Support/Untext/modifiers.json`, chose stacks by paragraph style name; Untext no longer reads it.)
+
+The modifiers are the demo's own files, `../modifiers/*.js`, unchanged, run in QuickJS (`third_party/README.md`). The build copies them into the plug-in, `Untext.InDesignPlugin/Versions/A/Resources/modifiers`, and Untext loads `index.js` from there the first time a paragraph needs a modifier. So a change to a modifier file reaches InDesign with the next build and install, and a restart.
+
+A modifier's `params` go over its defaults, as in the demo's stacks: `[{ "id": "space-axis", "params": { "position": 40 } }]`.
+
+The engine calls every hook the demo's modifiers have: `styleRuns`, `glue`, `align`, `pins`, `breakPenalty`, `lineEnd`, `lineSpan`, `lineStart`, `firstBaseline`, `placeLine` and `paragraphEnd`, with `ctx.isLastLine`, `ctx.span`, `ctx.text`, `ctx.nextText`, `ctx.lineIndex`, `ctx.lineState`, `ctx.state`, `ctx.frame`, `ctx.measure` and `ctx.style` (`fontSize` and `leading` at the paragraph's start, and `wordSpacing`). All 15 of the demo's modifiers run. A modifier with a hook the engine doesn't call (`paragraphStart`, `fitsLine`, which none of the demo's has) is left out, and the log says so.
+
+- `styleRuns` gets the paragraph's runs as InDesign has them, `{ start, end, fontSize, leading }` (leading `"auto"` for auto leading), and may change `fontSize` and `leading`; what it leaves out keeps the text's own. The text is then measured and drawn at those sizes (`SetFontMatrix` on its wax runs, as test T2 does), and its lines take that leading, but the text's own attributes don't change: the Character panel still shows the size the text has. `"auto"` is the text's auto leading (Justification settings) times the new size. The log records each paragraph a modifier resized, and the auto leading factor once.
+
+- `ctx.frame` is the parcel's content bounds (the frame, or its column) where the paragraph is composed; paragraphs set again for their state are taken to be in the same one.
+- `ctx.measure(text)` adds up the glyph advances of the paragraph's first font, without kerning.
+- `firstBaseline` gets and returns a baseline, a wax line's composition y: the bottom of its row. A move down is followed. A move up, onto rows already used, is ignored, so `run-in` paragraphs start on a row of their own, with their ¶, indented to where the paragraph before ended: two wax lines on one row break InDesign's cursor and clicking (test T3, ../plan-develop.md, section 3), and one wax line can't hold two paragraphs' text. `Untext-test-overlap` (below) puts them on the shared row anyway.
+- `lineStart`'s text, such as `run-in`'s ¶, is drawn by Untext in the paragraph's first font: its glyphs go in a wax run of their own with the line's first character, which they're mapped to, as a tab's leader glyphs are mapped to the tab (test T7). Selecting that character selects the mark with it. The log records each such run's character and glyph counts.
+
+Lines are set in the parcel's coordinates (a frame's, or its column's): a line's span runs from its tile's x to x plus its width, and items' x are in the same coordinates, so an x carried from one paragraph to the next (`continue-x`) means the same place. `lineSpan` narrows a line's span when it is composed; the wax line keeps the narrowed span as its tile's x and width, so rebuilding and replay set the line in it without asking again. `placeLine` may write `line.meta`, which `paragraphEnd` reads; changes it makes to anything else are dropped, so a rebuilt line is the line that was chosen.
+
+A line's index and line state come from the lines before it in its paragraph. The paragraph composer, which sets them all at once, has them. Composing or rebuilding one line on its own counts the tiles holding text in the paragraph's earlier wax lines and, if a modifier has `lineEnd`, sets those lines again in order for the state they leave (`source/UtxReplay.cpp`; plan-develop.md 3.12). Replays are remembered, so rebuilding a paragraph line by line sets each earlier line once. A break's `kind` may also be `"line-end"`, a forced line break, or `"inside"`, inside a word when nothing else fits.
+
+`ctx.state` is what the paragraphs before left, through `paragraphEnd`. A paragraph whose modifiers have no `paragraphEnd` passes it on unchanged, so a heading between two stanzas doesn't restart a mesostic; one whose modifiers have it merges their results over it. (In the demo every paragraph has the same stack, where the two come to the same.) Untext remembers the state each such paragraph leaves; a paragraph that needs one not yet remembered sets the earlier paragraphs' lines again from their wax lines, back to the last one remembered or the story's start. When composing a paragraph changes the state it leaves, Untext marks the text up to the end of the next paragraph that reads it for composing again, which carries the change down the story. A modifier is taken to read `ctx.state` only if it has `paragraphEnd`, as all the demo's do.
+
+A hook that throws is skipped, and logged once; one that runs for more than a second is stopped. If the modifier files can't be loaded at all, the log says why and Untext uses its C++ versions of `justify`, `semi-justify` and `center` instead. Those also make up the alignment fallback, with two more of its own: flush right, and Justify with the last line too.
+
+A modifier turned off (`"enabled": false`) is left out. The log (below) says when a stack can't be read, and which modifiers it leaves out and why.
+
+## Log
+
+Untext writes what it hands to the Adobe Paragraph Composer, and any failure, to `~/Library/Logs/Untext.log`, but only while that file exists:
+
+```
+touch ~/Library/Logs/Untext.log     # turn logging on
+rm ~/Library/Logs/Untext.log        # turn it off
+```
+
+While `~/Library/Logs/Untext-adobe-probe` also exists, every Untext paragraph goes to the Adobe Paragraph Composer and the log records what it does: where each `Recompose` starts and how far it gets, and each rebuilt wax line's tiles and text spans. It's for finding out how InDesign's own composer does something (test T1 in ../plan-develop.md, section 3). Delete the file to get Untext back.
+
+Two more switches change how Untext draws lines, for tests in InDesign; they take effect on lines composed after the file is made or deleted:
+
+| File in `~/Library/Logs` | What Untext does | Test |
+| --- | --- | --- |
+| `Untext-test-gaps` | Every second word space on a line is 6 pt wider | T4: glyph positions draw and export as set |
+| `Untext-test-runs` | The first word of each line is drawn at 150% of its size and, in a variable font, at its first axis's maximum | T2: runs drawn differently from their text |
+| `Untext-test-overlap` | A modifier's `firstBaseline` may move a paragraph's first line up onto rows already used, as `run-in` does: two wax lines on one row, where InDesign's cursor and clicking don't work | T3 |
+| `Untext-test-shared-row` | Single-line composer only: a paragraph's last line takes the next paragraph's first words in a second tile, so one wax line crosses the paragraph's end. InDesign's paragraph bookkeeping breaks after it | T3, the other way |
+
+## Layout
+
+```
+indesign/
+  sdk -> ../../plugin_sdk_21.6.0.57   symlink to the InDesign plug-in SDK, outside this repo
+  source/                             plug-in sources (prefix Utx)
+  tests/                              tests that run without InDesign (run.sh)
+  third_party/quickjs/                QuickJS, unmodified (third_party/README.md)
+  build/quickjs/                      its library, built by third_party/build-quickjs.sh (ignored by git)
+  build/mac/
+    Untext.xcodeproj
+    Untext.xcconfig                   includes the SDK's build settings through sdk/
+    prebuild.sh                       run by the targets: builds QuickJS, copies ../modifiers into the plug-in
+    release_cocoa64/                  build output (ignored by git)
+```
+
+The SDK's shared build settings assume projects live inside the SDK. `Untext.xcconfig` includes them through the `sdk` symlink and points their relative paths back into the SDK, so nothing in the SDK is changed. To move to a new SDK, repoint the symlink:
+
+```
+ln -sfn ../../plugin_sdk_<version> indesign/sdk
+```
+
+## Build
+
+Open `build/mac/Untext.xcodeproj` in Xcode and build the `Release_Cocoa64` target, or from a terminal:
+
+```
+cd indesign/build/mac
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Untext.xcodeproj -target Release_Cocoa64 build
+```
+
+(`DEVELOPER_DIR` is only needed while `xcode-select` points at the Command Line Tools.)
+
+The release build of InDesign only loads release builds of plug-ins, and ignores `PlugInConfig.txt`.
+
+The targets add `-Wno-enum-float-conversion`: with current Xcode, an SDK header (`TextDrawPriority.h`) fails to compile without it, the SDK's own samples included.
+
+The script phase that copies the compiled resources (`copyResources.sh`) has `$REZ_COLLECTOR_DIR/frFilePath` as its input. In the SDK's template it has none, so Xcode runs it only once: later changes to `Utx.fr` and `Utx_enUS.fr` (boss classes, strings) never reach the plug-in.
+
+## Tests
+
+The solver (`source/UtxSolver.cpp`, the port of `solver.js`), the engine's line loop (`source/UtxEngine.cpp`, from `engine.js`), the stack's reader (`source/UtxModifierUse.cpp`) and the QuickJS host (`source/UtxScript.cpp`, run on the demo's `modifiers`) are plain C++, so their tests run without InDesign. The solver's are `tests/solver.test.mjs`'s cases:
+
+```
+indesign/tests/run.sh
+```
+
+## Install
+
+Quit InDesign, run the install script and relaunch:
+
+```
+indesign/install.sh
+```
+
+It replaces any Untext in InDesign's Plug-Ins folder with the release build, asking for an administrator password in a macOS dialog (with Privileges, get admin rights first).
+
+## IDs
+
+The ID prefix `0x1E3000` in `source/UtxID.h` is a development placeholder. Obtain a unique prefix from Adobe before distributing the plug-in.

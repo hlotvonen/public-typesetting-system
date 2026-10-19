@@ -1,0 +1,455 @@
+//========================================================================================
+//
+//  Resource definitions for the Untext plug-in.
+//
+//========================================================================================
+
+#include "VCPlugInHeaders.h"
+
+// General includes:
+#include "MenuDef.fh"
+#include "ActionDef.fh"
+#include "ActionDefs.h"
+#include "AdobeMenuPositions.h"
+#include "LocaleIndex.h"
+#include "PMLocaleIds.h"
+#include "StringTable.fh"
+#include "ObjectModelTypes.fh"
+#include "ShuksanID.h"
+#include "ActionID.h"
+#include "CommandID.h"
+#include "WorkspaceID.h"
+#include "WidgetID.h"
+#include "BuildNumber.h"
+#include "TextID.h"
+#include "TextAttrID.h"
+#include "TextAttrImplID.h"
+#include "DocumentID.h"
+#include "widgetid.h"
+#include "PanelList.fh"
+#include "Widgets.fh"
+#include "EveInfo.fh"
+#include "InterfaceColorDefines.h"
+#include "IControlViewDefs.h"
+#include "SysControlIds.h"
+
+#include "PlugInModel_UIAttributes.h"
+
+// Project includes:
+#include "UtxID.h"
+
+#ifdef __ODFRC__
+
+/*  Plugin version definition.
+*/
+resource PluginVersion (kSDKDefPluginVersionResourceID)
+{
+	kTargetVersion,
+	kUtxPluginID,
+	kSDKDefPlugInMajorVersionNumber, kSDKDefPlugInMinorVersionNumber,
+	kSDKDefHostMajorVersionNumber, kSDKDefHostMinorVersionNumber,
+	kUtxCurrentMajorFormatNumber, kUtxCurrentMinorFormatNumber,
+	{ kInDesignProduct, kInCopyProduct },
+	{ kWildFS },
+	kModelPlugIn,	// InDesign lists only model plug-ins' composers in its composer menus. The panel goes with it for now; not for InDesign Server, which has no UI
+	kUtxVersion
+};
+
+/*  The ExtraPluginInfo resource adds extra information to the Missing Plug-in dialog
+	that is popped when a document containing this plug-in's data is opened when
+	this plug-in is not present.
+*/
+resource ExtraPluginInfo(1)
+{
+	kUtxCompanyValue,				// Company name
+	kUtxMissingPluginURLValue,		// URL
+	kUtxMissingPluginAlertValue,		// Missing plug-in alert text
+};
+
+/*  Boss class definition.
+*/
+resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
+{{{
+	/** Provides the Untext Single-line Composer, as a paragraph composer service.
+	*/
+	Class
+	{
+		kUtxSingleLineComposerBoss,
+		kInvalidClass,
+		{
+			/** Registers this class as a kTextEngineService.
+				@see UtxServiceProvider
+			*/
+			IID_IK2SERVICEPROVIDER, kUtxSingleLineServiceProviderImpl,
+			/** Implements the composer.
+				@see UtxComposer
+			*/
+			IID_IPARAGRAPHCOMPOSER, kUtxSingleLineComposerImpl,
+		}
+	},
+
+	/** Provides the Untext Paragraph Composer, as a paragraph composer service.
+	*/
+	Class
+	{
+		kUtxParagraphComposerBoss,
+		kInvalidClass,
+		{
+			/** Registers this class as a kTextEngineService.
+				@see UtxServiceProvider
+			*/
+			IID_IK2SERVICEPROVIDER, kUtxParagraphServiceProviderImpl,
+			/** Implements the composer.
+				@see UtxComposer
+			*/
+			IID_IPARAGRAPHCOMPOSER, kUtxParagraphComposerImpl,
+		}
+	},
+
+	/** The Untext modifiers paragraph attribute: a paragraph's modifier stack, as JSON.
+		@see UtxModifiersAttrReport
+	*/
+	Class
+	{
+		kUtxModifiersAttrBoss,
+		kAttrBossReferencingBoss,
+		{
+			IID_IATTRREPORT, kUtxModifiersAttrReportImpl,
+			/** The stack, as JSON text; empty if not set. API-provided. */
+			IID_ITEXTATTRWIDESTRING, kTextAttrWideStringImpl,
+		}
+	},
+
+	/** Gives a new document the modifiers attribute's default.
+		@see UtxDocResponder
+	*/
+	Class
+	{
+		kUtxNewDocResponderBoss,
+		kInvalidClass,
+		{
+			IID_IRESPONDER, kUtxDocResponderImpl,
+			IID_IK2SERVICEPROVIDER, kAfterNewDocSignalRespServiceImpl,
+		}
+	},
+
+	/** Gives an opened document the modifiers attribute's default.
+		@see UtxDocResponder
+	*/
+	Class
+	{
+		kUtxOpenDocResponderBoss,
+		kInvalidClass,
+		{
+			IID_IRESPONDER, kUtxDocResponderImpl,
+			IID_IK2SERVICEPROVIDER, kAfterOpenDocSignalRespServiceImpl,
+		}
+	},
+
+	/** The Untext panel.
+		@see UtxPanelObserver
+	*/
+	Class
+	{
+		kUtxPanelWidgetBoss,
+		kPalettePanelWidgetBoss,
+		{
+			IID_IPANELMENUDATA, kCPanelMenuDataImpl,
+			IID_IOBSERVER, kUtxPanelObserverImpl,
+		}
+	},
+}}};
+
+/*  Implementation definition.
+*/
+resource FactoryList (kSDKDefFactoryListResourceID)
+{
+	kImplementationIDSpace,
+	{
+#include "UtxFactoryList.h"
+	}
+};
+
+/*  String LocaleIndex.
+*/
+resource LocaleIndex (kSDKDefStringsResourceID)
+{
+	kStringTableRsrcType,
+	{
+		kWildFS, k_enUS, kSDKDefStringsResourceID + index_enUS
+
+		kWildFS, k_Wild, kSDKDefStringsResourceID + index_enUS
+	}
+};
+
+resource LocaleIndex (kSDKDefStringsNoTransResourceID)
+{
+	kStringTableRsrcType,
+	{
+		kWildFS, k_Wild, kSDKDefStringsNoTransResourceID + index_enUS
+	}
+};
+
+resource StringTable (kSDKDefStringsNoTransResourceID + index_enUS)
+{
+	k_enUS,									// Locale Id
+	kEuropeanMacToWinEncodingConverter,		// Character encoding converter
+	{
+		// No-Translate strings go here:
+		kUtxPanelPopupMenuNameKey,	kUtxPanelPopupMenuNameKey,	// internal menu name
+	}
+};
+
+/*  The Untext panel.
+*/
+resource LocaleIndex (kSDKDefPanelResourceID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kSDKDefPanelResourceID + index_enUS
+	}
+};
+
+type UtxPanelWidget(kViewRsrcType) : PalettePanelWidget(ClassID = kUtxPanelWidgetBoss)
+{
+	CPanelMenuData;
+	WidgetEveInfo;
+};
+
+resource PanelList (kSDKDefPanelResourceID)
+{
+	{
+		kSDKDefPanelResourceID,		// Resource ID for this panel
+		kUtxPluginID,				// ID of plug-in that owns this panel
+		kNotResizable,
+		kUtxPanelWidgetActionID,	// Action ID to show/hide the panel
+		kUtxPanelTitleKey,			// Shows up in the Window menu
+		"",							// No alternate menu path
+		0.0,						// Alternate menu position
+		0,0,						// No icon
+		c_Panel
+	}
+};
+
+// Every widget has its frame: InDesign doesn't lay out a panel's widgets
+// itself, as it does a dialog's. A child's frame is in its parent's.
+resource UtxPanelWidget(kSDKDefPanelResourceID + index_enUS)
+{
+	__FILE__, __LINE__,
+	kUtxPanelWidgetID,				// WidgetID
+	kPMRsrcID_None,					// RsrcID
+	kBindNone,						// Binding
+	Frame(0,0,310,424),				// Frame: left, top, right, bottom
+	kTrue, kTrue,					// Visible, Enabled
+	kFalse,							// Erase background
+	kInterfacePaletteFill,			// Erase to color
+	kFalse,							// Draw dropshadow
+	kUtxPanelTitleKey,				// Panel name
+	{
+		EVEStaticTextWidget
+		(
+			kUtxStyleNameWidgetID, kSysStaticTextPMRsrcId, kBindNone,
+			Frame(5,5,305,21),
+			kTrue, kTrue,
+			kAlignLeft, kEllipsizeEnd, kTrue,
+			"",
+			0,
+			kEVERegularSpaceAfter,
+		),
+
+		// The stack's rows, made at runtime: one per modifier, up to kUtxMaxRows.
+		EVEGenericPanelWidget
+		(
+			kUtxRowsWidgetID, 0, 0, kBindNone,
+			Frame(5,24,305,200),
+			kTrue, kTrue,
+			kEVERegularSpaceAfter,
+			{
+			}
+		),
+
+		EVEDropDownListWidget
+		(
+			kUtxAddListWidgetID, kSysDropDownPMRsrcId, kBindNone,
+			Frame(5,204,220,224),
+			kTrue, kTrue,
+			{{
+			}},
+			kEVERegularSpaceAfter,
+		),
+
+		EVEButtonWidget
+		(
+			kUtxAddButtonWidgetID, kSysButtonPMRsrcId, kBindNone,
+			Frame(225,204,305,226),
+			kTrue, kTrue,
+			kUtxAddKey,
+			kEVERegularSpaceAfter,
+		),
+
+		EVEStaticTextWidget
+		(
+			kUtxSettingsTitleWidgetID, kSysStaticTextPMRsrcId, kBindNone,
+			Frame(5,232,305,248),
+			kTrue, kTrue,
+			kAlignLeft, kEllipsizeEnd, kTrue,
+			"",
+			0,
+			kEVERegularSpaceAfter,
+		),
+
+		// The selected modifier's params, made at runtime: up to kUtxMaxParams.
+		EVEGenericPanelWidget
+		(
+			kUtxParamsWidgetID, 0, 0, kBindNone,
+			Frame(5,252,305,372),
+			kTrue, kTrue,
+			kEVERegularSpaceAfter,
+			{
+			}
+		),
+
+		EVEStaticTextWidget
+		(
+			kUtxMessageWidgetID, kSysStaticTextPMRsrcId, kBindNone,
+			Frame(5,376,305,392),
+			kTrue, kTrue,
+			kAlignLeft, kEllipsizeEnd, kTrue,
+			"",
+			0,
+			kEVERegularSpaceAfter,
+		),
+
+		EVEButtonWidget
+		(
+			kUtxApplyStyleWidgetID, kSysButtonPMRsrcId, kBindNone,
+			Frame(5,396,120,418),
+			kTrue, kTrue,
+			kUtxApplyStyleKey,
+			kEVERegularSpaceAfter,
+		),
+
+		EVEButtonWidget
+		(
+			kUtxApplyParagraphsWidgetID, kSysButtonPMRsrcId, kBindNone,
+			Frame(125,396,250,418),
+			kTrue, kTrue,
+			kUtxApplyParagraphsKey,
+			kEVERegularSpaceAfter,
+		),
+
+		EVEButtonWidget
+		(
+			kUtxRevertWidgetID, kSysButtonPMRsrcId, kBindNone,
+			Frame(255,396,305,418),
+			kTrue, kTrue,
+			kUtxRevertKey,
+			kEVERegularSpaceAfter,
+		),
+	}
+
+	kUtxPanelPopupMenuNameKey		// Popup menu name (internal)
+
+	kEVEArrangeChildrenInColumn | kEVELargeMargin,
+};
+
+/*  Views the panel makes at runtime, for its rows and params; each gets its
+	widget ID, frame and text then.
+*/
+resource LocaleIndex (kUtxRowCheckRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kUtxRowCheckRsrcID + index_enUS
+	}
+};
+
+resource CheckBoxWidget (kUtxRowCheckRsrcID + index_enUS)
+{
+	kInvalidWidgetID, kSysCheckBoxPMRsrcId, kBindNone,
+	Frame(0,0,170,18),
+	kTrue, kTrue,
+	kAlignLeft,
+	""
+};
+
+resource LocaleIndex (kUtxSmallButtonRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kUtxSmallButtonRsrcID + index_enUS
+	}
+};
+
+resource ButtonWidget (kUtxSmallButtonRsrcID + index_enUS)
+{
+	kInvalidWidgetID, kSysButtonPMRsrcId, kBindNone,
+	Frame(0,0,26,20),
+	kTrue, kTrue,
+	""
+};
+
+resource LocaleIndex (kUtxLabelRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kUtxLabelRsrcID + index_enUS
+	}
+};
+
+resource StaticTextWidget (kUtxLabelRsrcID + index_enUS)
+{
+	kInvalidWidgetID, kSysStaticTextPMRsrcId, kBindNone,
+	Frame(0,0,150,16),
+	kTrue, kTrue,
+	kAlignLeft, kEllipsizeEnd, kTrue,
+	"",
+	0
+};
+
+resource LocaleIndex (kUtxEditRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kUtxEditRsrcID + index_enUS
+	}
+};
+
+resource TextEditBoxWidget (kUtxEditRsrcID + index_enUS)
+{
+	kInvalidWidgetID, kSysEditBoxPMRsrcId, kBindNone,
+	Frame(0,0,140,20),
+	kTrue, kTrue,
+	0,						// widget id of nudge button
+	0, 0,					// small/large nudge amount
+	0,						// max num chars (0 = no limit)
+	kFalse,					// is read only
+	kFalse,					// should notify each key stroke
+	kFalse,					// range checking enabled
+	kTrue,					// blank entry allowed
+	0, 0,					// upper/lower bounds
+	""						// initial text
+};
+
+resource LocaleIndex (kUtxDropDownRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kUtxDropDownRsrcID + index_enUS
+	}
+};
+
+resource DropDownListWidget (kUtxDropDownRsrcID + index_enUS)
+{
+	kInvalidWidgetID, kSysDropDownPMRsrcId, kBindNone,
+	Frame(0,0,140,20),
+	kTrue, kTrue,
+	{{
+	}}
+};
+
+#endif // __ODFRC__
+
+#include "Utx_enUS.fr"
+
+// End, Utx.fr.

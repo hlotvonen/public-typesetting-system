@@ -1,0 +1,117 @@
+// End-to-end tests with the real shaper (harfbuzzjs) and EB Garamond: every
+// modifier and the combinations that once went wrong, on both composers.
+// Each case checks that no line leaves its span and no glyphs overlap, and
+// compares the lines' positions with tests/snapshots/e2e.json.
+//
+// Run with: npm test. After an intended change: npm run test:update, and
+// review the snapshot diff.
+
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { compose, createFrame, ellipse, rectangle } from "../engine.js";
+import { loadFont, shape } from "../shaper.js";
+import { createHyphenator } from "../hyphenator.js";
+import modifierList from "../modifiers/index.js";
+
+const root = new URL("../", import.meta.url);
+const read = (path) => fs.readFileSync(new URL(path, root));
+const registry = Object.fromEntries(modifierList.map((m) => [m.id, m]));
+const garamond = loadFont(read("fonts/EBGaramond.ttf"), "EB Garamond");
+const noto = loadFont(read("fonts/NotoSerif-wdth-wght.ttf"), "Noto Serif");
+const hyphenate = createHyphenator(read("hyphenation/hyph-en-us.pat.txt").toString(), read("hyphenation/hyph-en-us.hyp.txt").toString());
+
+const SNAPSHOTS = new URL("snapshots/e2e.json", import.meta.url);
+const update = Boolean(process.env.UPDATE_SNAPSHOTS);
+const stored = fs.existsSync(SNAPSHOTS) ? JSON.parse(fs.readFileSync(SNAPSHOTS)) : {};
+const written = {};
+
+const TEXT = "Call me Ishmael. Some years ago, never mind how long precisely, having little or no money in my purse, and nothing particular to interest me on shore, I thought I would sail about a little and see the watery part of the world.\nIt is a way I have of driving off the spleen. Whenever I find myself growing grim about the mouth.\nThis is my substitute for pistol and ball.";
+const M = (id, params = {}) => ({ id, enabled: true, params });
+
+const cases = {
+  "none": [[]],
+  "justify": [[M("justify")]],
+  "justify + center": [[M("justify"), M("center")]],
+  "semi": [[M("semi-justify")], { wordSpacing: { min: 0.8, desired: 1, max: 1.5 } }],
+  "center": [[M("center")]],
+  "alternate rag": [[M("alternate-rag")]],
+  "semi + alternate rag": [[M("semi-justify"), M("alternate-rag")], { wordSpacing: { min: 0.8, desired: 1, max: 1.5 } }],
+  "space axis": [[M("space-axis")]],
+  "space axis at 20%": [[M("space-axis", { position: 20 })]],
+  "semi + space axis": [[M("semi-justify"), M("space-axis")], { wordSpacing: { min: 0.8, desired: 1, max: 4 } }],
+  "space axis + semi": [[M("space-axis"), M("semi-justify")], { wordSpacing: { min: 0.8, desired: 1, max: 4 } }],
+  "sentence justify": [[M("sentence-justify")]],
+  "sentence justify, fallback": [[M("sentence-justify", { fallback: "justify" })]],
+  "alternate justify": [[M("alternate-justify")]],
+  "continue x + alternate justify": [[M("continue-x"), M("alternate-justify")]],
+  "continue x + center": [[M("continue-x"), M("center")]],
+  "letter axis": [[M("letter-axis")]],
+  "semi + letter axis": [[M("semi-justify"), M("letter-axis")], { wordSpacing: { min: 0.8, desired: 1, max: 4 } }],
+  "mesostic": [[M("mesostic")]],
+  "semi + mesostic": [[M("semi-justify"), M("mesostic")], { wordSpacing: { min: 0.8, desired: 1, max: 3 } }],
+  "tex justify": [[M("tex-justify")], { wordSpacing: { min: 2 / 3, desired: 1, max: 1.5 } }],
+  "bind short words": [[M("justify"), M("short-words")]],
+  "run-in": [[M("justify"), M("run-in")], {}, "Call me Ishmael. Some years ago, never mind how long precisely, having little.\nNo money.\nNothing on shore.\nI thought I would sail about a little and see the watery part of the world."],
+  "hyphenation + justify": [[M("justify")], { hyphenation: { enabled: true } }],
+  "letter spacing + scaling": [[M("justify")], { letterSpacing: { min: -0.05, desired: 0, max: 0.1 }, glyphScaling: { min: 0.97, desired: 1, max: 1.03 } }],
+  "width axis": [[M("semi-justify")], { font: noto, widthAxis: { enabled: true, min: 75, desired: 90, max: 100 } }],
+  "narrow overflow": [[M("semi-justify")], { width: 60 }],
+  "empty paragraphs": [[M("justify"), M("center")], {}, "\nA b\n"],
+  "wrap around an ellipse": [[M("justify")], { hyphenation: { enabled: true }, frame: { wraps: [{ points: ellipse(124, 110, 45, 55), offset: 6 }] } }],
+  "wrap, largest side, space axis": [[M("space-axis")], { frame: { side: "largest", wraps: [{ points: rectangle(40, 60, 70, 60), offset: 4 }] } }],
+  "cascade + justify": [[M("cascade"), M("justify")]],
+  "pattern size + justify, around an ellipse": [[M("pattern-size"), M("justify")], { hyphenation: { enabled: true }, frame: { wraps: [{ points: ellipse(124, 110, 45, 55), offset: 6 }] } }],
+};
+
+for (const composer of ["single-line", "paragraph"]) {
+  for (const [name, [modifiers, options = {}, text = TEXT]] of Object.entries(cases)) {
+    const key = `${composer}: ${name}`;
+    test(key, () => {
+      const { width = 200, frame: frameOptions, ...style } = options;
+      const paragraphStyle = { font: garamond, fontSize: 12, leading: 15, composer, modifiers, ...style };
+      const story = { paragraphs: text.split("\n").map((t) => ({ text: t, style: paragraphStyle })) };
+      const { lines } = compose(story, createFrame(24, 24, width, 400, frameOptions), { shape, hyphenate, modifiers: registry });
+
+      for (const line of lines) {
+        const right = (item) => item.x + (item.drawnWidth ?? item.width);
+        const visible = line.items.filter((item) => !item.isSpace);
+        if (visible.length === 0 || line.meta.overflow) continue;
+        assert.ok(line.items[0].x >= line.span.x0 - 0.01, `${key}: line ${line.start} starts before its span`);
+        assert.ok(right(visible.at(-1)) <= line.span.x1 + 0.01, `${key}: line ${line.start} ends after its span`);
+        // Negative letter spacing may tighten letters up to its shrink.
+        const tightening = new Map(line.expansions
+          .filter((e) => e.kind === "letter")
+          .map((e) => [e.after, Math.max(e.shrink - e.natural, 0)]));
+        line.items.forEach((item, k) => {
+          const before = line.items[k - 1];
+          if (k === 0 || before.isSpace) return;
+          const allowed = (tightening.get(k - 1) ?? 0) + 0.01;
+          assert.ok(item.x >= right(before) - allowed, `${key}: items overlap in line ${line.start}`);
+        });
+      }
+
+      const snapshot = lines.map(describe);
+      written[key] = snapshot;
+      if (!update && stored[key]) assert.deepEqual(snapshot, stored[key], `${key}: lines differ from the snapshot`);
+    });
+  }
+}
+
+after(() => {
+  if (!update) return;
+  fs.mkdirSync(new URL("snapshots/", import.meta.url), { recursive: true });
+  fs.writeFileSync(SNAPSHOTS, `${JSON.stringify(written, null, 1)}\n`);
+});
+
+// A line as one string: paragraph, items, how it breaks, where its ink starts
+// and ends, its baseline and span, and its pins.
+function describe(line) {
+  const r = (value) => (Math.round(value * 100) / 100).toFixed(2);
+  const visible = line.items.filter((item) => !item.isSpace);
+  const ink = visible.length
+    ? `${r(line.items[0].x)}–${r(visible.at(-1).x + (visible.at(-1).drawnWidth ?? visible.at(-1).width))}`
+    : "empty";
+  const pins = line.pins.map((pin) => `${pin.at}@${r(pin.x)}`).join(" ");
+  return `${line.paragraph} ${line.start}-${line.end} ${line.break} ink ${ink} y ${r(line.baseline)} span ${r(line.span.x0)}–${r(line.span.x1)}${pins ? ` pins ${pins}` : ""}`;
+}

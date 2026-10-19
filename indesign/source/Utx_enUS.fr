@@ -1,0 +1,32 @@
+//========================================================================================
+//
+//  English string table for the Untext plug-in.
+//
+//========================================================================================
+
+#ifdef __ODFRC__
+
+resource StringTable (kSDKDefStringsResourceID + index_enUS)
+{
+	k_enUS,									// Locale Id
+	kEuropeanMacToWinEncodingConverter,		// Character encoding converter
+	{
+		kUtxCompanyKey,				kUtxCompanyValue,
+
+		// ----- Composer strings
+		kUtxSingleLineComposerNameStringKey,	"Untext Single-line Composer",
+		kUtxParagraphComposerNameStringKey,		"Untext Paragraph Composer",
+
+		// ----- Panel and attribute strings
+		kUtxModifiersAttrNameKey,	"Untext modifiers",
+		kUtxPanelTitleKey,			"Untext",
+		kUtxApplyStyleKey,			"Apply to Style",
+		kUtxApplyParagraphsKey,		"Apply to Paragraphs",
+		kUtxAddKey,					"Add",
+		kUtxRevertKey,				"Revert",
+	}
+};
+
+#endif // __ODFRC__
+
+// End, Utx_enUS.fr.

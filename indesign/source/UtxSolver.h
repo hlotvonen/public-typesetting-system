@@ -1,0 +1,180 @@
+//========================================================================================
+//
+//  Glue and pins → item positions: the C++ port of the demo's solver.js.
+//
+//========================================================================================
+
+#ifndef __UtxSolver_h__
+#define __UtxSolver_h__
+
+#include <limits>
+#include <vector>
+
+/*	Plain C++ with no InDesign types, so it builds and is tested outside
+	InDesign (indesign/tests). It follows solver.js line for line; see there,
+	and plan.md, for the model.
+
+	Expansions are the line's flexible parts: a natural width and how far it
+	may shrink or stretch, placed after an item. They may contain items that
+	move with them: a word space contains its space glyphs, a scaled glyph
+	contains itself, letterspacing contains nothing. An expansion has one or
+	more parts, each with a priority: lower priorities shrink and stretch
+	first, so word spaces can be used before letterspacing, as in InDesign.
+
+	A line has points that can be pinned: its start, the center of each
+	expansion, the center of each visible item, and its end. Pins split the
+	line into segments; each segment between two pins stretches or shrinks
+	its own expansions to its pinned length.
+*/
+
+/** No limit to a shrink or stretch. */
+const double kUtxInfinity = std::numeric_limits<double>::infinity();
+
+/** Cost of each preferred group that had to be dropped. */
+const double kUtxDroppedPenalty = 1e6;
+
+/** Ragged lines cost the badness of an invisible stretch at their unpinned
+	ends that can take this share of the span at badness 100. */
+const double kUtxRagZone = 0.25;
+
+/** An item of a line, as the solver needs it. */
+struct UtxSolverItem
+{
+	double width = 0.0;
+	bool isSpace = false;
+	/** Its character's index in the paragraph's text (UtxLineContext::text),
+		for modifiers; the solver doesn't read it. */
+	int charIndex = -1;
+};
+
+/** One way an expansion may change, after its primary one. */
+struct UtxExpansionPart
+{
+	int priority = 0;
+	double shrink = 0.0;
+	double stretch = 0.0;
+};
+
+/** How far the paragraph's justification settings let an expansion shrink
+	and stretch. The solver doesn't read them; modifiers that justify copy
+	them into the expansion (UtxApplyLimits). */
+struct UtxExpansionLimits
+{
+	bool set = false;
+	double shrink = 0.0;
+	double stretch = 0.0;
+	std::vector<UtxExpansionPart> more;
+};
+
+/** A flexible part of a line, after item `after`, holding the `count` items
+	after it. */
+struct UtxExpansion
+{
+	/** A word space, letter spacing, a glyph's own; a word space a modifier
+		took for one between sentences; fixed space after a line's lead. The
+		solver doesn't read it. */
+	enum Kind { kSpace, kLetter, kGlyph, kSentence, kIndent };
+
+	int after = 0;
+	int count = 0;
+	Kind kind = kSpace;
+	double natural = 0.0;
+	double shrink = 0.0;
+	double stretch = 0.0;
+	int priority = 0;
+	std::vector<UtxExpansionPart> more;
+	/** May stretch past its stretch, as TeX's glue does. */
+	bool overstretch = false;
+	UtxExpansionLimits limits;
+};
+
+/** A point of the line pinned to an x. */
+struct UtxPin
+{
+	enum At { kStart, kEnd, kExpansion, kItem };
+
+	At at = kStart;
+	/** The expansion or item, for kExpansion and kItem. */
+	int index = 0;
+	double x = 0.0;
+	bool required = false;
+
+	/** @return kTrue if both pin the same point, wherever to. */
+	bool SamePoint(const UtxPin& other) const;
+};
+
+/** The pins from one modifier, kept or dropped together. */
+typedef std::vector<UtxPin> UtxPinGroup;
+
+/** The span a line goes in. */
+struct UtxSpan
+{
+	double x0 = 0.0;
+	double x1 = 0.0;
+};
+
+/** A line to solve. */
+struct UtxSolverLine
+{
+	std::vector<UtxSolverItem> items;
+	std::vector<UtxExpansion> expansions;
+	UtxSpan span;
+	/** Width from the first item to the last visible one, at natural spacing. */
+	double naturalWidth = 0.0;
+	/** Where a line no pin holds goes: 0 at the span's start, 1 at its end. */
+	double align = 0.0;
+	/** Items at its start that a modifier set (LineStart), not the text's;
+		the solver doesn't read it. */
+	int lead = 0;
+	/** Its baseline, for modifiers: the wax line's composition y in InDesign. */
+	double baseline = 0.0;
+};
+
+/** What a line's layout costs. */
+struct UtxCost
+{
+	double total = 0.0;
+	double glue = 0.0;
+	double ragged = 0.0;
+	double dropped = 0.0;
+};
+
+/** A solved line. */
+struct UtxSolution
+{
+	bool feasible = false;
+	/** The items' x positions. */
+	std::vector<double> xs;
+	/** Each expansion's width. */
+	std::vector<double> widths;
+	/** How much each expansion's parts changed, by expansion, then part. */
+	std::vector<std::vector<double>> parts;
+	std::vector<UtxPin> kept;
+	std::vector<UtxPin> dropped;
+	/** Each glued segment's expansion width over its natural width. */
+	std::vector<double> ratios;
+	UtxCost cost;
+	/** TeX's class: 0 tight, 1 decent, 2 loose, 3 very loose. */
+	int fitness = 1;
+};
+
+/** One space expansion per run of spaces between the first and last visible
+	item, its natural width the spaces' widths × desired.
+*/
+std::vector<UtxExpansion> UtxFindExpansions(const std::vector<UtxSolverItem>& items, double desired = 1.0);
+
+/** @return the key that orders the expansion's center along the line. */
+double UtxExpansionKey(const UtxExpansion& expansion);
+
+/** Solves a line.
+	@param line IN the line.
+	@param groups IN the pins from each modifier, in stack order. Required
+		pins all apply; each group's preferred pins are kept or dropped
+		together.
+	@param isLastLine IN leaves out the ragged cost.
+	@return the positions and cost.
+*/
+UtxSolution UtxSolve(const UtxSolverLine& line, const std::vector<UtxPinGroup>& groups, bool isLastLine = false);
+
+#endif // __UtxSolver_h__
+// End, UtxSolver.h.

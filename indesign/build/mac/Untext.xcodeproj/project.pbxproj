@@ -1,0 +1,563 @@
+// !$*UTF8*$!
+ {
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 46;
+	objects = {
+
+ /* Begin PBXBuildFile section */
+		8856767E1611BB0900E8AA0F /* UtxParagraphComposer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 885676781611BB0900E8AA0F /* UtxParagraphComposer.cpp */; };
+		A1E300000000000000000003 /* UtxText.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000002 /* UtxText.cpp */; };
+		A1E300000000000000000007 /* UtxLineBreaker.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000006 /* UtxLineBreaker.cpp */; };
+		A1E30000000000000000000B /* UtxLineFitter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000000A /* UtxLineFitter.cpp */; };
+		A1E30000000000000000000F /* UtxLog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000000E /* UtxLog.cpp */; };
+		A1E300000000000000000013 /* UtxSolver.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000012 /* UtxSolver.cpp */; };
+		A1E30000000000000000003D /* UtxStackEditor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000003C /* UtxStackEditor.cpp */; };
+		A1E300000000000000000031 /* UtxModifiersAttr.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000030 /* UtxModifiersAttr.cpp */; };
+		A1E300000000000000000035 /* UtxDocResponder.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000034 /* UtxDocResponder.cpp */; };
+		A1E300000000000000000039 /* UtxPanel.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000038 /* UtxPanel.cpp */; };
+		A1E300000000000000000029 /* UtxJson.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000028 /* UtxJson.cpp */; };
+		A1E30000000000000000002D /* UtxReplay.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000002C /* UtxReplay.cpp */; };
+		A1E300000000000000000023 /* UtxScript.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000022 /* UtxScript.cpp */; };
+		A1E300000000000000000017 /* UtxEngine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000016 /* UtxEngine.cpp */; };
+		A1E30000000000000000001B /* UtxModifierUse.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000001A /* UtxModifierUse.cpp */; };
+		A1E30000000000000000001F /* UtxParagraphSettings.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000001E /* UtxParagraphSettings.cpp */; };
+		8856767F1611BB0900E8AA0F /* UtxServiceProvider.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 885676791611BB0900E8AA0F /* UtxServiceProvider.cpp */; };
+		885676801611BB0900E8AA0F /* UtxParagraphComposer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 885676781611BB0900E8AA0F /* UtxParagraphComposer.cpp */; };
+		A1E300000000000000000004 /* UtxText.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000002 /* UtxText.cpp */; };
+		A1E300000000000000000008 /* UtxLineBreaker.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000006 /* UtxLineBreaker.cpp */; };
+		A1E30000000000000000000C /* UtxLineFitter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000000A /* UtxLineFitter.cpp */; };
+		A1E300000000000000000010 /* UtxLog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000000E /* UtxLog.cpp */; };
+		A1E300000000000000000014 /* UtxSolver.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000012 /* UtxSolver.cpp */; };
+		A1E30000000000000000003E /* UtxStackEditor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000003C /* UtxStackEditor.cpp */; };
+		A1E300000000000000000032 /* UtxModifiersAttr.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000030 /* UtxModifiersAttr.cpp */; };
+		A1E300000000000000000036 /* UtxDocResponder.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000034 /* UtxDocResponder.cpp */; };
+		A1E30000000000000000003A /* UtxPanel.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000038 /* UtxPanel.cpp */; };
+		A1E30000000000000000002A /* UtxJson.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000028 /* UtxJson.cpp */; };
+		A1E30000000000000000002E /* UtxReplay.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000002C /* UtxReplay.cpp */; };
+		A1E300000000000000000024 /* UtxScript.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000022 /* UtxScript.cpp */; };
+		A1E300000000000000000018 /* UtxEngine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000016 /* UtxEngine.cpp */; };
+		A1E30000000000000000001C /* UtxModifierUse.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000001A /* UtxModifierUse.cpp */; };
+		A1E300000000000000000020 /* UtxParagraphSettings.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000001E /* UtxParagraphSettings.cpp */; };
+		885676811611BB0900E8AA0F /* UtxServiceProvider.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 885676791611BB0900E8AA0F /* UtxServiceProvider.cpp */; };
+		885676891611BB2700E8AA0F /* UtxID.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 885676821611BB2700E8AA0F /* UtxID.cpp */; };
+		8856768A1611BB2700E8AA0F /* UtxNoStrip.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 885676841611BB2700E8AA0F /* UtxNoStrip.cpp */; };
+		8856768B1611BB2700E8AA0F /* UtxID.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 885676821611BB2700E8AA0F /* UtxID.cpp */; };
+		8856768C1611BB2700E8AA0F /* UtxNoStrip.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 885676841611BB2700E8AA0F /* UtxNoStrip.cpp */; };
+		885676901611BB4400E8AA0F /* Utx.fr in Sources */ = {isa = PBXBuildFile; fileRef = 8856768D1611BB4400E8AA0F /* Utx.fr */; };
+		885676911611BB4400E8AA0F /* Utx.fr in Sources */ = {isa = PBXBuildFile; fileRef = 8856768D1611BB4400E8AA0F /* Utx.fr */; };
+		885676D51611BDCA00E8AA0F /* InDesignModelAndUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 885676D41611BDCA00E8AA0F /* InDesignModelAndUI.framework */; };
+		887892861611CF0C009F04E8 /* InDesignModelAndUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 887892831611CEE1009F04E8 /* InDesignModelAndUI.framework */; };
+		F9570DDB15C9345500C95573 /* SDKPlugInEntrypoint.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4B05F2B1088410B400D809E1 /* SDKPlugInEntrypoint.cpp */; };
+		F9570DF015C9345800C95573 /* SDKPlugInEntrypoint.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4B05F2B1088410B400D809E1 /* SDKPlugInEntrypoint.cpp */; };
+		F9570E1215C9350900C95573 /* libPublicPlugIn.a in Frameworks */ = {isa = PBXBuildFile; fileRef = F9570E1015C9350200C95573 /* libPublicPlugIn.a */; };
+		F9570E1415C9350E00C95573 /* libPublicPlugIn.a in Frameworks */ = {isa = PBXBuildFile; fileRef = F9570E0E15C9350200C95573 /* libPublicPlugIn.a */; };
+ /* End PBXBuildFile section */
+
+ /* Begin PBXBuildRule section */
+		F9570DE315C9345500C95573 /* PBXBuildRule */ = {
+			isa = PBXBuildRule;
+			compilerSpec = com.apple.compilers.proxy.script;
+			filePatterns = "*.fr";
+ 			runOncePerArchitecture = 0;
+			fileType = pattern.proxy;
+			isEditable = 1;
+			outputFiles = (
+				"$(REZ_COLLECTOR_DIR)/$(INPUT_FILE_NAME).rsrc",
+			);
+			script = "$ID_SDK_ROOT/devtools/bin/odfrc-cmd -d DEBUG $ODFRC_ADDITIONAL_FLAGS -o \"$REZ_COLLECTOR_DIR/$INPUT_FILE_NAME.rsrc\" \"$INPUT_FILE_PATH\"";
+		};
+		F9570DF815C9345800C95573 /* PBXBuildRule */ = {
+			isa = PBXBuildRule;
+			compilerSpec = com.apple.compilers.proxy.script;
+			filePatterns = "*.fr";
+ 			runOncePerArchitecture = 0;
+			fileType = pattern.proxy;
+			isEditable = 1;
+			outputFiles = (
+				"$(REZ_COLLECTOR_DIR)/$(INPUT_FILE_NAME).rsrc",
+			);
+			script = "$ID_SDK_ROOT/devtools/bin/odfrc-cmd -d RELEASE $ODFRC_ADDITIONAL_FLAGS -o \"$REZ_COLLECTOR_DIR/$INPUT_FILE_NAME.rsrc\" \"$INPUT_FILE_PATH\"";
+		};
+ /* End PBXBuildRule section */
+
+ /* Begin PBXFileReference section */
+		2AE73C6C094F86B400AA5929 /* _shared_build_settings/common_debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = text.xcconfig; path = ../../sdk/build/mac/prj/_shared_build_settings/common_debug.xcconfig; sourceTree = "<group>"; };
+		2AE73C6D094F86B400AA5929 /* _shared_build_settings/common_release.xcconfig */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = text.xcconfig; path = ../../sdk/build/mac/prj/_shared_build_settings/common_release.xcconfig; sourceTree = "<group>"; };
+		3227F84A175DF33800A71E17 /* Utx_enUS.fr */ = {isa = PBXFileReference; lastKnownFileType = text; name = Utx_enUS.fr; path = ../../source/Utx_enUS.fr; sourceTree = "<group>"; };
+		4B05F2B1088410B400D809E1 /* SDKPlugInEntrypoint.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = SDKPlugInEntrypoint.cpp; path = ../../sdk/source/sdksamples/common/SDKPlugInEntrypoint.cpp; sourceTree = SOURCE_ROOT; };
+		7735559F120251D900E6FC19 /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = ../../sdk/source/sdksamples/common/Info.plist; sourceTree = SOURCE_ROOT; };
+		7FE5845A08AD6DB8007DB654 /* Untext.xcconfig */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = text.xcconfig; path = Untext.xcconfig; sourceTree = SOURCE_ROOT; };
+		885676781611BB0900E8AA0F /* UtxParagraphComposer.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxParagraphComposer.cpp; path = ../../source/UtxParagraphComposer.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000001 /* UtxText.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxText.h; path = ../../source/UtxText.h; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000002 /* UtxText.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxText.cpp; path = ../../source/UtxText.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000005 /* UtxLineBreaker.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxLineBreaker.h; path = ../../source/UtxLineBreaker.h; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000006 /* UtxLineBreaker.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxLineBreaker.cpp; path = ../../source/UtxLineBreaker.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000009 /* UtxLineFitter.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxLineFitter.h; path = ../../source/UtxLineFitter.h; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000000A /* UtxLineFitter.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxLineFitter.cpp; path = ../../source/UtxLineFitter.cpp; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000000D /* UtxLog.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxLog.h; path = ../../source/UtxLog.h; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000000E /* UtxLog.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxLog.cpp; path = ../../source/UtxLog.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000011 /* UtxSolver.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxSolver.h; path = ../../source/UtxSolver.h; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000012 /* UtxSolver.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxSolver.cpp; path = ../../source/UtxSolver.cpp; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000003B /* UtxStackEditor.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxStackEditor.h; path = ../../source/UtxStackEditor.h; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000003C /* UtxStackEditor.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxStackEditor.cpp; path = ../../source/UtxStackEditor.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000030 /* UtxModifiersAttr.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxModifiersAttr.cpp; path = ../../source/UtxModifiersAttr.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000034 /* UtxDocResponder.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxDocResponder.cpp; path = ../../source/UtxDocResponder.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000038 /* UtxPanel.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxPanel.cpp; path = ../../source/UtxPanel.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000027 /* UtxJson.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxJson.h; path = ../../source/UtxJson.h; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000028 /* UtxJson.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxJson.cpp; path = ../../source/UtxJson.cpp; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000002B /* UtxReplay.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxReplay.h; path = ../../source/UtxReplay.h; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000002C /* UtxReplay.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxReplay.cpp; path = ../../source/UtxReplay.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000021 /* UtxScript.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxScript.h; path = ../../source/UtxScript.h; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000022 /* UtxScript.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxScript.cpp; path = ../../source/UtxScript.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000015 /* UtxEngine.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxEngine.h; path = ../../source/UtxEngine.h; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000016 /* UtxEngine.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxEngine.cpp; path = ../../source/UtxEngine.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000019 /* UtxModifierUse.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxModifierUse.h; path = ../../source/UtxModifierUse.h; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000001A /* UtxModifierUse.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxModifierUse.cpp; path = ../../source/UtxModifierUse.cpp; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000001D /* UtxParagraphSettings.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxParagraphSettings.h; path = ../../source/UtxParagraphSettings.h; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000001E /* UtxParagraphSettings.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxParagraphSettings.cpp; path = ../../source/UtxParagraphSettings.cpp; sourceTree = SOURCE_ROOT; };
+		885676791611BB0900E8AA0F /* UtxServiceProvider.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxServiceProvider.cpp; path = ../../source/UtxServiceProvider.cpp; sourceTree = SOURCE_ROOT; };
+		885676821611BB2700E8AA0F /* UtxID.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxID.cpp; path = ../../source/UtxID.cpp; sourceTree = SOURCE_ROOT; };
+		885676831611BB2700E8AA0F /* UtxID.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxID.h; path = ../../source/UtxID.h; sourceTree = SOURCE_ROOT; };
+		885676841611BB2700E8AA0F /* UtxNoStrip.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxNoStrip.cpp; path = ../../source/UtxNoStrip.cpp; sourceTree = SOURCE_ROOT; };
+		8856768D1611BB4400E8AA0F /* Utx.fr */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; name = Utx.fr; path = ../../source/Utx.fr; sourceTree = SOURCE_ROOT; };
+		885676D41611BDCA00E8AA0F /* InDesignModelAndUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = InDesignModelAndUI.framework; path = ../../sdk/build/mac/release_cocoa64/packagefolder/contents/macos/InDesignModelAndUI.framework; sourceTree = SOURCE_ROOT; };
+		885676DC1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; path = ../../sdk/build/mac/prj/_shared_build_settings/cocoa_ui_debug.xcconfig; sourceTree = "<group>"; };
+		885676DD1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_release.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; path = ../../sdk/build/mac/prj/_shared_build_settings/cocoa_ui_release.xcconfig; sourceTree = "<group>"; };
+		885676DE1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_x64_debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; path = ../../sdk/build/mac/prj/_shared_build_settings/cocoa_ui_x64_debug.xcconfig; sourceTree = "<group>"; };
+		885676DF1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_x64_release.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; path = ../../sdk/build/mac/prj/_shared_build_settings/cocoa_ui_x64_release.xcconfig; sourceTree = "<group>"; };
+		887892831611CEE1009F04E8 /* InDesignModelAndUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = InDesignModelAndUI.framework; path = ../../sdk/build/mac/debug_cocoa64/packagefolder/contents/macos/InDesignModelAndUI.framework; sourceTree = SOURCE_ROOT; };
+		F9570E0E15C9350200C95573 /* libPublicPlugIn.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libPublicPlugIn.a; path = ../../sdk/build/mac/debug_cocoa64/packagefolder/contents/macos/libs/libPublicPlugIn.a; sourceTree = SOURCE_ROOT; };
+		F9570E1015C9350200C95573 /* libPublicPlugIn.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libPublicPlugIn.a; path = ../../sdk/build/mac/release_cocoa64/packagefolder/contents/macos/libs/libPublicPlugIn.a; sourceTree = SOURCE_ROOT; };
+ /* End PBXFileReference section */
+
+ /* Begin PBXFrameworksBuildPhase section */
+		F9570DDF15C9345500C95573 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F9570E1415C9350E00C95573 /* libPublicPlugIn.a in Frameworks */,
+				887892861611CF0C009F04E8 /* InDesignModelAndUI.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F9570DF415C9345800C95573 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F9570E1215C9350900C95573 /* libPublicPlugIn.a in Frameworks */,
+				885676D51611BDCA00E8AA0F /* InDesignModelAndUI.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+ /* End PBXFrameworksBuildPhase section */
+
+ /* Begin PBXGroup section */
+		4B05F28C088410AB00D809E1 = {
+			isa = PBXGroup;
+			children = (
+				4B05F2A6088410AB00D809E1 /* Source */,
+				4B05F2B2088410B400D809E1 /* Resources */,
+				7F52248408AFCE1F00139994 /* xcconfig */,
+				F9570E0415C9350200C95573 /* InDesign Libraries */,
+				7735559F120251D900E6FC19 /* Info.plist */,
+			);
+			sourceTree = "<group>";
+		};
+		4B05F2A6088410AB00D809E1 /* Source */ = {
+			isa = PBXGroup;
+			children = (
+				885676781611BB0900E8AA0F /* UtxParagraphComposer.cpp */,
+				A1E300000000000000000001 /* UtxText.h */,
+				A1E300000000000000000002 /* UtxText.cpp */,
+				A1E300000000000000000005 /* UtxLineBreaker.h */,
+				A1E300000000000000000006 /* UtxLineBreaker.cpp */,
+				A1E300000000000000000009 /* UtxLineFitter.h */,
+				A1E30000000000000000000A /* UtxLineFitter.cpp */,
+				A1E30000000000000000000D /* UtxLog.h */,
+				A1E30000000000000000000E /* UtxLog.cpp */,
+				A1E300000000000000000011 /* UtxSolver.h */,
+				A1E300000000000000000012 /* UtxSolver.cpp */,
+				A1E30000000000000000003B /* UtxStackEditor.h */,
+				A1E30000000000000000003C /* UtxStackEditor.cpp */,
+				A1E300000000000000000030 /* UtxModifiersAttr.cpp */,
+				A1E300000000000000000034 /* UtxDocResponder.cpp */,
+				A1E300000000000000000038 /* UtxPanel.cpp */,
+				A1E300000000000000000027 /* UtxJson.h */,
+				A1E300000000000000000028 /* UtxJson.cpp */,
+				A1E30000000000000000002B /* UtxReplay.h */,
+				A1E30000000000000000002C /* UtxReplay.cpp */,
+				A1E300000000000000000021 /* UtxScript.h */,
+				A1E300000000000000000022 /* UtxScript.cpp */,
+				A1E300000000000000000015 /* UtxEngine.h */,
+				A1E300000000000000000016 /* UtxEngine.cpp */,
+				A1E300000000000000000019 /* UtxModifierUse.h */,
+				A1E30000000000000000001A /* UtxModifierUse.cpp */,
+				A1E30000000000000000001D /* UtxParagraphSettings.h */,
+				A1E30000000000000000001E /* UtxParagraphSettings.cpp */,
+				885676791611BB0900E8AA0F /* UtxServiceProvider.cpp */,
+				4B05F2AD088410B200D809E1 /* Plugin */,
+			);
+			name = Source;
+			sourceTree = "<group>";
+		};
+		4B05F2AD088410B200D809E1 /* Plugin */ = {
+			isa = PBXGroup;
+			children = (
+				885676821611BB2700E8AA0F /* UtxID.cpp */,
+				885676831611BB2700E8AA0F /* UtxID.h */,
+				885676841611BB2700E8AA0F /* UtxNoStrip.cpp */,
+				4B05F2B1088410B400D809E1 /* SDKPlugInEntrypoint.cpp */,
+			);
+			name = Plugin;
+			sourceTree = "<group>";
+		};
+		4B05F2B2088410B400D809E1 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				3227F84A175DF33800A71E17 /* Utx_enUS.fr */,
+				8856768D1611BB4400E8AA0F /* Utx.fr */,
+			);
+			name = Resources;
+			sourceTree = "<group>";
+		};
+		7F52248408AFCE1F00139994 /* xcconfig */ = {
+			isa = PBXGroup;
+			children = (
+				885676DC1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_debug.xcconfig */,
+				885676DD1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_release.xcconfig */,
+				885676DE1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_x64_debug.xcconfig */,
+				885676DF1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_x64_release.xcconfig */,
+				2AE73C6C094F86B400AA5929 /* _shared_build_settings/common_debug.xcconfig */,
+				2AE73C6D094F86B400AA5929 /* _shared_build_settings/common_release.xcconfig */,
+				7FE5845A08AD6DB8007DB654 /* Untext.xcconfig */,
+			);
+			name = xcconfig;
+			sourceTree = "<group>";
+		};
+		F9570E0415C9350200C95573 /* InDesign Libraries */ = {
+			isa = PBXGroup;
+			children = (
+				F9570E0B15C9350200C95573 /* For Cocoa64 */,
+			);
+			name = "InDesign Libraries";
+			sourceTree = "<group>";
+		};
+		F9570E0B15C9350200C95573 /* For Cocoa64 */ = {
+			isa = PBXGroup;
+			children = (
+				885676D41611BDCA00E8AA0F /* InDesignModelAndUI.framework */,
+				F9570E1015C9350200C95573 /* libPublicPlugIn.a */,
+				F9570E0C15C9350200C95573 /* Debug */,
+			);
+			name = "For Cocoa64";
+			sourceTree = "<group>";
+		};
+		F9570E0C15C9350200C95573 /* Debug */ = {
+			isa = PBXGroup;
+			children = (
+				887892831611CEE1009F04E8 /* InDesignModelAndUI.framework */,
+				F9570E0E15C9350200C95573 /* libPublicPlugIn.a */,
+			);
+			name = Debug;
+			sourceTree = "<group>";
+		};
+ /* End PBXGroup section */
+
+ /* Begin PBXNativeTarget section */
+		F9570DD315C9345500C95573 /* Debug_Cocoa64 */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F9570DE415C9345500C95573 /* Build configuration list for PBXNativeTarget "Debug_Cocoa64" */;
+			buildPhases = (
+				A1E300000000000000000025 /* Build QuickJS, copy modifier files */,
+				F9570DD415C9345500C95573 /* Sources */,
+				F9570DDF15C9345500C95573 /* Frameworks */,
+				F9570DE115C9345500C95573 /* Resources */,
+				F9570DE215C9345500C95573 /* ShellScript */,
+			);
+			buildRules = (
+				F9570DE315C9345500C95573 /* PBXBuildRule */,
+			);
+			dependencies = (
+			);
+			name = Debug_Cocoa64;
+			productName = Debug;
+			productType = "com.apple.product-type.framework";
+		};
+		F9570DE815C9345800C95573 /* Release_Cocoa64 */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F9570DF915C9345800C95573 /* Build configuration list for PBXNativeTarget "Release_Cocoa64" */;
+			buildPhases = (
+				A1E300000000000000000026 /* Build QuickJS, copy modifier files */,
+				F9570DE915C9345800C95573 /* Sources */,
+				F9570DF415C9345800C95573 /* Frameworks */,
+				F9570DF615C9345800C95573 /* Resources */,
+				F9570DF715C9345800C95573 /* ShellScript */,
+			);
+			buildRules = (
+				F9570DF815C9345800C95573 /* PBXBuildRule */,
+			);
+			dependencies = (
+			);
+			name = Release_Cocoa64;
+			productName = Release;
+			productType = "com.apple.product-type.framework";
+		};
+ /* End PBXNativeTarget section */
+
+ /* Begin PBXProject section */
+		4B05F28E088410AB00D809E1 /* Project object */ = {
+			isa = PBXProject;
+			buildConfigurationList = 4B05F28F088410AB00D809E1 /* Build configuration list for PBXProject "Untext" */;
+			compatibilityVersion = "Xcode 3.2";
+			developmentRegion = English;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				English,
+				Japanese,
+				French,
+				German,
+			);
+			mainGroup = 4B05F28C088410AB00D809E1;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F9570DD315C9345500C95573 /* Debug_Cocoa64 */,
+				F9570DE815C9345800C95573 /* Release_Cocoa64 */,
+			);
+		};
+ /* End PBXProject section */
+
+ /* Begin PBXResourcesBuildPhase section */
+		F9570DE115C9345500C95573 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F9570DF615C9345800C95573 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+ /* End PBXResourcesBuildPhase section */
+
+ /* Begin PBXShellScriptBuildPhase section */
+		A1E300000000000000000025 /* Build QuickJS, copy modifier files */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Build QuickJS, copy modifier files";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$PROJECT_DIR/prebuild.sh\"";
+		};
+		A1E300000000000000000026 /* Build QuickJS, copy modifier files */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Build QuickJS, copy modifier files";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$PROJECT_DIR/prebuild.sh\"";
+		};
+		F9570DE215C9345500C95573 /* ShellScript */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				$REZ_COLLECTOR_DIR/frFilePath,
+			);
+			outputPaths = (
+				$REZ_COLLECTOR_DIR/resourcesCopied.txt,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$ID_SDK_ROOT/build/mac/packagescripts/copyResources.sh\"";
+		};
+		F9570DF715C9345800C95573 /* ShellScript */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				$REZ_COLLECTOR_DIR/frFilePath,
+			);
+			outputPaths = (
+				$REZ_COLLECTOR_DIR/resourcesCopied.txt,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$ID_SDK_ROOT/build/mac/packagescripts/copyResources.sh\"";
+		};
+ /* End PBXShellScriptBuildPhase section */
+
+ /* Begin PBXSourcesBuildPhase section */
+		F9570DD415C9345500C95573 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F9570DDB15C9345500C95573 /* SDKPlugInEntrypoint.cpp in Sources */,
+				8856767E1611BB0900E8AA0F /* UtxParagraphComposer.cpp in Sources */,
+				A1E300000000000000000003 /* UtxText.cpp in Sources */,
+				A1E300000000000000000007 /* UtxLineBreaker.cpp in Sources */,
+				A1E30000000000000000000B /* UtxLineFitter.cpp in Sources */,
+				A1E30000000000000000000F /* UtxLog.cpp in Sources */,
+				A1E300000000000000000013 /* UtxSolver.cpp in Sources */,
+				A1E30000000000000000003D /* UtxStackEditor.cpp in Sources */,
+				A1E300000000000000000031 /* UtxModifiersAttr.cpp in Sources */,
+				A1E300000000000000000035 /* UtxDocResponder.cpp in Sources */,
+				A1E300000000000000000039 /* UtxPanel.cpp in Sources */,
+				A1E300000000000000000029 /* UtxJson.cpp in Sources */,
+				A1E30000000000000000002D /* UtxReplay.cpp in Sources */,
+				A1E300000000000000000023 /* UtxScript.cpp in Sources */,
+				A1E300000000000000000017 /* UtxEngine.cpp in Sources */,
+				A1E30000000000000000001B /* UtxModifierUse.cpp in Sources */,
+				A1E30000000000000000001F /* UtxParagraphSettings.cpp in Sources */,
+				8856767F1611BB0900E8AA0F /* UtxServiceProvider.cpp in Sources */,
+				885676891611BB2700E8AA0F /* UtxID.cpp in Sources */,
+				8856768A1611BB2700E8AA0F /* UtxNoStrip.cpp in Sources */,
+				885676901611BB4400E8AA0F /* Utx.fr in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F9570DE915C9345800C95573 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F9570DF015C9345800C95573 /* SDKPlugInEntrypoint.cpp in Sources */,
+				885676801611BB0900E8AA0F /* UtxParagraphComposer.cpp in Sources */,
+				A1E300000000000000000004 /* UtxText.cpp in Sources */,
+				A1E300000000000000000008 /* UtxLineBreaker.cpp in Sources */,
+				A1E30000000000000000000C /* UtxLineFitter.cpp in Sources */,
+				A1E300000000000000000010 /* UtxLog.cpp in Sources */,
+				A1E300000000000000000014 /* UtxSolver.cpp in Sources */,
+				A1E30000000000000000003E /* UtxStackEditor.cpp in Sources */,
+				A1E300000000000000000032 /* UtxModifiersAttr.cpp in Sources */,
+				A1E300000000000000000036 /* UtxDocResponder.cpp in Sources */,
+				A1E30000000000000000003A /* UtxPanel.cpp in Sources */,
+				A1E30000000000000000002A /* UtxJson.cpp in Sources */,
+				A1E30000000000000000002E /* UtxReplay.cpp in Sources */,
+				A1E300000000000000000024 /* UtxScript.cpp in Sources */,
+				A1E300000000000000000018 /* UtxEngine.cpp in Sources */,
+				A1E30000000000000000001C /* UtxModifierUse.cpp in Sources */,
+				A1E300000000000000000020 /* UtxParagraphSettings.cpp in Sources */,
+				885676811611BB0900E8AA0F /* UtxServiceProvider.cpp in Sources */,
+				8856768B1611BB2700E8AA0F /* UtxID.cpp in Sources */,
+				8856768C1611BB2700E8AA0F /* UtxNoStrip.cpp in Sources */,
+				885676911611BB4400E8AA0F /* Utx.fr in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+ /* End PBXSourcesBuildPhase section */
+
+ /* Begin XCBuildConfiguration section */
+		4B05F290088410AB00D809E1 /* Default */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7FE5845A08AD6DB8007DB654 /* Untext.xcconfig */;
+			buildSettings = {
+                CODE_SIGN_IDENTITY=""; 
+				HEADER_SEARCH_PATHS = (
+					"$(HEADER_SEARCH_PATHS)",
+					$ID_SDK_ROOT/source/public/interfaces/tables,
+					$ID_SDK_ROOT/source/public/components/widgetbin/includes,
+					$ID_SDK_ROOT/source/public/interfaces/workgroup,
+					$ID_SDK_ROOT/source/public/interfaces/interactive,
+					$ID_SDK_ROOT/source/public/interfaces/interactive/ui,
+					$ID_SDK_ROOT/source/public/interfaces/colormgmt,
+					$ID_SDK_ROOT/source/public/interfaces/incopy,
+					$ID_SDK_ROOT/source/public/interfaces/cjk,
+					$ID_SDK_ROOT/source/public/facades/graphics,
+					$ID_SDK_ROOT/source/public/facades/text,
+					$ID_SDK_ROOT/source/public/facades/layout,
+					$ID_SDK_ROOT/source/public/components/publiclib/plugins,
+					$ID_SDK_ROOT/source/public/components/publiclib/files,
+					$ID_SDK_ROOT/source/public/components/publiclib/objectmodel,
+					$ID_SDK_ROOT/source/sdksamples/common,
+					$ID_SDK_ROOT/external/afl/includes,
+					"$(PROJECT_DIR)/../quickjs/include",
+				);
+				INFOPLIST_FILE = $ID_SDK_ROOT/source/sdksamples/common/Info.plist;
+				INFOPLIST_PREPROCESS = YES;
+				PLC_OUTPUT_TYPE = InDa;
+				PRODUCT_NAME = Untext;
+			};
+			name = Default;
+		};
+		F9570DE515C9345500C95573 /* Default */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 885676DE1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_x64_debug.xcconfig */;
+			buildSettings = {
+                CODE_SIGN_IDENTITY=""; 
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"$(ID_SDK_ROOT)/build/mac/debug_cocoa64/packagefolder/contents/macos\"",
+				);
+				OTHER_LDFLAGS = "$(inherited) \"$(PROJECT_DIR)/../quickjs/libquickjs.a\"";
+				WARNING_CFLAGS = "$(inherited) -Wno-enum-float-conversion";
+			};
+			name = Default;
+		};
+		F9570DFA15C9345800C95573 /* Default */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 885676DF1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_x64_release.xcconfig */;
+			buildSettings = {
+                CODE_SIGN_IDENTITY=""; 
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"$(ID_SDK_ROOT)/build/mac/release_cocoa64/packagefolder/contents/macos\"",
+				);
+				OTHER_LDFLAGS = "$(inherited) \"$(PROJECT_DIR)/../quickjs/libquickjs.a\"";
+				WARNING_CFLAGS = "$(inherited) -Wno-enum-float-conversion";
+			};
+			name = Default;
+		};
+ /* End XCBuildConfiguration section */
+
+ /* Begin XCConfigurationList section */
+		4B05F28F088410AB00D809E1 /* Build configuration list for PBXProject "Untext" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4B05F290088410AB00D809E1 /* Default */,
+			);
+			defaultConfigurationIsVisible = 1;
+			defaultConfigurationName = Default;
+		};
+		F9570DE415C9345500C95573 /* Build configuration list for PBXNativeTarget "Debug_Cocoa64" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F9570DE515C9345500C95573 /* Default */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Default;
+		};
+		F9570DF915C9345800C95573 /* Build configuration list for PBXNativeTarget "Release_Cocoa64" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F9570DFA15C9345800C95573 /* Default */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Default;
+		};
+ /* End XCConfigurationList section */
+	};
+	rootObject = 4B05F28E088410AB00D809E1 /* Project object */;
+ }
+ 

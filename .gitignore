@@ -1,0 +1,10 @@
+.DS_Store
+node_modules/
+
+# InDesign plug-in build output
+indesign/build/mac/build/
+indesign/build/mac/debug_cocoa64/
+indesign/build/mac/release_cocoa64/
+xcuserdata/
+indesign/tests/build/
+indesign/build/quickjs/

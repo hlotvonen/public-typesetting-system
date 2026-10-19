@@ -1,0 +1,480 @@
+//========================================================================================
+//
+//  Script tests: the demo's modifier files in QuickJS, set beside the C++
+//  modifiers. Run with indesign/tests/run.sh, which passes the folder.
+//
+//========================================================================================
+
+#include <cstdlib>
+#include <fstream>
+#include <unistd.h>
+
+#include "UtxEngine.h"
+#include "UtxScript.h"
+#include "UtxStackEditor.h"
+#include "UtxTest.h"
+
+using namespace UtxTest;
+
+namespace
+{
+	std::string directory;
+	std::vector<std::string> messages;
+
+	std::shared_ptr<UtxScriptHost> Host(const std::string& folder = directory)
+	{
+		std::string error;
+		std::shared_ptr<UtxScriptHost> host = UtxScriptHost::Load(
+			folder, [](const std::string& message) { messages.push_back(message); }, error);
+		Ok(host != nullptr, "load: " + error);
+		return host;
+	}
+
+	// Items from text: each letter is 10 wide, each space 5, each item's
+	// char its index in the text.
+	std::vector<UtxSolverItem> Items(const std::u16string& text)
+	{
+		std::vector<UtxSolverItem> items;
+		for (size_t k = 0; k < text.size(); k++)
+		{
+			UtxSolverItem item;
+			item.isSpace = text[k] == u' ';
+			item.width = item.isSpace ? 5.0 : 10.0;
+			item.charIndex = static_cast<int>(k);
+			items.push_back(item);
+		}
+		return items;
+	}
+
+	UtxEvaluation Set(const UtxModifierStack& stack, const std::u16string& text, bool isLastLine = false,
+					  double width = 100.0, UtxWordSpacing wordSpacing = UtxWordSpacing(),
+					  const UtxLineStart& at = UtxLineStart())
+	{
+		UtxSpan span;
+		span.x1 = width;
+		UtxLineContext ctx;
+		ctx.span = span;
+		ctx.isLastLine = isLastLine;
+		ctx.text = &text;
+		ctx.lineIndex = at.lineIndex;
+		ctx.lineState = at.lineState;
+		return UtxEvaluateLine(stack, UtxMakeLine(Items(text), span, wordSpacing), ctx);
+	}
+
+	UtxModifierStack Scripted(const std::shared_ptr<UtxScriptHost>& host, const std::vector<std::string>& ids,
+							  const std::string& params = "")
+	{
+		UtxModifierStack stack;
+		for (const std::string& id : ids)
+		{
+			std::string error;
+			std::shared_ptr<const UtxModifier> modifier = host->Find(id, params, error);
+			Ok(modifier != nullptr, id + ": " + error);
+			if (modifier != nullptr)
+			{
+				stack.push_back(modifier);
+			}
+		}
+		return stack;
+	}
+
+	UtxModifierStack Native(const std::vector<std::string>& ids)
+	{
+		UtxModifierStack stack;
+		for (const std::string& id : ids)
+		{
+			stack.push_back(UtxFindModifier(id));
+		}
+		return stack;
+	}
+
+	void Same(const UtxSolution& a, const UtxSolution& b, const std::string& what)
+	{
+		Ok(a.feasible == b.feasible && a.kept.size() == b.kept.size() && a.dropped.size() == b.dropped.size(), what + ": pins");
+		NearAll(a.xs, b.xs);
+		Near(a.cost.total, b.cost.total, what + ": cost");
+	}
+
+	std::string FindError(const std::shared_ptr<UtxScriptHost>& host, const std::string& id, const std::string& params = "")
+	{
+		std::string error;
+		return host->Find(id, params, error) == nullptr ? error : std::string();
+	}
+
+	// A folder of modifier files, for the tests that need their own.
+	std::string Folder(const std::vector<std::pair<std::string, std::string>>& files)
+	{
+		char path[] = "/tmp/untext-script-test-XXXXXX";
+		const std::string folder = ::mkdtemp(path);
+		for (const std::pair<std::string, std::string>& file : files)
+		{
+			std::ofstream(folder + "/" + file.first) << file.second;
+		}
+		return folder;
+	}
+}
+
+int main(int argc, char** argv)
+{
+	if (argc < 2)
+	{
+		std::printf("usage: UtxScriptTest <modifiers folder>\n");
+		return 2;
+	}
+	directory = argv[1];
+
+	Test("loads the demo's modifier files, in index.js's order", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		const std::vector<std::string> ids = host->GetIDs();
+		Ok(ids.size() == 15 && ids[0] == "center" && ids[1] == "justify" && ids[2] == "semi-justify", "ids");
+	});
+
+	Test("justify, semi justify and center set lines as the C++ ones do", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		UtxWordSpacing loose;
+		loose.max = 20;
+		for (const std::vector<std::string>& ids : {std::vector<std::string>{"justify"},
+													 std::vector<std::string>{"semi-justify"},
+													 std::vector<std::string>{"center"},
+													 std::vector<std::string>{"justify", "center"}})
+		{
+			for (const bool last : {false, true})
+			{
+				for (const double width : {88.0, 92.0, 100.0})
+				{
+					const std::string what = ids[0] + (ids.size() > 1 ? "+" + ids[1] : "") + (last ? ", last" : "") + " in " + std::to_string(width);
+					Same(Set(Scripted(host, ids), u"abc de fgh", last, width).solution,
+						 Set(Native(ids), u"abc de fgh", last, width).solution, what);
+				}
+				Same(Set(Scripted(host, ids), u"ab cd", last, 100, loose).solution,
+					 Set(Native(ids), u"ab cd", last, 100, loose).solution, ids[0] + " loose");
+			}
+		}
+	});
+
+	Test("tex justify reads the text: more space after a sentence", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		const UtxEvaluation e = Set(Scripted(host, {"tex-justify"}), u"ab. cd ef gh", false, 200);
+		Ok(e.line.expansions.size() == 3, "three spaces");
+		Ok(e.line.expansions[0].kind == UtxExpansion::kSentence && e.line.expansions[1].kind == UtxExpansion::kSpace, "kinds");
+		Near(e.line.expansions[0].natural, 5 * 1.33);
+		Ok(e.line.expansions[0].stretch > e.line.expansions[1].stretch, "stretches more after a sentence");
+		Ok(e.line.expansions[1].overstretch, "overstretch");
+		Near(e.solution.xs[11] + 10, 200);
+	});
+
+	Test("space axis: a required pin on a word space, and params over the defaults", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		// "ab cd efgh" at natural spacing: spaces centered at 22.5 and 47.5 of 90.
+		const UtxSolution middle = Set(Scripted(host, {"space-axis"}), u"ab cd efgh", false, 100).solution;
+		Ok(middle.kept.size() == 1 && middle.kept[0].at == UtxPin::kExpansion && middle.kept[0].index == 1 &&
+		   middle.kept[0].required, "the space nearest the middle");
+		Near(middle.xs[5] + 2.5, 50);
+		const UtxSolution left = Set(Scripted(host, {"space-axis"}, "{\"position\": 25}"), u"ab cd efgh", false, 100).solution;
+		Ok(left.kept.size() == 1 && left.kept[0].index == 0, "the space nearest a quarter");
+		Near(left.xs[2] + 2.5, 25);
+	});
+
+	Test("bind short words: forbids a break after a one-letter word", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		const UtxModifierStack stack = Scripted(host, {"short-words"});
+		const UtxModifierStack two = Scripted(host, {"short-words"}, "{\"maxLetters\": 2, \"penalty\": 500}");
+		const std::u16string text = u"aa a bb cc";
+		UtxLineContext ctx;
+		ctx.text = &text;
+		UtxBreakCandidate candidate;
+		candidate.charIndex = 5; // after "aa a "
+		Near(stack[0]->BreakPenalty(candidate, ctx), 10000);
+		candidate.charIndex = 3; // after "aa "
+		Near(stack[0]->BreakPenalty(candidate, ctx), 0);
+		Near(two[0]->BreakPenalty(candidate, ctx), 500);
+		candidate.kind = UtxBreakCandidate::kEnd;
+		candidate.charIndex = 5;
+		Near(stack[0]->BreakPenalty(candidate, ctx), 0);
+	});
+
+	Test("alternate rag: odd lines flush left, even ones flush right, by the line's index", []
+	{
+		messages.clear();
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		const UtxModifierStack stack = Scripted(host, {"alternate-rag"});
+		Scripted(host, {"alternate-rag"});
+		UtxLineStart at;
+		Near(Set(stack, u"ab cd", false, 100, UtxWordSpacing(), at).solution.xs[0], 0);
+		at.lineIndex = 1;
+		Near(Set(stack, u"ab cd", false, 100, UtxWordSpacing(), at).solution.xs[0], 55);
+		Ok(messages.empty(), "nothing logged");
+	});
+
+	Test("alternate rag across paragraphs: paragraphEnd counts the lines, ctx.state carries them", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		const UtxModifierStack stack = Scripted(host, {"alternate-rag"}, "{\"count\": \"story\"}");
+		Ok(UtxHasParagraphState(stack), "has paragraph state");
+		std::vector<UtxEvaluation> lines = {Set(stack, u"ab cd"), Set(stack, u"ab cd")};
+		const UtxState after = UtxFinishParagraph(stack, lines, "");
+		Ok(after == "{\"alternateRagLines\":2}", "two lines: " + after);
+		Ok(UtxFinishParagraph(stack, {Set(stack, u"ab cd")}, after) == "{\"alternateRagLines\":3}", "three lines");
+		// The next paragraph's first line, after an odd count, is flush right.
+		UtxSpan span;
+		span.x1 = 100;
+		UtxLineContext ctx;
+		ctx.span = span;
+		ctx.state = "{\"alternateRagLines\":3}";
+		const std::u16string text = u"ab cd";
+		ctx.text = &text;
+		Near(UtxEvaluateLine(stack, UtxMakeLine(Items(text), span, UtxWordSpacing()), ctx).solution.xs[0], 55);
+	});
+
+	Test("mesostic: line state carries the position in the string", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		const UtxModifierStack stack = Scripted(host, {"mesostic"}, "{\"string\": \"ab\", \"position\": 50}");
+		Ok(UtxHasLineState(stack), "has line state");
+		// "xxa xxxx" in 100: its "a" goes on the axis at 50.
+		const std::u16string text = u"xxa xxxxb";
+		UtxLineStart at;
+		const UtxEvaluation first = Set(stack, text, false, 200, UtxWordSpacing(), at);
+		Ok(first.solution.kept.size() == 1 && first.solution.kept[0].at == UtxPin::kItem && first.solution.kept[0].index == 2, "pinned on a");
+		Near(first.solution.xs[2] + 5, 100);
+		at.lineState = UtxFinishLine(stack, first);
+		Ok(at.lineState == "{\"mesosticIndex\":1}", "moved on: " + at.lineState);
+		// The next line looks for "b".
+		const UtxEvaluation second = Set(stack, text, false, 200, UtxWordSpacing(), at);
+		Ok(second.solution.kept.size() == 1 && second.solution.kept[0].index == 8, "pinned on b");
+		Ok(UtxFinishLine(stack, second) == "{\"mesosticIndex\":2}", "moved on again");
+	});
+
+	Test("continue x: the first line starts where the paragraph before ended", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		const UtxModifierStack stack = Scripted(host, {"continue-x"}, "{\"offset\": 5}");
+		// "ab cd" flush left in 100 ends at 45: the next paragraph starts at 50.
+		const UtxState after = UtxFinishParagraph(stack, {Set(stack, u"ab cd")}, "");
+		Ok(after == "{\"continueX\":45}", "ended at 45: " + after);
+		const std::u16string text = u"ef gh";
+		UtxLineContext ctx;
+		ctx.text = &text;
+		ctx.state = after;
+		UtxSpan span;
+		span.x1 = 100;
+		ctx.span = span;
+		const std::vector<UtxSolverItem> items = Items(text);
+		Near(UtxLineSpan(stack, span, items, ctx).x0, 50);
+		ctx.lineIndex = 1;
+		Near(UtxLineSpan(stack, span, items, ctx).x0, 0, "only the first line");
+		ctx.lineIndex = 0;
+		span.x1 = 60;
+		Near(UtxLineSpan(stack, span, items, ctx).x0, 0, "left as it is if the first word doesn't fit");
+		// placeLine notes it in the line's meta, which paragraphEnd sees.
+		std::vector<UtxEvaluation> lines = {Set(stack, text)};
+		lines[0].ctx.state = after;
+		stack[0]->PlaceLine(lines[0], lines[0].ctx);
+		Ok(lines[0].meta == "{\"continueX\":\"wrapped\"}", "meta: " + lines[0].meta);
+	});
+
+	Test("cascade and pattern size restyle the runs, from ctx.text and ctx.style", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		const std::u16string text = u"aa bb cc dd";
+		UtxLineContext ctx;
+		ctx.text = &text;
+		ctx.style.fontSize = 10;
+		ctx.style.leading = 12;
+		UtxStyleRun given;
+		given.end = static_cast<int>(text.size());
+		given.fontSize = 10;
+		given.leading = 12;
+		const auto sizes = [](const std::vector<UtxStyleRun>& runs)
+		{
+			std::string out;
+			for (const UtxStyleRun& run : runs)
+			{
+				char piece[64];
+				std::snprintf(piece, sizeof(piece), "%s%d-%d %g %s", out.empty() ? "" : ", ", run.start, run.end, run.fontSize,
+							  run.autoLeading ? "auto" : std::to_string(static_cast<int>(run.leading)).c_str());
+				out += piece;
+			}
+			return out;
+		};
+		const UtxModifierStack cascade = Scripted(host, {"cascade"}, "{\"largest\": 20, \"factor\": 75}");
+		Ok(UtxHasStyleRuns(cascade), "has style runs");
+		const std::string cascaded = sizes(UtxRestyleRuns(cascade, {given}, given.end, ctx));
+		Ok(cascaded == "0-2 20 auto, 2-3 10 12, 3-5 15 auto, 5-6 10 12, 6-8 11.25 auto, 8-11 10 12", cascaded);
+		const UtxModifierStack pattern = Scripted(host, {"pattern-size"}, "{\"pattern\": \"b+|d+\", \"size\": 14, \"leading\": \"paragraph\"}");
+		const std::string patterned = sizes(UtxRestyleRuns(pattern, {given}, given.end, ctx));
+		Ok(patterned == "0-3 10 12, 3-5 14 12, 5-9 10 12, 9-11 14 12", patterned);
+	});
+
+	Test("run in: onto the previous paragraph's last line, after its mark", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		const UtxModifierStack stack = Scripted(host, {"run-in"});
+		Ok(UtxHasParagraphState(stack), "has paragraph state");
+		// Every character 5 wide; the previous paragraph ended at 40, on baseline 20.
+		const std::u16string text = u"next words";
+		const std::u16string after = u"and more";
+		UtxLineContext ctx;
+		ctx.text = &text;
+		ctx.nextText = &after;
+		ctx.state = "{\"runIn\":{\"baseline\":20,\"end\":40}}";
+		ctx.frame.width = 200;
+		ctx.measure = [](const std::u16string& measured) { return 5.0 * measured.size(); };
+		Near(UtxFirstBaseline(stack, 100, ctx), 20, "onto its line");
+		UtxSpan span;
+		span.x1 = 200;
+		ctx.span = span;
+		const UtxSpan narrowed = UtxLineSpan(stack, span, Items(text), ctx);
+		Near(narrowed.x0, 45, "after a space");
+		Near(narrowed.x1, 188, "one indent short");
+		UtxLead lead;
+		Ok(UtxLeadOf(stack, ctx, lead) && lead.text == u"\u00b6" && lead.space == 5, "the mark, then a space");
+		// Not on its second line, nor without the state.
+		ctx.lineIndex = 1;
+		Ok(!UtxLeadOf(stack, ctx, lead), "second line");
+		ctx.lineIndex = 0;
+		ctx.state = "";
+		Near(UtxFirstBaseline(stack, 100, ctx), 100, "no previous paragraph");
+
+		// paragraphEnd: a line that ran in can be shared by the next paragraph.
+		std::vector<UtxEvaluation> lines = {Set(stack, u"ab cd")};
+		lines[0].ctx.state = "{\"runIn\":{\"baseline\":20,\"end\":40}}";
+		lines[0].ctx.frame.width = 200;
+		lines[0].ctx.measure = ctx.measure;
+		lines[0].ctx.text = &text;
+		lines[0].line.baseline = 20;
+		const UtxState state = UtxFinishParagraph(stack, lines, lines[0].ctx.state);
+		Ok(state == "{\"runIn\":{\"baseline\":20,\"end\":45}}", "shared: " + state);
+	});
+
+	Test("every modifier describes itself for the panel: its name and params", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		std::vector<UtxModifierInfo> infos;
+		for (const std::string& id : host->GetIDs())
+		{
+			std::string json;
+			std::string error;
+			UtxModifierInfo info;
+			Ok(host->Describe(id, json) && UtxParseModifierInfo(id, json, info, error), id + ": " + error);
+			infos.push_back(info);
+		}
+		std::string json;
+		Ok(!host->Describe("nothing", json), "unknown");
+		Ok(infos.size() == 15 && infos[0].name == "Center" && infos[0].params.empty(), "center");
+		const UtxModifierInfo& mesostic = infos[9];
+		Ok(mesostic.id == "mesostic" && mesostic.params.size() == 3, "mesostic's params");
+		Ok(mesostic.params[0].type == "text" && mesostic.params[0].defaultValue.string == "Call me Ishmael", "text");
+		Ok(mesostic.params[1].type == "select" && mesostic.params[1].options.size() == 2 &&
+		   mesostic.params[1].options[1].second == "Restart each paragraph", "select");
+		Ok(mesostic.params[2].type == "number" && mesostic.params[2].hasMax && mesostic.params[2].max == 100, "number");
+	});
+
+	Test("the stack editor: add, move, toggle and set params against their declarations", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		std::vector<UtxModifierInfo> infos;
+		for (const std::string& id : host->GetIDs())
+		{
+			std::string json;
+			std::string error;
+			UtxModifierInfo info;
+			host->Describe(id, json);
+			UtxParseModifierInfo(id, json, info, error);
+			infos.push_back(info);
+		}
+		UtxStackEditor editor(infos);
+		Ok(editor.Add("justify") && editor.Add("tex-justify") && !editor.Add("nothing"), "add");
+		Ok(editor.Count() == 2 && editor.GetSelected() == 1 && editor.NameOf(1) == "TeX justify", "selected");
+		Ok(editor.GetParam(1, "extraSpace") == "0.33" && editor.GetParam(1, "frenchSpacing") == "false", "defaults");
+		Ok(editor.Add("space-axis") && editor.GetParam(2, "position") == "50", "50, not 5e+01: " + editor.GetParam(2, "position"));
+		std::string set;
+		Ok(editor.SetParam(2, "position", "12.5", set) && editor.GetParam(2, "position") == "12.5", "12.5");
+		Ok(editor.SetParam(2, "position", "10", set) && editor.GetParam(2, "position") == "10", "10");
+		editor.Remove(2);
+		editor.Select(1);
+		std::string error;
+		Ok(editor.SetParam(1, "extraSpace", "0.5", error) && editor.SetParam(1, "frenchSpacing", "true", error), error);
+		Ok(!editor.SetParam(1, "extraSpace", "2", error) && error.find("from 0 to 1") != std::string::npos, "range: " + error);
+		Ok(!editor.SetParam(1, "extraSpace", "a lot", error), "not a number");
+		Ok(editor.GetStack()[1].params == "{\"extraSpace\":0.5,\"frenchSpacing\":true}", editor.GetStack()[1].params);
+		Ok(editor.SetParam(1, "extraSpace", "0.33", error) && editor.GetStack()[1].params == "{\"frenchSpacing\":true}", "back to the default");
+		editor.Move(1, -1);
+		Ok(editor.GetStack()[0].id == "tex-justify" && editor.GetSelected() == 0, "moved with its selection");
+		editor.SetEnabled(1, false);
+		Ok(UtxStackText(editor.GetStack()) == "[\n  {\"id\": \"tex-justify\", \"params\": {\"frenchSpacing\":true}},\n  {\"id\": \"justify\", \"enabled\": false}\n]",
+		   UtxStackText(editor.GetStack()));
+		Ok(editor.Add("alternate-rag") && !editor.SetParam(2, "count", "sometimes", error) && editor.SetParam(2, "count", "story", error), "select");
+		editor.Remove(0);
+		Ok(editor.Count() == 2 && editor.GetStack()[0].id == "justify" && editor.GetSelected() == 1, "removed");
+		editor.Remove(1);
+		Ok(editor.GetSelected() == 0, "the last removed, the one before selected");
+	});
+
+	Test("modifiers the engine can't run yet, unknown ones and bad params are refused", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		Ok(FindError(host, "nothing") == "no modifier \"nothing\"", "unknown");
+		Ok(FindError(host, "center", "[1]") != "", "params a list");
+		Ok(FindError(host, "center", "{") != "", "params not JSON");
+		for (const char* id : {"center", "justify", "semi-justify", "letter-axis", "space-axis", "sentence-justify", "tex-justify", "short-words",
+							   "alternate-rag", "alternate-justify", "mesostic", "continue-x", "run-in"})
+		{
+			Ok(FindError(host, id) == "", std::string(id) + ": " + FindError(host, id));
+		}
+		Ok(FindError(host, "cascade") == "" && FindError(host, "pattern-size") == "", "cascade and pattern size");
+	});
+
+	Test("a hook that throws is skipped and logged once; one that runs too long is stopped", []
+	{
+		const std::string folder = Folder({
+			{"index.js", "import loops from \"./loops.js\";\n"
+						 "export default [{ id: \"throws\", pins() { throw new Error(\"no pins\"); },\n"
+						 "  align() { return 0.5; } }, loops];\n"},
+			{"loops.js", "export default { id: \"loops\", align() { for (;;) {} } };\n"}});
+		const std::shared_ptr<UtxScriptHost> host = Host(folder);
+		if (host == nullptr) return;
+		messages.clear();
+		const UtxModifierStack throws = Scripted(host, {"throws"});
+		Near(Set(throws, u"ab cd").solution.xs[0], 27.5);
+		Near(Set(throws, u"ab cd").solution.xs[0], 27.5);
+		Ok(messages.size() == 1 && messages[0].find("no pins") != std::string::npos, "logged once");
+		Near(Set(Scripted(host, {"loops"}), u"ab cd").solution.xs[0], 0);
+		Ok(messages.size() == 2 && messages[1].find("interrupted") != std::string::npos, "stopped: " + (messages.size() > 1 ? messages[1] : ""));
+	});
+
+	Test("load errors say what's wrong; modules load only from the folder", []
+	{
+		std::string error;
+		Ok(UtxScriptHost::Load(Folder({}), nullptr, error) == nullptr && error.find("index.js") != std::string::npos, "no index.js: " + error);
+		Ok(UtxScriptHost::Load(Folder({{"index.js", "export default [;"}}), nullptr, error) == nullptr &&
+		   error.find("SyntaxError") != std::string::npos, "syntax: " + error);
+		Ok(UtxScriptHost::Load(Folder({{"index.js", "import x from \"../elsewhere.js\"; export default [];"}}), nullptr, error) == nullptr &&
+		   error.find("isn't in the modifier files' folder") != std::string::npos, "outside: " + error);
+		Ok(UtxScriptHost::Load(Folder({{"index.js", "throw new Error(\"broken\"); export default [];"}}), nullptr, error) == nullptr &&
+		   error.find("broken") != std::string::npos, "throws: " + error);
+	});
+
+	return Finish();
+}
+
+// End, UtxScriptTest.cpp.
