@@ -13,6 +13,8 @@
 		A1E30000000000000000000B /* UtxLineFitter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000000A /* UtxLineFitter.cpp */; };
 		A1E30000000000000000000F /* UtxLog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000000E /* UtxLog.cpp */; };
 		A1E300000000000000000013 /* UtxSolver.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000012 /* UtxSolver.cpp */; };
+		A1E300000000000000000041 /* UtxStackView.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000040 /* UtxStackView.cpp */; };
+		A1E300000000000000000045 /* UtxStyleDialog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000044 /* UtxStyleDialog.cpp */; };
 		A1E30000000000000000003D /* UtxStackEditor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000003C /* UtxStackEditor.cpp */; };
 		A1E300000000000000000031 /* UtxModifiersAttr.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000030 /* UtxModifiersAttr.cpp */; };
 		A1E300000000000000000035 /* UtxDocResponder.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000034 /* UtxDocResponder.cpp */; };
@@ -30,6 +32,8 @@
 		A1E30000000000000000000C /* UtxLineFitter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000000A /* UtxLineFitter.cpp */; };
 		A1E300000000000000000010 /* UtxLog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000000E /* UtxLog.cpp */; };
 		A1E300000000000000000014 /* UtxSolver.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000012 /* UtxSolver.cpp */; };
+		A1E300000000000000000042 /* UtxStackView.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000040 /* UtxStackView.cpp */; };
+		A1E300000000000000000046 /* UtxStyleDialog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000044 /* UtxStyleDialog.cpp */; };
 		A1E30000000000000000003E /* UtxStackEditor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000003C /* UtxStackEditor.cpp */; };
 		A1E300000000000000000032 /* UtxModifiersAttr.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000030 /* UtxModifiersAttr.cpp */; };
 		A1E300000000000000000036 /* UtxDocResponder.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000034 /* UtxDocResponder.cpp */; };
@@ -100,6 +104,9 @@
 		A1E30000000000000000000E /* UtxLog.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxLog.cpp; path = ../../source/UtxLog.cpp; sourceTree = SOURCE_ROOT; };
 		A1E300000000000000000011 /* UtxSolver.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxSolver.h; path = ../../source/UtxSolver.h; sourceTree = SOURCE_ROOT; };
 		A1E300000000000000000012 /* UtxSolver.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxSolver.cpp; path = ../../source/UtxSolver.cpp; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000003F /* UtxStackView.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxStackView.h; path = ../../source/UtxStackView.h; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000040 /* UtxStackView.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxStackView.cpp; path = ../../source/UtxStackView.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000044 /* UtxStyleDialog.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxStyleDialog.cpp; path = ../../source/UtxStyleDialog.cpp; sourceTree = SOURCE_ROOT; };
 		A1E30000000000000000003B /* UtxStackEditor.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxStackEditor.h; path = ../../source/UtxStackEditor.h; sourceTree = SOURCE_ROOT; };
 		A1E30000000000000000003C /* UtxStackEditor.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxStackEditor.cpp; path = ../../source/UtxStackEditor.cpp; sourceTree = SOURCE_ROOT; };
 		A1E300000000000000000030 /* UtxModifiersAttr.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxModifiersAttr.cpp; path = ../../source/UtxModifiersAttr.cpp; sourceTree = SOURCE_ROOT; };
@@ -179,6 +186,9 @@
 				A1E30000000000000000000E /* UtxLog.cpp */,
 				A1E300000000000000000011 /* UtxSolver.h */,
 				A1E300000000000000000012 /* UtxSolver.cpp */,
+				A1E30000000000000000003F /* UtxStackView.h */,
+				A1E300000000000000000040 /* UtxStackView.cpp */,
+				A1E300000000000000000044 /* UtxStyleDialog.cpp */,
 				A1E30000000000000000003B /* UtxStackEditor.h */,
 				A1E30000000000000000003C /* UtxStackEditor.cpp */,
 				A1E300000000000000000030 /* UtxModifiersAttr.cpp */,
@@ -421,6 +431,8 @@
 				A1E30000000000000000000B /* UtxLineFitter.cpp in Sources */,
 				A1E30000000000000000000F /* UtxLog.cpp in Sources */,
 				A1E300000000000000000013 /* UtxSolver.cpp in Sources */,
+				A1E300000000000000000041 /* UtxStackView.cpp in Sources */,
+				A1E300000000000000000045 /* UtxStyleDialog.cpp in Sources */,
 				A1E30000000000000000003D /* UtxStackEditor.cpp in Sources */,
 				A1E300000000000000000031 /* UtxModifiersAttr.cpp in Sources */,
 				A1E300000000000000000035 /* UtxDocResponder.cpp in Sources */,
@@ -449,6 +461,8 @@
 				A1E30000000000000000000C /* UtxLineFitter.cpp in Sources */,
 				A1E300000000000000000010 /* UtxLog.cpp in Sources */,
 				A1E300000000000000000014 /* UtxSolver.cpp in Sources */,
+				A1E300000000000000000042 /* UtxStackView.cpp in Sources */,
+				A1E300000000000000000046 /* UtxStyleDialog.cpp in Sources */,
 				A1E30000000000000000003E /* UtxStackEditor.cpp in Sources */,
 				A1E300000000000000000032 /* UtxModifiersAttr.cpp in Sources */,
 				A1E300000000000000000036 /* UtxDocResponder.cpp in Sources */,

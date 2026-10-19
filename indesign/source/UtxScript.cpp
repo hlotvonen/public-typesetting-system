@@ -23,6 +23,10 @@ namespace
 		loops can't hang InDesign. */
 	const std::chrono::milliseconds kHookTimeLimit(1000);
 
+	/** How long loading the modifier files may take: they are read from disk,
+		at InDesign's busy start, which a hook's limit was once too short for. */
+	const std::chrono::milliseconds kLoadTimeLimit(30000);
+
 	/** QuickJS's limits: memory, and the C stack it may use, which must fit
 		a secondary thread's 512 KB. */
 	const size_t kMemoryLimit = 64 * 1024 * 1024;
@@ -521,10 +525,10 @@ struct UtxScriptHost::State
 	}
 
 	/** Starts a call: on this thread's stack, with the time limit from now. Hold the mutex. */
-	void Enter()
+	void Enter(std::chrono::milliseconds limit = kHookTimeLimit)
 	{
 		JS_UpdateStackTop(runtime);
-		deadline = std::chrono::steady_clock::now() + kHookTimeLimit;
+		deadline = std::chrono::steady_clock::now() + limit;
 	}
 
 	JSValue TextValue(const std::u16string* paragraphText)
@@ -1090,7 +1094,7 @@ std::shared_ptr<UtxScriptHost> UtxScriptHost::Load(const std::string& directory,
 	state->measure = JS_NewCFunction(context, Measure, "measure", 1);
 
 	std::lock_guard<std::mutex> lock(state->mutex);
-	state->Enter();
+	state->Enter(kLoadTimeLimit);
 	const std::string hostName = state->directory + "/" + kHostModuleName;
 	Value evaluated(context, JS_Eval(context, kHostModule, std::strlen(kHostModule), hostName.c_str(), JS_EVAL_TYPE_MODULE));
 	if (JS_IsException(evaluated.Get()))

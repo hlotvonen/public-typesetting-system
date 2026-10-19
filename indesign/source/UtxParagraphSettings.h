@@ -9,6 +9,8 @@
 
 #include <functional>
 
+#include "CTextEnum.h"
+
 #include "UtxEngine.h"
 #include "UtxModifierUse.h"
 #include "UtxStackEditor.h"

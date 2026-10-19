@@ -12,5 +12,11 @@ REGISTER_PMINTERFACE(UtxParagraphComposer,			kUtxParagraphComposerImpl)
 REGISTER_PMINTERFACE(UtxModifiersAttrReport,		kUtxModifiersAttrReportImpl)
 REGISTER_PMINTERFACE(UtxDocResponder,				kUtxDocResponderImpl)
 REGISTER_PMINTERFACE(UtxPanelObserver,				kUtxPanelObserverImpl)
+REGISTER_PMINTERFACE(UtxStyleDialogPanelData,		kUtxStyleDialogPanelDataImpl)
+REGISTER_PMINTERFACE(UtxStyleDialogController,		kUtxStyleDialogControllerImpl)
+REGISTER_PMINTERFACE(UtxStyleDialogObserver,		kUtxStyleDialogObserverImpl)
+REGISTER_PMINTERFACE(UtxStyleWriter,				kUtxStyleWriterImpl)
+REGISTER_PMINTERFACE(UtxStyleDialogWatcher,			kUtxStyleDialogWatcherImpl)
+REGISTER_PMINTERFACE(UtxStartup,					kUtxStartupImpl)
 
 // End, UtxFactoryList.h.

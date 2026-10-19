@@ -32,6 +32,10 @@
 #include "InterfaceColorDefines.h"
 #include "IControlViewDefs.h"
 #include "SysControlIds.h"
+#include "IDList.fh"
+#include "IDListPair.fh"
+#include "TextStylePanelID.h"
+#include "TextPanelID.h"
 
 #include "PlugInModel_UIAttributes.h"
 
@@ -158,6 +162,50 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 			IID_IOBSERVER, kUtxPanelObserverImpl,
 		}
 	},
+
+	/** The Untext panel of Paragraph Style Options, made as the dialog's own
+		panels are (kTextStyleParaGeneralPanelBoss): by InDesign's text panel
+		creator, from the panel's ITextPanelData.
+		@see UtxStyleDialog.cpp
+	*/
+	Class
+	{
+		kUtxStyleDialogPanelBoss,
+		kPrimaryResourcePanelWidgetBoss,
+		{
+			IID_IPANELCREATOR, kTextPanelSelectableCreatorImpl,
+			IID_ITEXTPANELDATA, kUtxStyleDialogPanelDataImpl,
+			IID_IK2SERVICEPROVIDER, kDialogPanelServiceImpl,
+			IID_IDIALOGCONTROLLER, kUtxStyleDialogControllerImpl,
+			IID_IUTXSTYLEDIALOGOBSERVER, kUtxStyleDialogObserverImpl,
+		}
+	},
+
+	/** Starts the watcher that puts the Untext panel in Paragraph Style Options.
+		@see UtxStyleDialog.cpp
+	*/
+	Class
+	{
+		kUtxStartupBoss,
+		kInvalidClass,
+		{
+			IID_ISTARTUPSHUTDOWN, kUtxStartupImpl,
+			IID_IK2SERVICEPROVIDER, kCStartupShutdownProviderImpl,
+		}
+	},
+
+	/** Writes the stack the style dialog's panel left, after the dialog.
+		@see UtxStyleDialog.cpp
+	*/
+	AddIn
+	{
+		kSessionBoss,
+		kInvalidClass,
+		{
+			IID_IUTXSTYLEWRITER, kUtxStyleWriterImpl,
+			IID_IUTXSTYLEDIALOGWATCHER, kUtxStyleDialogWatcherImpl,
+		}
+	},
 }}};
 
 /*  Implementation definition.
@@ -239,7 +287,7 @@ resource UtxPanelWidget(kSDKDefPanelResourceID + index_enUS)
 	kUtxPanelWidgetID,				// WidgetID
 	kPMRsrcID_None,					// RsrcID
 	kBindNone,						// Binding
-	Frame(0,0,310,424),				// Frame: left, top, right, bottom
+	Frame(0,0,310,400),				// Frame: left, top, right, bottom
 	kTrue, kTrue,					// Visible, Enabled
 	kFalse,							// Erase background
 	kInterfacePaletteFill,			// Erase to color
@@ -320,32 +368,6 @@ resource UtxPanelWidget(kSDKDefPanelResourceID + index_enUS)
 			kEVERegularSpaceAfter,
 		),
 
-		EVEButtonWidget
-		(
-			kUtxApplyStyleWidgetID, kSysButtonPMRsrcId, kBindNone,
-			Frame(5,396,120,418),
-			kTrue, kTrue,
-			kUtxApplyStyleKey,
-			kEVERegularSpaceAfter,
-		),
-
-		EVEButtonWidget
-		(
-			kUtxApplyParagraphsWidgetID, kSysButtonPMRsrcId, kBindNone,
-			Frame(125,396,250,418),
-			kTrue, kTrue,
-			kUtxApplyParagraphsKey,
-			kEVERegularSpaceAfter,
-		),
-
-		EVEButtonWidget
-		(
-			kUtxRevertWidgetID, kSysButtonPMRsrcId, kBindNone,
-			Frame(255,396,305,418),
-			kTrue, kTrue,
-			kUtxRevertKey,
-			kEVERegularSpaceAfter,
-		),
 	}
 
 	kUtxPanelPopupMenuNameKey		// Popup menu name (internal)
@@ -424,7 +446,7 @@ resource TextEditBoxWidget (kUtxEditRsrcID + index_enUS)
 	0, 0,					// small/large nudge amount
 	0,						// max num chars (0 = no limit)
 	kFalse,					// is read only
-	kFalse,					// should notify each key stroke
+	kTrue,					// should notify each key stroke: edits apply as they are typed
 	kFalse,					// range checking enabled
 	kTrue,					// blank entry allowed
 	0, 0,					// upper/lower bounds
@@ -446,6 +468,125 @@ resource DropDownListWidget (kUtxDropDownRsrcID + index_enUS)
 	kTrue, kTrue,
 	{{
 	}}
+};
+
+/*  The Untext panel of Paragraph Style Options: the IDList names the dialog's
+	service, the IDListPair the view that goes in it. The dialog's service ID
+	is kTextStyleParaDialogBoss's ClassID (TextStylePanelID.h), as
+	ISelectableDialogSwitcher::GetDialogServiceID gives it, in InDesign 21.6.
+	The dialog doesn't make the panel from these, though; UtxStyleDialogWatcher
+	adds it.
+*/
+resource IDList (kUtxStyleDialogIDListRsrcID)
+{
+	{
+		kTextStyleParaDialogBoss,
+	}
+};
+
+resource IDListPair (kUtxStyleDialogIDListRsrcID)
+{
+	{
+		kTextStyleParaDialogBoss,		// Paragraph Style Options
+		kUtxStyleDialogPanelRsrcID,		// the panel's view
+		kUtxPluginID,
+	}
+};
+
+type UtxStyleDialogPanelWidget(kViewRsrcType) : PrimaryResourcePanelWidget(ClassID = kUtxStyleDialogPanelBoss)
+{
+	WidgetEveInfo;
+};
+
+resource LocaleIndex (kUtxStyleDialogPanelRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kUtxStyleDialogPanelRsrcID + index_enUS
+	}
+};
+
+// Every widget has its frame, as in the Untext panel: the dialog doesn't lay
+// out a panel added to it at runtime (UtxStyleDialogWatcher).
+resource UtxStyleDialogPanelWidget(kUtxStyleDialogPanelRsrcID + index_enUS)
+{
+	__FILE__, __LINE__,
+	kUtxStyleDialogPanelWidgetID,	// WidgetID
+	kPMRsrcID_None,					// RsrcID
+	kBindNone,						// Binding
+	Frame(0,0,310,400),				// Frame: left, top, right, bottom
+	kTrue, kTrue,					// Visible, Enabled
+	kUtxPanelTitleKey,				// Panel name, in the dialog's list
+	{
+		StaticTextWidget
+		(
+			kUtxStyleNameWidgetID, kSysStaticTextPMRsrcId, kBindNone,
+			Frame(5,5,305,21),
+			kTrue, kTrue,
+			kAlignLeft, kEllipsizeEnd, kTrue,
+			"",
+			0
+		),
+
+		GenericPanelWidget
+		(
+			kUtxRowsWidgetID, 0, 0, kBindNone,
+			Frame(5,24,305,200),
+			kTrue, kTrue,
+			"",
+			{
+			}
+		),
+
+		DropDownListWidget
+		(
+			kUtxAddListWidgetID, kSysDropDownPMRsrcId, kBindNone,
+			Frame(5,204,220,224),
+			kTrue, kTrue,
+			{{
+			}}
+		),
+
+		ButtonWidget
+		(
+			kUtxAddButtonWidgetID, kSysButtonPMRsrcId, kBindNone,
+			Frame(225,204,305,226),
+			kTrue, kTrue,
+			kUtxAddKey
+		),
+
+		StaticTextWidget
+		(
+			kUtxSettingsTitleWidgetID, kSysStaticTextPMRsrcId, kBindNone,
+			Frame(5,232,305,248),
+			kTrue, kTrue,
+			kAlignLeft, kEllipsizeEnd, kTrue,
+			"",
+			0
+		),
+
+		GenericPanelWidget
+		(
+			kUtxParamsWidgetID, 0, 0, kBindNone,
+			Frame(5,252,305,372),
+			kTrue, kTrue,
+			"",
+			{
+			}
+		),
+
+		StaticTextWidget
+		(
+			kUtxMessageWidgetID, kSysStaticTextPMRsrcId, kBindNone,
+			Frame(5,376,305,392),
+			kTrue, kTrue,
+			kAlignLeft, kEllipsizeEnd, kTrue,
+			"",
+			0
+		),
+	}
+
+	kEVEArrangeChildrenInColumn | kEVENoMargin,
 };
 
 #endif // __ODFRC__

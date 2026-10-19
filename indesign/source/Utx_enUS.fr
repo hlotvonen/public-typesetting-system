@@ -20,10 +20,7 @@ resource StringTable (kSDKDefStringsResourceID + index_enUS)
 		// ----- Panel and attribute strings
 		kUtxModifiersAttrNameKey,	"Untext modifiers",
 		kUtxPanelTitleKey,			"Untext",
-		kUtxApplyStyleKey,			"Apply to Style",
-		kUtxApplyParagraphsKey,		"Apply to Paragraphs",
 		kUtxAddKey,					"Add",
-		kUtxRevertKey,				"Revert",
 	}
 };
 
