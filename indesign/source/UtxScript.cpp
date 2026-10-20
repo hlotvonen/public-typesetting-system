@@ -653,6 +653,7 @@ struct UtxScriptHost::State
 	size_t lineItemCount = 0;
 	std::vector<UtxExpansion> lineExpansions;
 	JSValue evaluationCtx = JS_UNDEFINED;
+	/** What evaluationCtx was made from, without its measure (CtxValue). */
 	UtxLineContext ctxShown;
 	/** The items last given to lineSpan, and those made of them: later lines'
 		are the end of them, given as a slice, as the demo's are. */
@@ -824,6 +825,10 @@ struct UtxScriptHost::State
 			JS_FreeValue(context, evaluationCtx);
 			evaluationCtx = this->ContextToJS(ctx);
 			ctxShown = ctx;
+			// Not its measure, which holds the paragraph's first run, and with it
+			// InDesign objects: the host outlives InDesign's, and releasing them
+			// as it is destroyed, when InDesign quits, crashed it.
+			ctxShown.measure = nullptr;
 		}
 		return JS_DupValue(context, evaluationCtx);
 	}
