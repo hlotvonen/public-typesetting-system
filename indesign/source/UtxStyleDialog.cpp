@@ -17,6 +17,8 @@
 #include "IDialogMgr.h"
 #include "ISelectableDialogSwitcher.h"
 #include "IStartupShutdownService.h"
+#include "IStringListControlData.h"
+#include "ITreeViewMgr.h"
 #include "IWindow.h"
 #include "IControlView.h"
 #include "IDialog.h"
@@ -607,8 +609,10 @@ CREATE_PMINTERFACE(UtxStyleDialogPanelData, kUtxStyleDialogPanelDataImpl)
 	service IDs, and InDesign's text panel creator, were tried), so this
 	finds the dialog when it comes to the front, by its service ID
 	(kTextStyleParaDialogBoss, from ISelectableDialogSwitcher), and adds the
-	panel with the switcher's AddDialogPanel. Idle tasks run while a modal
-	dialog is up. */
+	panel with the switcher's AddDialogPanel. The list of panels down the
+	dialog's side is made as it opens, so a panel added after that is only
+	in it the next time: the panel is shown (ShowDialogPanel), which puts it
+	in the list, if it isn't there. Idle tasks run while a modal dialog is up. */
 class UtxStyleDialogWatcher : public CIdleTask
 {
 public:
@@ -624,35 +628,76 @@ public:
 		InterfacePtr<IDialog> dialog(window, UseDefaultIID());
 		IControlView* panel = dialog != nil ? dialog->GetDialogPanel() : nil;
 		InterfacePtr<ISelectableDialogSwitcher> switcher(panel, UseDefaultIID());
-		if (switcher == nil || switcher->GetDialogServiceID() != ServiceID(kTextStyleParaDialogBoss) ||
-			switcher->GetDialogPanel(kUtxStyleDialogPanelWidgetID) != nil)
+		if (switcher == nil || switcher->GetDialogServiceID() != ServiceID(kTextStyleParaDialogBoss))
 		{
-			return kInterval;
-		}
-		InterfacePtr<IControlView> view(static_cast<IControlView*>(::CreateObject(::GetDataBase(panel),
-			RsrcSpec(LocaleSetting::GetLocale(), kUtxPluginID, kViewRsrcType, kUtxStyleDialogPanelRsrcID), IID_ICONTROLVIEW)));
-		if (view == nil)
-		{
-			UtxLog("Paragraph Style Options: the Untext panel can't be made\n");
+			fListed = false; // the next time the dialog opens, look again
 			return kInterval;
 		}
 		PMString name(kUtxPanelTitleKey);
 		name.Translate();
-		switcher->AddDialogPanel(view, name, -1, kTrue);
-		InterfacePtr<IDialogController> controller(view, IID_IDIALOGCONTROLLER);
-		if (controller != nil)
+		bool added = false;
+		if (switcher->GetDialogPanel(kUtxStyleDialogPanelWidgetID) == nil)
 		{
-			controller->InitializeDialog(GetExecutionContextSession()->GetActiveContext());
+			InterfacePtr<IControlView> view(static_cast<IControlView*>(::CreateObject(::GetDataBase(panel),
+				RsrcSpec(LocaleSetting::GetLocale(), kUtxPluginID, kViewRsrcType, kUtxStyleDialogPanelRsrcID), IID_ICONTROLVIEW)));
+			if (view == nil)
+			{
+				UtxLog("Paragraph Style Options: the Untext panel can't be made\n");
+				return kInterval;
+			}
+			switcher->AddDialogPanel(view, name, -1, kTrue);
+			InterfacePtr<IDialogController> controller(view, IID_IDIALOGCONTROLLER);
+			if (controller != nil)
+			{
+				controller->InitializeDialog(GetExecutionContextSession()->GetActiveContext());
+			}
+			UtxLog("Paragraph Style Options: added the Untext panel, %d panels\n", static_cast<int>(switcher->GetNumDialogPanels()));
+			added = true;
 		}
-		UtxLog("Paragraph Style Options: added the Untext panel, %d panels\n", static_cast<int>(switcher->GetNumDialogPanels()));
+		if (!fListed)
+		{
+			this->List(switcher, panel, name, added);
+		}
 		return kInterval;
 	}
 
 	virtual const char* TaskName() { return "Untext style dialog watcher"; }
 
 private:
+	/** Puts the panel in the dialog's list of panels if it isn't there,
+		once while the dialog is open. A list of names (as the SDK's
+		CSelectableDialogSwitcher has) gets it through ShowDialogPanel; a
+		tree view, which this dialog's is, is made again from its panels,
+		when it is added. */
+	void List(ISelectableDialogSwitcher* switcher, IControlView* panel, const PMString& name, bool added)
+	{
+		InterfacePtr<IPanelControlData> panelData(panel, UseDefaultIID());
+		IControlView* list = panelData != nil ? panelData->FindWidget(switcher->GetSelectionListWidgetID()) : nil;
+		InterfacePtr<IStringListControlData> names(list, IID_ISTRINGLISTCONTROLDATA);
+		InterfacePtr<ITreeViewMgr> tree(list, UseDefaultIID());
+		const bool missing = names != nil ? names->GetIndex(name) < 0 : added;
+		if (missing && names != nil)
+		{
+			switcher->ShowDialogPanel(kUtxStyleDialogPanelWidgetID, kTrue);
+		}
+		else if (missing && tree != nil)
+		{
+			tree->ChangeRoot();
+		}
+		if (missing || added)
+		{
+			UtxLog("Paragraph Style Options: the panel list (class 0x%X) %s; %s\n", list != nil ? ::GetClass(list).Get() : 0,
+				   list == nil ? "isn't found" : names != nil ? (missing ? "lacked Untext" : "has Untext")
+											   : tree != nil ? "is a tree view" : "is neither a list of names nor a tree view",
+				   !missing ? "left as it is" : names != nil ? "shown in it" : tree != nil ? "made again" : "left as it is");
+		}
+		fListed = true;
+	}
+
 	/** How often it looks, in milliseconds. */
 	static const uint32 kInterval = 250;
+	/** The panel is in the list of the dialog open now. */
+	bool fListed = false;
 };
 
 CREATE_PMINTERFACE(UtxStyleDialogWatcher, kUtxStyleDialogWatcherImpl)
