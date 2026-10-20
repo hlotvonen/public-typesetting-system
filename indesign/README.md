@@ -17,15 +17,18 @@ The port follows the order in ../plan-develop.md, section 6. So far (steps 12 to
 
 A paragraph's modifiers are its **Untext modifiers** attribute: a paragraph attribute holding the stack as JSON, a list of modifiers in stack order, each `{ "id", "enabled", "params" }` as in the demo. Paragraph styles hold it, so it is inherited through Based On, and paragraphs can override it, like any paragraph attribute. It is saved with the document; a document that has it asks for Untext when opened without it.
 
-The **Untext panel** (Window › Untext) edits it for the selected text:
+The **Untext panel** (Window › Untext) edits it for the selected text, as the Paragraph panel edits other paragraph attributes:
 
 - It shows the selection's paragraph style, and a row for each modifier in its stack, up to 8: a checkbox to turn it on or off, with its name; **Edit** to show its settings; ↑ and ↓ to move it; × to remove it. **Add** puts the modifier chosen beside it at the end.
 - Below the rows are the settings of the modifier being edited (marked ▸), made from its `params` declaration: a number or text field, a menu for a choice, a checkbox for on or off. A number out of its range, or not a number, isn't taken, and the panel says why. A setting left at its default isn't stored.
-- Edits are kept until they are applied or reverted, also while other text is selected, so they can be applied there.
-- **Apply to Style** sets the stack in the selection's paragraph style, for every paragraph in it. With no modifiers, it takes the stack out of the style, which then takes its Based On style's again.
-- **Apply to Paragraphs** sets it on the selected paragraphs, as an override. The Paragraph Styles panel's Clear Overrides takes them back to their style's.
-- **Revert** shows the selection's stack again, unedited.
-- A stack is checked before it is applied (known modifiers, params they accept), and both can be undone.
+- Each edit applies at once to the selected paragraphs, as an override of their paragraph style. The panel says whether they have their style's stack or override it; the Paragraph Styles panel's Clear Overrides takes them back to their style's. With no modifiers, the override is an empty stack: InDesign's alignment, not the style's modifiers.
+- A stack is checked before it is applied (known modifiers, params they accept), and each edit can be undone.
+
+**Paragraph Style Options** (and New Paragraph Style) has an **Untext** panel too, with the same rows, for the style being edited:
+
+- It starts with the style's stack, or, if the style has none of its own, its Based On style's.
+- Each edit is written to the style at once. Preview shows it, Cancel undoes it and OK keeps it, with the dialog's own changes, as one step to undo. A new style is written only on OK.
+- InDesign doesn't ask plug-ins for panels in this dialog, so Untext watches for it to open (an idle task) and adds its panel to it.
 
 With the attribute not set, which is where every document starts, or with no modifiers on, a paragraph is set as its InDesign alignment says (above). (Until step 16, a file, `~/Library/Application Support/Untext/modifiers.json`, chose stacks by paragraph style name; Untext no longer reads it.)
 
