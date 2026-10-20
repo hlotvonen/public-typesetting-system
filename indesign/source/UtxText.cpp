@@ -183,6 +183,7 @@ UtxRun::~UtxRun()
 bool16 UtxText::Read(IComposeScanner* composeScanner, const UtxKernDictionaries& kernDictionaries,
 					 TextIndex start, TextIndex end, PMReal maxWidth, const UtxParagraphSettings* settings)
 {
+	const UtxTimer timer(kUtxTimeRead);
 	const std::vector<UtxStyleRun> none;
 	const std::vector<UtxStyleRun>& restyled = settings != nullptr ? settings->restyled : none;
 	const TextIndex restyledBase = settings != nullptr ? settings->paragraphStart : 0;
@@ -568,6 +569,7 @@ UtxEvaluation UtxEvaluateTile(const UtxText& text, int32 from, int32 end, const 
 							  bool16 isLastLine, const UtxParagraphSettings& settings, const UtxLineStart& at,
 							  double baseline, std::vector<UtxLeadGlyph>* leadGlyphs)
 {
+	const UtxTimer timer(kUtxTimeEvaluate);
 	const std::vector<UtxSolverItem> items = ItemsOf(text, from, end, settings);
 	UtxLineContext ctx = UtxContextOf(settings, at, span);
 	ctx.isLastLine = isLastLine;
@@ -614,6 +616,7 @@ UtxEvaluation UtxEvaluateTile(const UtxText& text, int32 from, int32 end, const 
 */
 bool16 UtxCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex end, bool16 isVertical)
 {
+	const UtxTimer timer(kUtxTimeCanCompose);
 	if (composeScanner == nil)
 	{
 		return kFalse;

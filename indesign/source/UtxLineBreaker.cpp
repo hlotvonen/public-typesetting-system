@@ -204,6 +204,7 @@ namespace
 		PMReal leftMargin = 0.0;
 		PMReal rightMargin = 0.0;
 		bool16 found = kFalse;
+		const UtxTimer timer(kUtxTimeTiles);
 		for (int32 i = 0; i < 4 && !found; i++)
 		{
 			rects.clear();
@@ -589,8 +590,11 @@ namespace
 		{
 			start.yPosition = PMReal(moved) - height;
 		}
-		UtxLog("First baseline at %d moved from %.2f to %.2f%s\n", start.start, proposed, moved,
-			   onPrevious ? ", onto the previous line's row" : "");
+		if (UtxLogVerbose())
+		{
+			UtxLog("First baseline at %d moved from %.2f to %.2f%s\n", start.start, proposed, moved,
+				   onPrevious ? ", onto the previous line's row" : "");
+		}
 	}
 
 	/** Probe for a shared row (Untext-test-shared-row): a paragraph's last
@@ -1032,7 +1036,11 @@ bool16 UtxLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 		return FitTile(text, from, span.x1 - span.x0, kTrue, &lineEnded);
 	};
 
-	const std::vector<UtxBreak> breaks = UtxBreakParagraph(paragraph);
+	std::vector<UtxBreak> breaks;
+	{
+		const UtxTimer timer(kUtxTimeBreak);
+		breaks = UtxBreakParagraph(paragraph);
+	}
 	if (breaks.empty() || !hasSlot(breaks.back().slot))
 	{
 		UtxLog("UtxLineBreaker: no paragraph breaks at %d: single-line\n", start.start);

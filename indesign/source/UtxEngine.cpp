@@ -8,6 +8,7 @@
 #include "UtxEngine.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <map>
 #include <tuple>
@@ -463,10 +464,14 @@ bool UtxLeadOf(const UtxModifierStack& stack, const UtxLineContext& ctx, UtxLead
 	return false;
 }
 
-UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine& line, const UtxLineContext& ctx,
+UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine& line, const UtxLineContext& given,
 							  const UtxBreakCandidate* candidate)
 {
+	static std::atomic<unsigned long long> evaluations(0);
 	UtxEvaluation evaluation;
+	evaluation.ctx = given;
+	evaluation.ctx.evaluation = ++evaluations;
+	const UtxLineContext& ctx = evaluation.ctx;
 	evaluation.line = line;
 	UtxSolverLine& glued = evaluation.line;
 	for (const std::shared_ptr<const UtxModifier>& modifier : stack)
@@ -489,7 +494,6 @@ UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine
 	{
 		modifier->Pins(glued, ctx, groups);
 	}
-	evaluation.ctx = ctx;
 	evaluation.solution = UtxSolve(glued, groups, ctx.isLastLine);
 	evaluation.fits = evaluation.solution.feasible;
 	if (candidate != nullptr)
@@ -551,6 +555,7 @@ UtxState UtxFinishParagraph(const UtxModifierStack& stack, std::vector<UtxEvalua
 		}
 	}
 	UtxLineContext ctx = lines.back().ctx;
+	ctx.evaluation = 0; // not the last line's
 	ctx.lineState = UtxFinishLine(stack, lines.back());
 	ctx.state = before;
 	ctx.isLastLine = true;

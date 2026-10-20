@@ -279,6 +279,7 @@ namespace
 	bool16 AddRuns(IWaxCollection* waxCollection, const UtxText& text, PMReal x, bool16 testRuns,
 				   const std::vector<UtxLeadGlyph>& lead)
 	{
+		const UtxTimer timer(kUtxTimeRuns);
 		// For test T2, the first word is a run of its own.
 		int32 testEnd = 0;
 		if (testRuns)
@@ -408,7 +409,7 @@ bool16 UtxLineFitter::RebuildLineToFit(IParagraphComposer::RebuildHelper* helper
 															 ::ToDouble(waxLine->GetCompositionYPosition()), &lead);
 			at.lineState = UtxFinishLine(settings.stack, evaluation);
 			at.lineIndex++;
-			if (!settings.stack.empty())
+			if (!settings.stack.empty() && UtxLogVerbose())
 			{
 				LogLine(index, i, width, evaluation, settings);
 			}

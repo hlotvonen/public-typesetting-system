@@ -134,6 +134,7 @@ CREATE_PMINTERFACE(UtxParagraphComposer, kUtxParagraphComposerImpl)
 */
 bool16 UtxComposer::Recompose(IParagraphComposer::RecomposeHelper* helper)
 {
+	const UtxTimer timer(kUtxTimeRecompose);
 	bool16 result = kFalse;
 	do
 	{
@@ -197,6 +198,7 @@ bool16 UtxComposer::Recompose(IParagraphComposer::RecomposeHelper* helper)
 */
 bool16 UtxComposer::RebuildLineToFit(IParagraphComposer::RebuildHelper* helper)
 {
+	const UtxTimer timer(kUtxTimeRebuild);
 	bool16 result = kFalse;
 	do
 	{

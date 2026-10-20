@@ -127,6 +127,10 @@ struct UtxLineContext
 	std::function<double(const std::u16string& text)> measure;
 	/** The paragraph's type; its fontSize 0 if not known. */
 	UtxTextStyle style;
+	/** Which UtxEvaluateLine call it is for, unique to it; 0 if none. Its
+		hooks are given the same line and ctx, as the demo's hooks for a
+		tentative line are, so scripts make them once (UtxScript.cpp). */
+	unsigned long long evaluation = 0;
 };
 
 struct UtxEvaluation;

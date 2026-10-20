@@ -191,6 +191,7 @@ bool16 UtxFindLineStart(const IWaxIterator* iterator, IComposeScanner* composeSc
 						const UtxKernDictionaries& kernDictionaries, TextIndex paragraphStart, TextIndex lineStart,
 						const UtxParagraphSettings& settings, UtxLineStart& at)
 {
+	const UtxTimer timer(kUtxTimeLineStart);
 	at = UtxLineStart();
 	if (lineStart <= paragraphStart)
 	{
@@ -331,6 +332,7 @@ bool16 UtxReplayParagraph(const IWaxIterator* iterator, IComposeScanner* compose
 UtxState UtxStateBefore(IComposeScanner* composeScanner, const UtxKernDictionaries& kernDictionaries, TextIndex paragraphStart,
 						const UtxFrame& frame)
 {
+	const UtxTimer timer(kUtxTimeStateBefore);
 	if (composeScanner == nil || paragraphStart <= 0)
 	{
 		return UtxState();
@@ -393,6 +395,7 @@ UtxState UtxStateBefore(IComposeScanner* composeScanner, const UtxKernDictionari
 void UtxParagraphComposed(IParagraphComposer::RecomposeHelper* helper, const UtxKernDictionaries& kernDictionaries,
 						  TextIndex paragraphStart, TextIndex paragraphEnd, const UtxParagraphSettings& settings)
 {
+	const UtxTimer timer(kUtxTimeComposed);
 	IComposeScanner* composeScanner = helper->GetComposeScanner();
 	if (composeScanner == nil || !UtxHasParagraphState(settings.stack))
 	{
@@ -422,6 +425,8 @@ void UtxParagraphComposed(IParagraphComposer::RecomposeHelper* helper, const Utx
 	{
 		return;
 	}
+	const UtxState was = before.after;
+	const UtxState now = found.after;
 
 	// The next paragraph that reads the state, and the ones between, are composed again.
 	InterfacePtr<ITextModel> textModel(composeScanner, UseDefaultIID());
@@ -438,7 +443,10 @@ void UtxParagraphComposed(IParagraphComposer::RecomposeHelper* helper, const Utx
 		UtxParagraphSettings next;
 		if (UtxGetParagraphStack(composeScanner, start, start, start + length, next) && UtxHasParagraphState(next.stack))
 		{
-			UtxLog("Paragraph state after %d changed: composing %d to %d again\n", paragraphStart, paragraphEnd, start + length);
+			UtxLog("Paragraph state after %d changed from %s to %s: composing %d to %d again\n", paragraphStart,
+				   was.empty() ? "{}" : was.c_str(), now.empty() ? "{}" : now.c_str(), paragraphEnd,
+				   start + length);
+			const UtxTimer timer(kUtxTimeDamage);
 			helper->MarkContentDamage(start + length - paragraphEnd);
 			break;
 		}

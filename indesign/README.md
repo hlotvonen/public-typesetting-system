@@ -61,9 +61,13 @@ touch ~/Library/Logs/Untext.log     # turn logging on
 rm ~/Library/Logs/Untext.log        # turn it off
 ```
 
+While `~/Library/Logs/Untext-verbose` also exists, it logs every line it sets too: its modifiers, width, word spacing, cost and state. That slows composing down, so it's off otherwise.
+
+While `~/Library/Logs/Untext-timing` also exists, each second with any composing logs a `Timing` line: how many times each part of composing ran and how long it took, from `Recompose` and `RebuildLineToFit` down to reading text, line breaking and evaluating lines. Parts inside others count in both.
+
 While `~/Library/Logs/Untext-adobe-probe` also exists, every Untext paragraph goes to the Adobe Paragraph Composer and the log records what it does: where each `Recompose` starts and how far it gets, and each rebuilt wax line's tiles and text spans. It's for finding out how InDesign's own composer does something (test T1 in ../plan-develop.md, section 3). Delete the file to get Untext back.
 
-Two more switches change how Untext draws lines, for tests in InDesign; they take effect on lines composed after the file is made or deleted:
+Two more switches change how Untext draws lines, for tests in InDesign; they take effect on lines composed a second after the file is made or deleted:
 
 | File in `~/Library/Logs` | What Untext does | Test |
 | --- | --- | --- |
@@ -117,6 +121,12 @@ The solver (`source/UtxSolver.cpp`, the port of `solver.js`), the engine's line 
 
 ```
 indesign/tests/run.sh
+```
+
+`tests/bench.sh` times both composers on a paragraph with each modifier, scripted and C++, at the plug-in's optimization. Pass the number of runs, and part of a stack's name to time only those:
+
+```
+indesign/tests/bench.sh 20 continue
 ```
 
 ## Install

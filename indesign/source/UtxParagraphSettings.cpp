@@ -337,6 +337,7 @@ bool16 UtxGetParagraphSettings(IComposeScanner* composeScanner, const UtxKernDic
 								TextIndex index, TextIndex paragraphStart, TextIndex paragraphEnd,
 								const UtxFrame& frame, UtxParagraphSettings& settings)
 {
+	const UtxTimer timer(kUtxTimeSettings);
 	if (!UtxGetParagraphStack(composeScanner, index, paragraphStart, paragraphEnd, settings))
 	{
 		return kFalse;
