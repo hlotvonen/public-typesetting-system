@@ -89,6 +89,8 @@ struct UtxItem
 	int32 run;
 	/** kTrue if it is a ligature's character after the first. */
 	bool16 component;
+	/** The horizontal scale it is drawn at, glyph scaling's: 1 until a line is set. */
+	PMReal scale = 1.0;
 };
 
 /** A range of a paragraph's text as items, one per character, so item i is
@@ -103,7 +105,7 @@ public:
 
 	/** Reads and shapes the text from start up to end.
 		@param composeScanner IN the scanner to read with.
-		@param kernDictionaries IN gives the kerning dictionaries.
+		@param services IN gives the kerning dictionaries.
 		@param start IN text index of the first character.
 		@param end IN text index after the last character to read.
 		@param maxWidth IN stop once the items' natural width is past this and
@@ -112,7 +114,7 @@ public:
 			the sizes its modifiers gave it (UtxParagraphSettings::restyled).
 		@return kFalse if a run could not be measured.
 	*/
-	bool16 Read(IComposeScanner* composeScanner, const UtxKernDictionaries& kernDictionaries,
+	bool16 Read(IComposeScanner* composeScanner, const UtxTextServices& services,
 				TextIndex start, TextIndex end, PMReal maxWidth = -1.0, const UtxParagraphSettings* settings = nullptr);
 
 	TextIndex GetStart() const { return fStart; }
@@ -128,13 +130,13 @@ private:
 	/** Shapes the items from first, the run's: ligatures and contextual
 		alternates, kerning and tracking.
 	*/
-	void Shape(IComposeScanner* composeScanner, const UtxKernDictionaries& kernDictionaries,
+	void Shape(IComposeScanner* composeScanner, const UtxTextServices& services,
 			   int32 first, TextIndex runStart);
 
 	/** Kerns the last glyph before first with the first glyph from it, when
 		they are in different runs that may kern with each other.
 	*/
-	void KernAcrossRuns(const UtxKernDictionaries& kernDictionaries, IComposeScanner* composeScanner, int32 first);
+	void KernAcrossRuns(const UtxTextServices& services, IComposeScanner* composeScanner, int32 first);
 
 	TextIndex fStart;
 	std::vector<UtxItem> fItems;
@@ -169,12 +171,25 @@ bool16 UtxIsTrailingSpace(uint32 character);
 		solution.xs[line.lead + k - from].
 	@return the line after its modifiers' glue, and its solution: item k's x,
 		in the parcel's coordinates, is solution.xs[k - from]. With its break's
-		penalty: after spaces, at a line end, at the paragraph's end, or
-		inside a word.
+		penalty: after spaces, at a line end, at the paragraph's end, inside a
+		word, or at a hyphen (UtxHyphenAt), whose glyph is then the line's
+		last item, after item end - 1.
 */
 UtxEvaluation UtxEvaluateTile(const UtxText& text, int32 from, int32 end, const UtxSpan& span,
 							  bool16 isLastLine, const UtxParagraphSettings& settings, const UtxLineStart& at,
 							  double baseline, std::vector<UtxLeadGlyph>* leadGlyphs = nullptr);
+
+/** Whether a line whose last item is end - 1 ends at a hyphen: whether the
+	paragraph may break there at one (UtxParagraphSettings::hyphens).
+	@param glyph OUT if not null and it does, the hyphen's glyph and width,
+		in the run of the line's last item.
+*/
+bool16 UtxHyphenAt(const UtxText& text, int32 end, const UtxParagraphSettings& settings, UtxLeadGlyph* glyph = nullptr);
+
+/** The line start after a line set as evaluation, from the one before:
+	the next line's index, line state and hyphenated lines in a row. */
+UtxLineStart UtxNextLineStart(const UtxModifierStack& stack, const UtxEvaluation& evaluation, const UtxLineStart& at,
+							  bool16 hyphen);
 
 /** What a line's hooks are told, from the paragraph's settings and where
 	the line starts: all but isLastLine. */

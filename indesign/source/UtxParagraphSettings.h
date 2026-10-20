@@ -18,11 +18,49 @@
 class IComposeScanner;
 class IPairKernDict;
 
-/** Gives the kerning dictionary for a kerning method, the class in the text's
-	kerning attribute. RecomposeHelper and RebuildHelper both provide one,
-	as GetPairKernDict().
+class IHyphenationService;
+class ILanguage;
+
+/** What reading and breaking text needs from InDesign, which
+	RecomposeHelper and RebuildHelper both provide (UtxServicesOf).
 */
-typedef std::function<IPairKernDict*(ClassID kerningMethod)> UtxKernDictionaries;
+struct UtxTextServices
+{
+	/** The kerning dictionary for a kerning method, the class in the text's
+		kerning attribute (GetPairKernDict). */
+	std::function<IPairKernDict*(ClassID kerningMethod)> kernDictionary;
+	/** The hyphenator for a language (GetHyphenator); null if there is none. */
+	std::function<IHyphenationService*(const ILanguage* language)> hyphenator;
+};
+
+/** The services of a RecomposeHelper or a RebuildHelper. */
+template <class Helper>
+UtxTextServices UtxServicesOf(Helper* helper)
+{
+	UtxTextServices services;
+	services.kernDictionary = [helper](ClassID kerningMethod) { return helper->GetPairKernDict(kerningMethod); };
+	services.hyphenator = [helper](const ILanguage* language) { return helper->GetHyphenator(language); };
+	return services;
+}
+
+/** A paragraph's Hyphenation settings, as InDesign's (IHyphenationStyle). */
+struct UtxHyphenation
+{
+	bool enabled = false;
+	/** Which hyphenation points: discretionary hyphens only, or the
+		dictionary's and the algorithm's too. */
+	bool discretionaryOnly = false;
+	int minWord = 5;
+	int minBefore = 2;
+	int minAfter = 2;
+	/** Consecutive hyphenated lines at most; 0 for no limit. */
+	int limit = 3;
+	bool capitalized = true;
+	/** Not in the paragraph's last word. */
+	bool notLastWord = false;
+	/** A hyphen break's penalty. */
+	double penalty = 50.0;
+};
 
 /** A glyph of a lead (UtxLead), which has no character in the text. */
 struct UtxLeadGlyph
@@ -38,7 +76,16 @@ struct UtxParagraphSettings
 	/** The state the paragraphs before left it, ctx.state; empty unless a
 		modifier has ParagraphEnd. */
 	UtxState state;
+	/** Its Justification settings. */
 	UtxWordSpacing wordSpacing;
+	UtxLetterSpacing letterSpacing;
+	UtxGlyphScaling glyphScaling;
+	UtxHyphenation hyphenation;
+	/** Where its lines may break at a hyphen, in order: the index in the
+		paragraph of the character after the hyphen, from its settings and
+		its language's hyphenator (UtxHyphenate). The line before takes a
+		hyphen; one after a discretionary hyphen too, which is drawn there. */
+	std::vector<int> hyphens;
 	/** Text index of the paragraph's start. */
 	TextIndex paragraphStart = 0;
 	/** The paragraph's text, one UTF-16 unit per text index, for modifiers
@@ -55,12 +102,22 @@ struct UtxParagraphSettings
 		the modifier files. */
 	std::function<double(const std::u16string& text)> measure;
 	std::function<std::vector<UtxLeadGlyph>(const std::u16string& text)> shape;
-	/** The size and leading at the paragraph's start, and its word spacing (ctx.style). */
+	/** The size and leading at the paragraph's start, and its Justification settings (ctx.style). */
 	UtxTextStyle style;
 	/** Where its modifiers resized its text (StyleRuns), in order: start and
 		end from paragraphStart, the size and the leading in points. Empty
 		unless a modifier has StyleRuns. */
 	std::vector<UtxStyleRun> restyled;
+
+	/** The Justification settings, as lines are made with them. */
+	UtxJustification GetJustification() const
+	{
+		UtxJustification justification;
+		justification.wordSpacing = wordSpacing;
+		justification.letterSpacing = letterSpacing;
+		justification.glyphScaling = glyphScaling;
+		return justification;
+	}
 };
 
 /** Gets the settings of the paragraph at index: the modifiers on in its
@@ -80,7 +137,7 @@ struct UtxParagraphSettings
 	@param settings OUT the settings.
 	@return kFalse if the paragraph's style couldn't be read.
 */
-bool16 UtxGetParagraphSettings(IComposeScanner* composeScanner, const UtxKernDictionaries& kernDictionaries,
+bool16 UtxGetParagraphSettings(IComposeScanner* composeScanner, const UtxTextServices& services,
 								TextIndex index, TextIndex paragraphStart, TextIndex paragraphEnd,
 								const UtxFrame& frame, UtxParagraphSettings& settings);
 
@@ -106,6 +163,18 @@ UtxFrame UtxFrameOf(const PMRect& bounds);
 	modifier's "auto" leading is the text's auto leading factor times its size.
 */
 void UtxRestyle(IComposeScanner* composeScanner, UtxParagraphSettings& settings);
+
+/** Finds where the paragraph's lines may break at a hyphen, with its
+	Hyphenation settings, into settings.hyphens: after each discretionary
+	hyphen, and, unless the settings allow those only, the points its
+	language's hyphenator gives in each word long enough. A word with a
+	discretionary hyphen breaks only there. Kept for the same text,
+	settings and languages. UtxGetParagraphSettings does it; UtxStateBefore
+	too, for an earlier paragraph.
+	@param paragraphEnd IN text index after the paragraph's end.
+*/
+void UtxHyphenate(IComposeScanner* composeScanner, const UtxTextServices& services, TextIndex paragraphEnd,
+				  UtxParagraphSettings& settings);
 
 /** The settings, but for the state the paragraphs before leave it, the
 	frame and the runs its modifiers restyle: for looking back over them

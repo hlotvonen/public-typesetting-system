@@ -287,6 +287,7 @@ globalThis.untext = {
 		case UtxBreakCandidate::kEnd: return "end";
 		case UtxBreakCandidate::kLineEnd: return "line-end";
 		case UtxBreakCandidate::kInside: return "inside";
+		case UtxBreakCandidate::kHyphen: return "hyphen";
 		case UtxBreakCandidate::kSpace: break;
 		}
 		return "space";
@@ -445,7 +446,11 @@ globalThis.untext = {
 			   a.frame.x == b.frame.x && a.frame.y == b.frame.y && a.frame.width == b.frame.width &&
 			   a.frame.height == b.frame.height && a.style.fontSize == b.style.fontSize && a.style.leading == b.style.leading &&
 			   a.style.autoLeading == b.style.autoLeading && a.style.wordSpacing.min == b.style.wordSpacing.min &&
-			   a.style.wordSpacing.desired == b.style.wordSpacing.desired && a.style.wordSpacing.max == b.style.wordSpacing.max;
+			   a.style.wordSpacing.desired == b.style.wordSpacing.desired && a.style.wordSpacing.max == b.style.wordSpacing.max &&
+			   a.style.letterSpacing.min == b.style.letterSpacing.min &&
+			   a.style.letterSpacing.desired == b.style.letterSpacing.desired &&
+			   a.style.letterSpacing.max == b.style.letterSpacing.max && a.style.glyphScaling.min == b.style.glyphScaling.min &&
+			   a.style.glyphScaling.desired == b.style.glyphScaling.desired && a.style.glyphScaling.max == b.style.glyphScaling.max;
 	}
 
 	/** A line as plan.md's Line, as far as the engine has it: items at x 0,
@@ -906,6 +911,16 @@ struct UtxScriptHost::State
 			SetNumber(context, wordSpacing, "desired", ctx.style.wordSpacing.desired);
 			SetNumber(context, wordSpacing, "max", ctx.style.wordSpacing.max);
 			SetProperty(context, style, "wordSpacing", wordSpacing);
+			JSValue letterSpacing = JS_NewObject(context);
+			SetNumber(context, letterSpacing, "min", ctx.style.letterSpacing.min);
+			SetNumber(context, letterSpacing, "desired", ctx.style.letterSpacing.desired);
+			SetNumber(context, letterSpacing, "max", ctx.style.letterSpacing.max);
+			SetProperty(context, style, "letterSpacing", letterSpacing);
+			JSValue glyphScaling = JS_NewObject(context);
+			SetNumber(context, glyphScaling, "min", ctx.style.glyphScaling.min);
+			SetNumber(context, glyphScaling, "desired", ctx.style.glyphScaling.desired);
+			SetNumber(context, glyphScaling, "max", ctx.style.glyphScaling.max);
+			SetProperty(context, style, "glyphScaling", glyphScaling);
 			SetProperty(context, object, "style", style);
 		}
 		return object;

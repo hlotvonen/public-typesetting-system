@@ -25,7 +25,6 @@
 // General includes:
 #include "PMRealGlyphPoint.h"
 #include "TextAttrID.h"
-#include "TextChar.h"
 #include "TextID.h"
 #include "textiterator.h"
 
@@ -180,7 +179,7 @@ UtxRun::~UtxRun()
 
 /*
 */
-bool16 UtxText::Read(IComposeScanner* composeScanner, const UtxKernDictionaries& kernDictionaries,
+bool16 UtxText::Read(IComposeScanner* composeScanner, const UtxTextServices& services,
 					 TextIndex start, TextIndex end, PMReal maxWidth, const UtxParagraphSettings* settings)
 {
 	const UtxTimer timer(kUtxTimeRead);
@@ -282,8 +281,8 @@ bool16 UtxText::Read(IComposeScanner* composeScanner, const UtxKernDictionaries&
 		}
 		if (this->Count() > first)
 		{
-			this->Shape(composeScanner, kernDictionaries, first, index);
-			this->KernAcrossRuns(kernDictionaries, composeScanner, first);
+			this->Shape(composeScanner, services, first, index);
+			this->KernAcrossRuns(services, composeScanner, first);
 		}
 		index += i;
 	}
@@ -313,7 +312,7 @@ bool16 UtxText::Read(IComposeScanner* composeScanner, const UtxKernDictionaries&
 
 /*
 */
-void UtxText::Shape(IComposeScanner* composeScanner, const UtxKernDictionaries& kernDictionaries,
+void UtxText::Shape(IComposeScanner* composeScanner, const UtxTextServices& services,
 					int32 first, TextIndex runStart)
 {
 	const int32 count = this->Count() - first;
@@ -404,7 +403,7 @@ void UtxText::Shape(IComposeScanner* composeScanner, const UtxKernDictionaries& 
 	const ClassID kerningMethod = GetKerningMethod(composeScanner, runStart, runEnd);
 	if (kerningMethod != kInvalidClass && kerningMethod != kPairKerningOffBoss)
 	{
-		IPairKernDict* kernDictionary = kernDictionaries(kerningMethod);
+		IPairKernDict* kernDictionary = services.kernDictionary(kerningMethod);
 		std::vector<int32> visible;
 		std::vector<Text::GlyphID> glyphs;
 		for (int32 i = first; i < this->Count(); i++)
@@ -449,7 +448,7 @@ void UtxText::Shape(IComposeScanner* composeScanner, const UtxKernDictionaries& 
 
 /*
 */
-void UtxText::KernAcrossRuns(const UtxKernDictionaries& kernDictionaries, IComposeScanner* composeScanner, int32 first)
+void UtxText::KernAcrossRuns(const UtxTextServices& services, IComposeScanner* composeScanner, int32 first)
 {
 	int32 before = first - 1;
 	while (before >= 0 && fItems[before].component)
@@ -471,7 +470,7 @@ void UtxText::KernAcrossRuns(const UtxKernDictionaries& kernDictionaries, ICompo
 	{
 		return;
 	}
-	IPairKernDict* kernDictionary = kernDictionaries(kerningMethod);
+	IPairKernDict* kernDictionary = services.kernDictionary(kerningMethod);
 	PMReal xKern = 0.0;
 	PMReal yKern = 0.0;
 	if (kernDictionary != nil &&
@@ -517,6 +516,7 @@ namespace
 			item.width = ::ToDouble(text.GetItem(i).width);
 			item.isSpace = UtxIsTrailingSpace(text.GetItem(i).character);
 			item.charIndex = static_cast<int>(text.GetStart() + i - settings.paragraphStart);
+			item.unit = ::ToDouble(text.GetRun(text.GetItem(i).run).GetSpaceWidth());
 			items.push_back(item);
 		}
 		return items;
@@ -531,6 +531,40 @@ UtxSpan UtxSpanOf(const PMReal& x, const PMReal& width)
 	span.x0 = ::ToDouble(x);
 	span.x1 = ::ToDouble(x + width);
 	return span;
+}
+
+/*
+*/
+bool16 UtxHyphenAt(const UtxText& text, int32 end, const UtxParagraphSettings& settings, UtxLeadGlyph* glyph)
+{
+	if (end <= 0 || end > text.Count() || settings.hyphens.empty())
+	{
+		return kFalse;
+	}
+	const int index = static_cast<int>(text.GetStart() + end - settings.paragraphStart);
+	if (!std::binary_search(settings.hyphens.begin(), settings.hyphens.end(), index))
+	{
+		return kFalse;
+	}
+	if (glyph != nullptr)
+	{
+		const UtxRun& run = text.GetRun(text.GetItem(end - 1).run);
+		glyph->glyph = run.GetFontInstance()->GetGlyphID(UTF32TextChar(kTextChar_HyphenMinus));
+		glyph->width = ::ToDouble(run.GetGlyphWidth(glyph->glyph));
+	}
+	return kTrue;
+}
+
+/*
+*/
+UtxLineStart UtxNextLineStart(const UtxModifierStack& stack, const UtxEvaluation& evaluation, const UtxLineStart& at,
+							  bool16 hyphen)
+{
+	UtxLineStart next;
+	next.lineIndex = at.lineIndex + 1;
+	next.lineState = UtxFinishLine(stack, evaluation);
+	next.hyphens = hyphen ? at.hyphens + 1 : 0;
+	return next;
 }
 
 /*
@@ -570,7 +604,16 @@ UtxEvaluation UtxEvaluateTile(const UtxText& text, int32 from, int32 end, const 
 							  double baseline, std::vector<UtxLeadGlyph>* leadGlyphs)
 {
 	const UtxTimer timer(kUtxTimeEvaluate);
-	const std::vector<UtxSolverItem> items = ItemsOf(text, from, end, settings);
+	std::vector<UtxSolverItem> items = ItemsOf(text, from, end, settings);
+	UtxLeadGlyph hyphen;
+	const bool16 hyphenated = end > from && UtxHyphenAt(text, end, settings, &hyphen);
+	if (hyphenated)
+	{
+		UtxSolverItem item;
+		item.width = hyphen.width;
+		item.unit = ::ToDouble(text.GetRun(text.GetItem(end - 1).run).GetSpaceWidth());
+		items.push_back(item); // charIndex -1: no character, as engine.js's hyphen
+	}
 	UtxLineContext ctx = UtxContextOf(settings, at, span);
 	ctx.isLastLine = isLastLine;
 
@@ -591,7 +634,7 @@ UtxEvaluation UtxEvaluateTile(const UtxText& text, int32 from, int32 end, const 
 			*leadGlyphs = glyphs;
 		}
 	}
-	UtxSolverLine line = UtxMakeLine(items, span, settings.wordSpacing, lead, defined.space);
+	UtxSolverLine line = UtxMakeLine(items, span, settings.GetJustification(), lead, defined.space);
 	line.baseline = baseline;
 	UtxBreakCandidate candidate;
 	const uint32 last = end > from ? text.GetItem(end - 1).character : 0;
@@ -602,6 +645,11 @@ UtxEvaluation UtxEvaluateTile(const UtxText& text, int32 from, int32 end, const 
 	else if (UtxIsBreakingSpace(last))
 	{
 		candidate.kind = UtxBreakCandidate::kSpace;
+	}
+	else if (hyphenated)
+	{
+		candidate.kind = UtxBreakCandidate::kHyphen;
+		candidate.penalty = settings.hyphenation.penalty;
 	}
 	else
 	{

@@ -17,9 +17,9 @@
 
 /*	Plain C++ with no InDesign types, like UtxSolver, so it is tested outside
 	InDesign (indesign/tests). It follows engine.js, but only as far as the
-	plug-in has got: word spaces (no letter spacing, glyph scaling or width
-	axis yet), no hyphenation, and modifiers written in C++ until QuickJS
-	runs the demo's (plan-develop.md, section 6, steps 14 and 15).
+	plug-in has got: word spaces, letter spacing and glyph scaling (no width
+	axis yet), no hyphenation, and modifiers written in C++ beside the
+	demo's in QuickJS (plan-develop.md, section 6, steps 14 and 15).
 */
 
 /** Word spacing as fractions of the space width, like InDesign's
@@ -32,6 +32,33 @@ struct UtxWordSpacing
 	double max = 1.33;
 };
 
+/** Letter spacing as fractions of the space width, like InDesign's
+	Justification settings: added between letters, in the space width of
+	the letter before. */
+struct UtxLetterSpacing
+{
+	double min = 0.0;
+	double desired = 0.0;
+	double max = 0.0;
+};
+
+/** Glyph scaling, each glyph's horizontal scale, like InDesign's
+	Justification settings. */
+struct UtxGlyphScaling
+{
+	double min = 1.0;
+	double desired = 1.0;
+	double max = 1.0;
+};
+
+/** A paragraph's Justification settings, which make a line's expansions. */
+struct UtxJustification
+{
+	UtxWordSpacing wordSpacing;
+	UtxLetterSpacing letterSpacing;
+	UtxGlyphScaling glyphScaling;
+};
+
 /** A break penalty this high forbids the break, as in TeX. */
 const double kUtxForbidden = 10000;
 
@@ -39,9 +66,9 @@ const double kUtxForbidden = 10000;
 struct UtxBreakCandidate
 {
 	/** After a run of spaces, at the paragraph's end, at a forced line break
-		(InDesign's; the demo has none), or inside a word because nothing
-		else fits. */
-	enum Kind { kSpace, kEnd, kLineEnd, kInside };
+		(InDesign's; the demo has none), inside a word because nothing else
+		fits, or at a hyphenation point, the line taking a hyphen. */
+	enum Kind { kSpace, kEnd, kLineEnd, kInside, kHyphen };
 
 	Kind kind = kSpace;
 	/** The item after the line's last. */
@@ -63,6 +90,8 @@ struct UtxLineStart
 {
 	int lineIndex = 0;
 	UtxState lineState;
+	/** How many lines in a row before it ended at a hyphen. */
+	int hyphens = 0;
 };
 
 /** A frame, or a column of one: where a story's lines go. */
@@ -91,6 +120,8 @@ struct UtxTextStyle
 	double leading = 0.0;
 	bool autoLeading = false;
 	UtxWordSpacing wordSpacing;
+	UtxLetterSpacing letterSpacing;
+	UtxGlyphScaling glyphScaling;
 };
 
 /** A run of a paragraph's text in one size and leading, as styleRuns
@@ -234,12 +265,24 @@ UtxModifierStack UtxAlignmentStack(UtxAlignment alignment);
 	its parts. stretch false leaves it shrinking only. */
 void UtxApplyLimits(UtxExpansion& expansion, bool shrink = true, bool stretch = true);
 
-/** A line of items set in span, with its word spaces as expansions at the
-	desired word spacing, each with its limits. With a lead, its items go
-	first (charIndex -1), then an "indent" expansion of the lead's space, as
-	engine.js's makeLine has them. */
+/** A line of items set in span, with its expansions at their desired
+	widths, each with its limits: its word spaces, then, if the
+	justification uses them, letter spacing between letters and each glyph
+	as an expansion holding itself (glyph scaling). With a lead, its items
+	go first (charIndex -1), then an "indent" expansion of the lead's space,
+	as engine.js's makeLine has them. */
+UtxSolverLine UtxMakeLine(const std::vector<UtxSolverItem>& items, const UtxSpan& span, const UtxJustification& justification,
+						  const std::vector<UtxSolverItem>& lead = {}, double leadSpace = 0.0);
+
+/** A line with word spaces only. */
 UtxSolverLine UtxMakeLine(const std::vector<UtxSolverItem>& items, const UtxSpan& span, const UtxWordSpacing& wordSpacing,
 						  const std::vector<UtxSolverItem>& lead = {}, double leadSpace = 0.0);
+
+/** @return the horizontal scale the solution sets a glyph expansion's
+	glyph at: the desired scale and the scaling part's change, over the
+	glyph's width. engine.js's describe, without the width axis.
+	@param index IN the expansion's index in its line. */
+double UtxGlyphScale(const UtxSolution& solution, size_t index, double width, const UtxGlyphScaling& glyphScaling);
 
 /** The paragraph's first baseline: proposed, as each modifier's
 	FirstBaseline moves it in turn. */
@@ -363,6 +406,10 @@ struct UtxParagraph
 	/** Where a line ends that fits nowhere, in a span whose slot can't be
 		left empty. After from. */
 	std::function<int(int from, const UtxSpan& span)> overflow;
+	/** Whether a line ending at end ends at a hyphen; none do if null. */
+	std::function<bool(int end)> isHyphen;
+	/** Hyphenated lines in a row at most; 0 for no limit. */
+	int hyphenLimit = 0;
 	/** TeX's \tolerance. */
 	double tolerance = 200;
 	/** The first line's index and line state: not the paragraph's first
@@ -373,7 +420,9 @@ struct UtxParagraph
 /** The paragraph composer: Knuth and Plass's total-fit line breaking, as in
 	TeX. Finds the breaks with the least total demerits over the paragraph.
 	Nodes are breaks reached in a given slot, as a given line, with a given
-	fitness and line state, since all of them change what the next line can be.
+	run of hyphenated lines, fitness and line state, since all of them change
+	what the next line can be. A hyphenated line after another costs TeX's
+	\doublehyphendemerits more, a last line after one \finalhyphendemerits.
 	@return the lines, or none if no breaks reach the paragraph's end.
 */
 std::vector<UtxBreak> UtxBreakParagraph(const UtxParagraph& paragraph);

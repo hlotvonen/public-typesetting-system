@@ -21,7 +21,7 @@ class IWaxIterator;
 	on, so rebuilding a paragraph's lines in turn sets each earlier line once.
 	@param iterator IN over the story's wax lines; null if there is none.
 	@param composeScanner IN the story's scanner.
-	@param kernDictionaries IN gives the kerning dictionaries.
+	@param services IN gives the kerning dictionaries.
 	@param paragraphStart IN text index of the paragraph's start.
 	@param lineStart IN text index of the wax line's start.
 	@param settings IN the paragraph's settings.
@@ -30,7 +30,7 @@ class IWaxIterator;
 		then the paragraph's first line's.
 */
 bool16 UtxFindLineStart(const IWaxIterator* iterator, IComposeScanner* composeScanner,
-						const UtxKernDictionaries& kernDictionaries, TextIndex paragraphStart, TextIndex lineStart,
+						const UtxTextServices& services, TextIndex paragraphStart, TextIndex lineStart,
 						const UtxParagraphSettings& settings, UtxLineStart& at);
 
 /** Sets a paragraph's lines again from its wax lines, each as rebuilding it
@@ -39,7 +39,7 @@ bool16 UtxFindLineStart(const IWaxIterator* iterator, IComposeScanner* composeSc
 	@return kFalse if its wax lines don't cover the paragraph.
 */
 bool16 UtxReplayParagraph(const IWaxIterator* iterator, IComposeScanner* composeScanner,
-						  const UtxKernDictionaries& kernDictionaries, TextIndex paragraphStart, TextIndex paragraphEnd,
+						  const UtxTextServices& services, TextIndex paragraphStart, TextIndex paragraphEnd,
 						  const UtxParagraphSettings& settings, std::vector<UtxEvaluation>& lines);
 
 /** The state the paragraphs before a paragraph leave it, ctx.state: the
@@ -53,7 +53,7 @@ bool16 UtxReplayParagraph(const IWaxIterator* iterator, IComposeScanner* compose
 		taken to be in it too, for ctx.frame.
 	@return the state; empty at the story's start.
 */
-UtxState UtxStateBefore(IComposeScanner* composeScanner, const UtxKernDictionaries& kernDictionaries, TextIndex paragraphStart,
+UtxState UtxStateBefore(IComposeScanner* composeScanner, const UtxTextServices& services, TextIndex paragraphStart,
 						const UtxFrame& frame);
 
 /** After a paragraph's last line is applied: if its modifiers have
@@ -63,7 +63,7 @@ UtxState UtxStateBefore(IComposeScanner* composeScanner, const UtxKernDictionari
 	@param helper IN the helper that applied the line, now at the next paragraph.
 	@param settings IN the paragraph's settings, with the state it started with.
 */
-void UtxParagraphComposed(IParagraphComposer::RecomposeHelper* helper, const UtxKernDictionaries& kernDictionaries,
+void UtxParagraphComposed(IParagraphComposer::RecomposeHelper* helper, const UtxTextServices& services,
 						  TextIndex paragraphStart, TextIndex paragraphEnd, const UtxParagraphSettings& settings);
 
 /** @return a read-only iterator over the story's wax lines, which the caller

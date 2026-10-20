@@ -389,6 +389,89 @@ int main()
 		Near(line.naturalWidth, 46);
 	});
 
+	Test("letter spacing between letters and glyph scaling on each glyph, with their limits", []
+	{
+		std::vector<UtxSolverItem> items = Items("aa bb");
+		for (UtxSolverItem& item : items)
+		{
+			item.unit = 5.0;
+		}
+		UtxJustification justification;
+		justification.letterSpacing.min = -0.05;
+		justification.letterSpacing.max = 0.1;
+		justification.glyphScaling.min = 0.97;
+		justification.glyphScaling.max = 1.03;
+		const UtxSolverLine line = UtxMakeLine(items, Span(0, 100), justification);
+		std::vector<int> letters;
+		std::vector<int> glyphs;
+		for (const UtxExpansion& e : line.expansions)
+		{
+			if (e.kind == UtxExpansion::kLetter)
+			{
+				letters.push_back(e.after);
+				Near(e.natural, 0.0, "letter natural");
+				Near(e.limits.shrink, 0.25, "letter shrink");
+				Near(e.limits.stretch, 0.5, "letter stretch");
+			}
+			else if (e.kind == UtxExpansion::kGlyph)
+			{
+				glyphs.push_back(e.after + 1);
+				Ok(e.count == 1 && e.more.size() == 1 && e.limits.more.size() == 1, "a glyph holds itself, with a scaling part");
+				Near(e.limits.more[0].shrink, 0.3, "glyph shrink");
+				Near(e.limits.more[0].stretch, 0.3, "glyph stretch");
+			}
+		}
+		Ok(letters == std::vector<int>({0, 3}), "letters only between letters");
+		Ok(glyphs == std::vector<int>({0, 1, 3, 4}), "every glyph, not the space");
+		Near(line.naturalWidth, 45.0, "natural width");
+		Ok(UtxMakeLine(items, Span(0, 100), UtxJustification()).expansions.size() == 1, "none unless they are used");
+	});
+
+	Test("justify: word spaces to their maximum, then letter spacing, then glyph scaling", []
+	{
+		std::vector<UtxSolverItem> items = Items("aa bb");
+		for (UtxSolverItem& item : items)
+		{
+			item.unit = 5.0;
+		}
+		UtxJustification justification;
+		justification.letterSpacing.max = 0.1;
+		justification.glyphScaling.max = 1.05;
+		const UtxSpan span = Span(0, 48);
+		// Spaces stretch 1.65, the two letter gaps 0.5 each, the four glyphs the last 0.35.
+		const UtxEvaluation evaluation = UtxEvaluateLine(Stack({"justify"}), UtxMakeLine(items, span, justification), Context(span));
+		Ok(evaluation.fits, "fits");
+		NearAll(evaluation.solution.xs, {0.0, 10.5875, 20.675, 27.325, 37.9125});
+		for (size_t e = 0; e < evaluation.line.expansions.size(); e++)
+		{
+			if (evaluation.line.expansions[e].kind == UtxExpansion::kGlyph)
+			{
+				Near(UtxGlyphScale(evaluation.solution, e, 10.0, justification.glyphScaling), 1.00875, "glyph scale");
+			}
+		}
+	});
+
+	Test("desired letter spacing and glyph scale apply to every line", []
+	{
+		std::vector<UtxSolverItem> items = Items("aa bb");
+		for (UtxSolverItem& item : items)
+		{
+			item.unit = 5.0;
+		}
+		UtxJustification justification;
+		justification.letterSpacing.desired = 0.2;
+		justification.letterSpacing.max = 0.2;
+		justification.letterSpacing.min = 0.2;
+		justification.glyphScaling.desired = 0.9;
+		justification.glyphScaling.min = 0.9;
+		justification.glyphScaling.max = 0.9;
+		const UtxSpan span = Span(0, 100);
+		const UtxEvaluation evaluation = UtxEvaluateLine({}, UtxMakeLine(items, span, justification), Context(span));
+		// Glyphs 9 wide, a letter gap of 1 after the first of each word.
+		NearAll(evaluation.solution.xs, {0.0, 10.0, 19.0, 24.0, 34.0});
+		Near(evaluation.line.naturalWidth, 43.0, "natural width");
+	});
+
 	Test("no modifiers: flush left at natural spacing", []
 	{
 		const UtxSolution s = Set("ab cd", {});
@@ -724,6 +807,61 @@ int main()
 				}
 			}
 		}
+	});
+
+	Test("the paragraph composer: hyphen breaks, and the limit on hyphenated lines in a row", []
+	{
+		// As engine.test.mjs's "the hyphen limit stops a run of hyphenated lines".
+		const std::string text(40, 'c');
+		const std::vector<int> points = {8, 16, 24, 32};
+		const int count = static_cast<int>(text.size());
+		const auto breaks = [&](int limit)
+		{
+			UtxParagraph paragraph = Paragraph(text, {"justify"}, 90);
+			paragraph.ends = [&points, count](int from)
+			{
+				std::vector<int> ends;
+				for (int k : points)
+				{
+					if (k > from)
+					{
+						ends.push_back(k);
+					}
+				}
+				ends.push_back(count);
+				return ends;
+			};
+			paragraph.isHyphen = [&points](int end) { return std::find(points.begin(), points.end(), end) != points.end(); };
+			paragraph.hyphenLimit = limit;
+			const UtxParagraph plain = paragraph;
+			paragraph.evaluate = [plain, &points](int from, int end, int slot, const UtxSpan& span, const UtxLineStart& at)
+			{
+				UtxEvaluation evaluation = plain.evaluate(from, end, slot, span, at);
+				if (std::find(points.begin(), points.end(), end) != points.end())
+				{
+					// The hyphen, 5 wide, and the break's penalty.
+					std::vector<UtxSolverItem> items(end - from, Items("c")[0]);
+					UtxSolverItem hyphen;
+					hyphen.width = 5.0;
+					items.push_back(hyphen);
+					UtxLineContext ctx = Context(span);
+					UtxBreakCandidate candidate;
+					candidate.kind = UtxBreakCandidate::kHyphen;
+					candidate.end = end;
+					candidate.penalty = 50;
+					evaluation = UtxEvaluateLine(Stack({"justify"}), UtxMakeLine(items, span, UtxWordSpacing()), ctx, &candidate);
+				}
+				return evaluation;
+			};
+			std::vector<int> ends;
+			for (const UtxBreak& line : UtxBreakParagraph(paragraph))
+			{
+				ends.push_back(line.end);
+			}
+			return ends;
+		};
+		Ok(breaks(0) == std::vector<int>({8, 16, 24, 32, 40}), "a hyphen at every point");
+		Ok(breaks(2) == std::vector<int>({8, 16, 40}), "two hyphens in a row, then none");
 	});
 
 	Test("the paragraph composer: lines in consecutive slots, from the first", []

@@ -20,13 +20,20 @@
 #include "ICompositionStyle.h"
 #include "IDrawingStyle.h"
 #include "IFontInstance.h"
+#include "IHyphenatedWord.h"
+#include "IHyphenationService.h"
+#include "IHyphenationStyle.h"
 #include "IJustificationStyle.h"
+#include "ILanguage.h"
 #include "ITextAttrWideString.h"
 #include "ITextModel.h"
 
 // General includes:
 #include "StringUtils.h"
+#include "TextChar.h"
+#include "TextCharBuffer.h"
 #include "TextID.h"
+#include "WideString.h"
 
 // Project includes:
 #include "UtxID.h"
@@ -294,6 +301,43 @@ namespace
 		return restyles;
 	}
 
+	/** Paragraphs' hyphenation points, by everything UtxHyphenate finds them from. */
+	class Hyphens
+	{
+	public:
+		bool Find(const std::string& key, std::vector<int>& hyphens)
+		{
+			std::lock_guard<std::mutex> lock(fMutex);
+			const std::map<std::string, std::vector<int>>::const_iterator found = fHyphens.find(key);
+			if (found == fHyphens.end())
+			{
+				return false;
+			}
+			hyphens = found->second;
+			return true;
+		}
+
+		void Add(const std::string& key, const std::vector<int>& hyphens)
+		{
+			std::lock_guard<std::mutex> lock(fMutex);
+			if (fHyphens.size() >= 1024)
+			{
+				fHyphens.clear();
+			}
+			fHyphens[key] = hyphens;
+		}
+
+	private:
+		std::map<std::string, std::vector<int>> fHyphens;
+		std::mutex fMutex;
+	};
+
+	Hyphens& GetHyphens()
+	{
+		static Hyphens hyphens;
+		return hyphens;
+	}
+
 	/** The stack, text, runs and ctx StyleRuns is called with, as a key. */
 	std::string RestyleKey(const UtxParagraphSettings& settings, const std::vector<UtxStyleRun>& given)
 	{
@@ -333,7 +377,7 @@ namespace
 
 /*
 */
-bool16 UtxGetParagraphSettings(IComposeScanner* composeScanner, const UtxKernDictionaries& kernDictionaries,
+bool16 UtxGetParagraphSettings(IComposeScanner* composeScanner, const UtxTextServices& services,
 								TextIndex index, TextIndex paragraphStart, TextIndex paragraphEnd,
 								const UtxFrame& frame, UtxParagraphSettings& settings)
 {
@@ -345,10 +389,192 @@ bool16 UtxGetParagraphSettings(IComposeScanner* composeScanner, const UtxKernDic
 	settings.frame = frame;
 	if (UtxHasParagraphState(settings.stack))
 	{
-		settings.state = UtxStateBefore(composeScanner, kernDictionaries, paragraphStart, frame);
+		settings.state = UtxStateBefore(composeScanner, services, paragraphStart, frame);
 	}
 	UtxRestyle(composeScanner, settings);
+	UtxHyphenate(composeScanner, services, paragraphEnd, settings);
 	return kTrue;
+}
+
+/*
+*/
+void UtxHyphenate(IComposeScanner* composeScanner, const UtxTextServices& services, TextIndex paragraphEnd,
+				  UtxParagraphSettings& settings)
+{
+	settings.hyphens.clear();
+	const UtxHyphenation& hyphenation = settings.hyphenation;
+	if (composeScanner == nil || !hyphenation.enabled)
+	{
+		return;
+	}
+	std::u16string read;
+	if (settings.text.empty())
+	{
+		ReadText(composeScanner, settings.paragraphStart, paragraphEnd, read);
+	}
+	const std::u16string& text = settings.text.empty() ? read : settings.text;
+
+	// Each run's language, which hyphenates its words, and the key the points are kept by.
+	struct Languages : std::vector<std::pair<int, ILanguage*>>
+	{
+		~Languages()
+		{
+			for (const std::pair<int, ILanguage*>& run : *this)
+			{
+				if (run.second != nil)
+				{
+					run.second->Release();
+				}
+			}
+		}
+	} languages;
+	std::ostringstream key;
+	key << hyphenation.discretionaryOnly << " " << hyphenation.minWord << " " << hyphenation.minBefore << " "
+		<< hyphenation.minAfter << " " << hyphenation.capitalized << " " << hyphenation.notLastWord;
+	for (int k = 0; k < static_cast<int>(text.size());)
+	{
+		IDrawingStyle* drawingStyle = nil;
+		int32 count = 0;
+		TextIterator iter = composeScanner->QueryDataAt(settings.paragraphStart + k, &drawingStyle, &count);
+		if (iter.IsNull() || drawingStyle == nil || count <= 0)
+		{
+			if (drawingStyle != nil)
+			{
+				drawingStyle->Release();
+			}
+			break;
+		}
+		InterfacePtr<IHyphenationStyle> hyphenationStyle(drawingStyle, UseDefaultIID());
+		InterfacePtr<ILanguage> language(hyphenationStyle != nil ? hyphenationStyle->QueryLanguage() : nil);
+		drawingStyle->Release();
+		key << "|" << k << " " << (language != nil ? ::GetUID(language).Get() : 0);
+		languages.push_back(std::make_pair(k, language.forget()));
+		k += count;
+	}
+	key << "|";
+	key.write(reinterpret_cast<const char*>(text.data()), text.size() * sizeof(char16_t));
+	if (GetHyphens().Find(key.str(), settings.hyphens))
+	{
+		return;
+	}
+
+	const auto isLetter = [](char16_t c)
+	{
+		return (c >= u'A' && c <= u'Z') || (c >= u'a' && c <= u'z') || (c >= 0xC0 && c <= 0x24F && c != 0xD7 && c != 0xF7) ||
+			   (c >= 0x1E00 && c <= 0x1EFF);
+	};
+	const auto languageAt = [&languages](int k)
+	{
+		const ILanguage* language = nullptr;
+		for (const std::pair<int, ILanguage*>& run : languages)
+		{
+			if (run.first <= k)
+			{
+				language = run.second;
+			}
+		}
+		return language;
+	};
+	// The last word's start, if it may not hyphenate.
+	int lastWord = static_cast<int>(text.size());
+	if (hyphenation.notLastWord)
+	{
+		while (lastWord > 0 && !isLetter(text[lastWord - 1]))
+		{
+			lastWord--;
+		}
+		while (lastWord > 0 && (isLetter(text[lastWord - 1]) || text[lastWord - 1] == kTextChar_DiscretionaryHyphen))
+		{
+			lastWord--;
+		}
+	}
+
+	static bool logged = false;
+	const int length = static_cast<int>(text.size());
+	for (int start = 0; start < length;)
+	{
+		if (!isLetter(text[start]))
+		{
+			start++;
+			continue;
+		}
+		int end = start;
+		std::u16string word;
+		std::vector<int> discretionary;
+		while (end < length && (isLetter(text[end]) || text[end] == kTextChar_DiscretionaryHyphen))
+		{
+			if (text[end] == kTextChar_DiscretionaryHyphen)
+			{
+				discretionary.push_back(end + 1);
+			}
+			else
+			{
+				word += text[end];
+			}
+			end++;
+		}
+		if (start >= lastWord)
+		{
+			break;
+		}
+		if (!discretionary.empty())
+		{
+			for (int k : discretionary)
+			{
+				if (start < k - 1 && k < end)
+				{
+					settings.hyphens.push_back(k);
+				}
+			}
+			start = end;
+			continue;
+		}
+		const int letters = static_cast<int>(word.size());
+		bool lower = false;
+		for (int k = 1; k < letters; k++)
+		{
+			lower = lower || (word[k] >= u'a' && word[k] <= u'z');
+		}
+		const bool capitalized = word[0] >= u'A' && word[0] <= u'Z' && lower; // all capitals aren't
+		IHyphenationService* hyphenator = !hyphenation.discretionaryOnly && letters >= hyphenation.minWord &&
+												  (hyphenation.capitalized || !capitalized) && services.hyphenator
+											  ? services.hyphenator(languageAt(start))
+											  : nil;
+		if (hyphenator != nil)
+		{
+			WideString wide;
+			for (char16_t c : word)
+			{
+				wide.Append(UTF32TextChar(c));
+			}
+			InterfacePtr<IHyphenatedWord> hyphenated(hyphenator->Hyphenate(TextCharBuffer(wide), kLinguisticService_Algorithm,
+																		   static_cast<uint16>(hyphenation.minAfter),
+																		   static_cast<uint16>(hyphenation.minBefore)));
+			std::string points;
+			for (int32 n = 0; hyphenated != nil && n < hyphenated->GetPointCount(); n++)
+			{
+				// The index is the letter before the hyphen's, from 0: "ser-vice" gives 2,
+				// as IHyphenatedWord.h says (the SDK's hyphenator sample counts differently).
+				const int index = hyphenated->GetIndexOfPoint(n) + 1;
+				if (hyphenated->GetQualityOfPoint(n) > IHyphenatedWord::kNoHyphenPoint && index >= hyphenation.minBefore &&
+					letters - index >= hyphenation.minAfter)
+				{
+					settings.hyphens.push_back(start + index);
+					points += (points.empty() ? "" : ", ") + std::to_string(index);
+				}
+			}
+			if (!logged)
+			{
+				logged = true;
+				std::string utf8;
+				StringUtils::ConvertWideStringToUTF8(wide, utf8);
+				UtxLog("Hyphenation: \"%s\" has points after %s letters (logged once)\n", utf8.c_str(),
+					   points.empty() ? "no" : points.c_str());
+			}
+		}
+		start = end;
+	}
+	GetHyphens().Add(key.str(), settings.hyphens);
 }
 
 /*
@@ -551,8 +777,39 @@ bool16 UtxGetParagraphStack(IComposeScanner* composeScanner, TextIndex index, Te
 		settings.wordSpacing.min = ::ToDouble(minimum);
 		settings.wordSpacing.desired = ::ToDouble(desired);
 		settings.wordSpacing.max = ::ToDouble(maximum);
+		justificationStyle->GetLetterspace(&minimum, &desired, &maximum);
+		settings.letterSpacing.min = ::ToDouble(minimum);
+		settings.letterSpacing.desired = ::ToDouble(desired);
+		settings.letterSpacing.max = ::ToDouble(maximum);
+		justificationStyle->GetGlyphscale(&minimum, &desired, &maximum);
+		settings.glyphScaling.min = ::ToDouble(minimum);
+		settings.glyphScaling.desired = ::ToDouble(desired);
+		settings.glyphScaling.max = ::ToDouble(maximum);
+	}
+	InterfacePtr<IHyphenationStyle> hyphenationStyle(startStyle, UseDefaultIID());
+	if (hyphenationStyle != nil)
+	{
+		UtxHyphenation& hyphenation = settings.hyphenation;
+		const IHyphenationStyle::HyphenationMethod method = hyphenationStyle->GetHyphenationMethod();
+		hyphenation.enabled = method != IHyphenationStyle::kHyphensOff;
+		hyphenation.discretionaryOnly = method == IHyphenationStyle::kHyphensManual;
+		hyphenation.minWord = hyphenationStyle->ShortestWord();
+		hyphenation.minBefore = hyphenationStyle->MinCharsBefore();
+		hyphenation.minAfter = hyphenationStyle->MinCharsAfter();
+		hyphenation.limit = hyphenationStyle->GetLadderLimit();
+		hyphenation.capitalized = hyphenationStyle->HyphenateCapitalized();
+		hyphenation.notLastWord = hyphenationStyle->PreventLastWordHyphen();
+		static std::once_flag once;
+		std::call_once(once, [&hyphenationStyle, method]
+		{
+			UtxLog("Hyphenation: method %d, penalty factor %.3f, zone %.2f, last line penalty %.3f (logged once)\n",
+				   static_cast<int>(method), hyphenationStyle->GetHyphenationPenaltyFactor(),
+				   ::ToDouble(hyphenationStyle->HyphenationZone()), hyphenationStyle->GetLastLineHyphenPenalty());
+		});
 	}
 	settings.style.wordSpacing = settings.wordSpacing;
+	settings.style.letterSpacing = settings.letterSpacing;
+	settings.style.glyphScaling = settings.glyphScaling;
 	return kTrue;
 }
 

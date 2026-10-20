@@ -45,6 +45,9 @@ struct UtxSolverItem
 	/** Its character's index in the paragraph's text (UtxLineContext::text),
 		for modifiers; the solver doesn't read it. */
 	int charIndex = -1;
+	/** Its font's space width, the unit letter spacing after it is measured
+		in (UtxMakeLine); the solver doesn't read it. */
+	double unit = 0.0;
 };
 
 /** One way an expansion may change, after its primary one. */

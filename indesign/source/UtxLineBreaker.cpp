@@ -266,6 +266,19 @@ namespace
 		return end;
 	}
 
+	/** An item's width at the desired word spacing, letter spacing and
+		glyph scale, for a first guess at where a line ends, as engine.js's
+		naturalWidths. */
+	PMReal DesiredWidth(const UtxText& text, int32 k, const UtxParagraphSettings& settings)
+	{
+		const UtxItem& item = text.GetItem(k);
+		if (UtxIsTrailingSpace(item.character))
+		{
+			return item.width * settings.wordSpacing.desired;
+		}
+		return item.width * settings.glyphScaling.desired + settings.letterSpacing.desired * text.GetRun(item.run).GetSpaceWidth();
+	}
+
 	/** Fits items into a tile at their natural widths, for a line the engine
 		can't set (ChooseBreak): one that fits no tile, or overset text. The
 		longest run of items that ends at a break and whose visible items fit
@@ -328,10 +341,28 @@ namespace
 		return from;
 	}
 
+	/** Where the text's items may end a line at a hyphen, after from and up
+		to count: the paragraph's hyphenation points, but not inside a ligature.
+		@return item indices, in order. */
+	std::vector<int32> HyphenEnds(const UtxText& text, int32 from, int32 count, const UtxParagraphSettings& settings)
+	{
+		std::vector<int32> ends;
+		for (int k : settings.hyphens)
+		{
+			const int32 end = static_cast<int32>(settings.paragraphStart + k - text.GetStart());
+			if (end > from && end < count && !text.GetItem(end).component && UtxHyphenAt(text, end, settings))
+			{
+				ends.push_back(end);
+			}
+		}
+		return ends;
+	}
+
 	/** Chooses where a tile's line ends, as the engine's single-line composer
-		does (UtxBestLine): it may end after a run of spaces, at a line end, or
-		at the paragraph's end, and the solver says whether it fits, with the
-		paragraph's modifiers.
+		does (UtxBestLine): it may end after a run of spaces, at a line end, at
+		a hyphenation point, unless the lines before reach the hyphen limit,
+		or at the paragraph's end, and the solver says whether it fits, with
+		the paragraph's modifiers.
 		@param text IN the items, read from the line's start.
 		@param from IN the first item to set.
 		@param tile IN-OUT the tile; narrowed to the line's span (UtxTileSpan), if it fits.
@@ -371,6 +402,17 @@ namespace
 		{
 			ends.push_back(count);
 		}
+		const int limit = settings.hyphenation.limit;
+		if (limit <= 0 || at.hyphens < limit)
+		{
+			// Up to a line end, if the line has one; in the last word read too.
+			const int32 before = endsLine ? ends.back() : count;
+			for (int32 end : HyphenEnds(text, from, before, settings))
+			{
+				ends.push_back(end);
+			}
+			std::sort(ends.begin(), ends.end());
+		}
 		if (ends.empty())
 		{
 			return from;
@@ -384,14 +426,15 @@ namespace
 			size_t n = 0;
 			for (int32 k = from; k < count && n < ends.size(); k++)
 			{
-				width += text.GetItem(k).width;
+				width += DesiredWidth(text, k, settings);
 				if (!UtxIsTrailingSpace(text.GetItem(k).character))
 				{
 					visible = width;
 				}
 				while (n < ends.size() && ends[n] == k + 1)
 				{
-					visibleWidth[n++] = visible;
+					UtxLeadGlyph hyphen;
+					visibleWidth[n++] = visible + (UtxHyphenAt(text, k + 1, settings, &hyphen) ? PMReal(hyphen.width) : PMReal(0.0));
 				}
 			}
 		}
@@ -417,8 +460,7 @@ namespace
 			return from;
 		}
 		*lineEnded = isLastLine(best) || UtxIsLineEnd(text.GetItem(ends[best] - 1).character);
-		at.lineState = UtxFinishLine(settings.stack, evaluate(best));
-		at.lineIndex++;
+		at = UtxNextLineStart(settings.stack, evaluate(best), at, UtxHyphenAt(text, ends[best], settings));
 		tile.x = span.x0;
 		tile.width = width;
 		return ends[best];
@@ -430,8 +472,7 @@ namespace
 	{
 		const UtxEvaluation evaluation = UtxEvaluateTile(text, from, end, UtxSpanOf(tile.x, tile.width),
 														 text.GetStart() + end >= paragraphEnd, settings, at, baseline);
-		at.lineState = UtxFinishLine(settings.stack, evaluation);
-		at.lineIndex++;
+		at = UtxNextLineStart(settings.stack, evaluation, at, UtxHyphenAt(text, end, settings));
 	}
 
 	/** Creates a wax line with the row's tiles and their text spans, at the tiler's position. */
@@ -525,12 +566,9 @@ namespace
 		start.gridAlignmentBody = GetGridAlignment(drawingStyle, kFalse);
 		start.parcelKey = helper->GetStartingParcelKey();
 		start.yPosition = helper->GetStartingYPosition();
-		const UtxKernDictionaries kernDictionaries = [helper](ClassID kerningMethod)
-		{
-			return helper->GetPairKernDict(kerningMethod);
-		};
+		const UtxTextServices services = UtxServicesOf(helper);
 		const UtxFrame frame = start.parcelKey.IsValid() ? UtxFrameOf(helper->GetParcelContentBounds(start.parcelKey)) : UtxFrame();
-		if (!UtxGetParagraphSettings(start.composeScanner, kernDictionaries, start.start, helper->GetParagraphStart(),
+		if (!UtxGetParagraphSettings(start.composeScanner, services, start.start, helper->GetParagraphStart(),
 									 start.paragraphEnd, frame, start.settings))
 		{
 			return kFalse;
@@ -609,7 +647,7 @@ namespace
 		@param span IN the line's text span, which must end the paragraph.
 		@return the next paragraph's characters in the second tile, or 0.
 	*/
-	int32 ShareRow(const Start& start, const UtxKernDictionaries& kernDictionaries, const UtxText& text, Row& row, int32 span)
+	int32 ShareRow(const Start& start, const UtxTextServices& services, const UtxText& text, Row& row, int32 span)
 	{
 		if (!UtxLogFlag(kTestSharedRowFlag) || row.tiles.size() != 1 || start.start + span != start.paragraphEnd)
 		{
@@ -641,7 +679,7 @@ namespace
 			return 0;
 		}
 		UtxText next;
-		if (!next.Read(start.composeScanner, kernDictionaries, start.paragraphEnd, start.paragraphEnd + length, room))
+		if (!next.Read(start.composeScanner, services, start.paragraphEnd, start.paragraphEnd + length, room))
 		{
 			return 0;
 		}
@@ -690,17 +728,14 @@ bool16 UtxLineBreaker::Recompose(IParagraphComposer::RecomposeHelper* helper)
 		{
 			break;
 		}
-		const UtxKernDictionaries kernDictionaries = [helper](ClassID kerningMethod)
-		{
-			return helper->GetPairKernDict(kerningMethod);
-		};
+		const UtxTextServices services = UtxServicesOf(helper);
 
 		// The first tile's line index and line state, from the lines before it.
 		UtxLineStart first;
-		if (!start.settings.stack.empty())
+		if (!start.settings.stack.empty() || !start.settings.hyphens.empty())
 		{
 			std::unique_ptr<IWaxIterator> iterator(helper->NewWaxIterator());
-			if (!UtxFindLineStart(iterator.get(), start.composeScanner, kernDictionaries, helper->GetParagraphStart(),
+			if (!UtxFindLineStart(iterator.get(), start.composeScanner, services, helper->GetParagraphStart(),
 								  start.start, start.settings, first))
 			{
 				UtxLog("UtxLineBreaker: no lines before %d to start from\n", start.start);
@@ -709,7 +744,7 @@ bool16 UtxLineBreaker::Recompose(IParagraphComposer::RecomposeHelper* helper)
 
 		// The first item's metrics size the first request for tiles.
 		UtxText text;
-		if (!text.Read(start.composeScanner, kernDictionaries, start.start, start.paragraphEnd, 0.0, &start.settings) || text.Count() == 0)
+		if (!text.Read(start.composeScanner, services, start.start, start.paragraphEnd, 0.0, &start.settings) || text.Count() == 0)
 		{
 			break;
 		}
@@ -748,7 +783,7 @@ bool16 UtxLineBreaker::Recompose(IParagraphComposer::RecomposeHelper* helper)
 			{
 				totalWidth += tiles[i].width;
 			}
-			if (!text.Read(start.composeScanner, kernDictionaries, start.start, start.paragraphEnd, totalWidth * kReadShrinkRoom, &start.settings) ||
+			if (!text.Read(start.composeScanner, services, start.start, start.paragraphEnd, totalWidth * kReadShrinkRoom, &start.settings) ||
 				text.Count() == 0)
 			{
 				break;
@@ -800,7 +835,7 @@ bool16 UtxLineBreaker::Recompose(IParagraphComposer::RecomposeHelper* helper)
 		{
 			break;
 		}
-		const int32 shared = ShareRow(start, kernDictionaries, text, row, span);
+		const int32 shared = ShareRow(start, services, text, row, span);
 
 		IWaxLine* waxLine = CreateWaxLine(row, metrics);
 		if (waxLine == nil)
@@ -813,7 +848,7 @@ bool16 UtxLineBreaker::Recompose(IParagraphComposer::RecomposeHelper* helper)
 		applied = kTrue;
 		if (start.start + span >= start.paragraphEnd)
 		{
-			UtxParagraphComposed(helper, kernDictionaries, paragraphStart, start.paragraphEnd, start.settings);
+			UtxParagraphComposed(helper, services, paragraphStart, start.paragraphEnd, start.settings);
 		}
 	} while (false);
 	return applied;
@@ -836,12 +871,9 @@ bool16 UtxLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 		return kFalse;
 	}
 	const TextIndex paragraphStart = helper->GetParagraphStart();
-	const UtxKernDictionaries kernDictionaries = [helper](ClassID kerningMethod)
-	{
-		return helper->GetPairKernDict(kerningMethod);
-	};
+	const UtxTextServices services = UtxServicesOf(helper);
 	UtxText text;
-	if (!text.Read(start.composeScanner, kernDictionaries, start.start, start.paragraphEnd, -1.0, &start.settings) ||
+	if (!text.Read(start.composeScanner, services, start.start, start.paragraphEnd, -1.0, &start.settings) ||
 		text.Count() == 0 || text.GetStart() + text.Count() < start.paragraphEnd)
 	{
 		return this->Recompose(helper);
@@ -915,16 +947,17 @@ bool16 UtxLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 		return this->Recompose(helper);
 	}
 
-	// Where lines may end: after a run of spaces, at a line end, and at the
-	// paragraph's end. A line ends at the first line end after its start.
+	// Where lines may end: after a run of spaces, at a line end, at a
+	// hyphenation point and at the paragraph's end. A line ends at the first
+	// line end after its start.
 	std::vector<int> candidates;
 	std::vector<bool> isLineEnd(count + 1, false);
-	std::vector<PMReal> widthBefore(count + 1, 0.0);	// sum of item widths before k
+	std::vector<PMReal> widthBefore(count + 1, 0.0);	// sum of item widths before k, at the desired settings
 	std::vector<int32> visibleEnd(count + 1, 0);		// after the last item before k that isn't a trailing space
 	for (int32 k = 0; k < count; k++)
 	{
 		const uint32 character = text.GetItem(k).character;
-		widthBefore[k + 1] = widthBefore[k] + text.GetItem(k).width;
+		widthBefore[k + 1] = widthBefore[k] + DesiredWidth(text, k, start.settings);
 		visibleEnd[k + 1] = UtxIsTrailingSpace(character) ? visibleEnd[k] : k + 1;
 		if (UtxIsLineEnd(character))
 		{
@@ -939,6 +972,16 @@ bool16 UtxLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 	if (candidates.empty() || candidates.back() != count)
 	{
 		candidates.push_back(count);
+	}
+	const std::vector<int32> hyphenEnds = HyphenEnds(text, 0, count, start.settings);
+	candidates.insert(candidates.end(), hyphenEnds.begin(), hyphenEnds.end());
+	std::sort(candidates.begin(), candidates.end());
+	std::vector<PMReal> hyphenWidth(count + 1, 0.0);
+	for (int32 end : hyphenEnds)
+	{
+		UtxLeadGlyph hyphen;
+		UtxHyphenAt(text, end, start.settings, &hyphen);
+		hyphenWidth[end] = hyphen.width;
 	}
 
 	const UtxParagraphSettings& settings = start.settings;
@@ -958,10 +1001,12 @@ bool16 UtxLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 		}
 		return ends;
 	};
-	paragraph.naturalWidth = [&widthBefore, &visibleEnd](int from, int end)
+	paragraph.naturalWidth = [&widthBefore, &visibleEnd, &hyphenWidth](int from, int end)
 	{
-		return visibleEnd[end] > from ? ::ToDouble(widthBefore[visibleEnd[end]] - widthBefore[from]) : 0.0;
+		return visibleEnd[end] > from ? ::ToDouble(widthBefore[visibleEnd[end]] - widthBefore[from] + hyphenWidth[end]) : 0.0;
 	};
+	paragraph.isHyphen = [&text, &settings](int end) { return UtxHyphenAt(text, end, settings) == kTrue; };
+	paragraph.hyphenLimit = settings.hyphenation.limit;
 	paragraph.span = [&](int from, int slot, const UtxLineStart& at)
 	{
 		return hasSlot(slot) ? UtxTileSpan(text, from, tileOf(slot).x, tileOf(slot).width, settings, at) : UtxSpan();
@@ -976,7 +1021,7 @@ bool16 UtxLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 	{
 		// Composing from the paragraph's start unless it couldn't back up that far.
 		std::unique_ptr<IWaxIterator> iterator(helper->NewWaxIterator());
-		if (!UtxFindLineStart(iterator.get(), start.composeScanner, kernDictionaries, helper->GetParagraphStart(),
+		if (!UtxFindLineStart(iterator.get(), start.composeScanner, services, helper->GetParagraphStart(),
 							  start.start, settings, paragraph.start))
 		{
 			UtxLog("UtxLineBreaker: no lines before %d to start from\n", start.start);
@@ -1113,7 +1158,7 @@ bool16 UtxLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 	}
 	if (applied)
 	{
-		UtxParagraphComposed(helper, kernDictionaries, paragraphStart, start.paragraphEnd, settings);
+		UtxParagraphComposed(helper, services, paragraphStart, start.paragraphEnd, settings);
 	}
 	return applied;
 }

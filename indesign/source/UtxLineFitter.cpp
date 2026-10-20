@@ -6,6 +6,7 @@
 
 #include "VCPlugInHeaders.h"
 
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
@@ -172,19 +173,32 @@ namespace
 		@param lead IN-OUT the lead's glyphs, given their advances.
 		@return the first item's x, the lead's if there is one, in the parcel's coordinates.
 	*/
-	PMReal PlaceItems(UtxText& text, const UtxSolution& solution, std::vector<UtxLeadGlyph>& lead)
+	PMReal PlaceItems(UtxText& text, const UtxEvaluation& evaluation, const UtxGlyphScaling& glyphScaling,
+					  std::vector<UtxLeadGlyph>& lead, bool16 hyphenated)
 	{
+		const UtxSolution& solution = evaluation.solution;
 		const int32 count = text.Count();
 		const int32 leadCount = static_cast<int32>(lead.size());
-		if (count == 0 || static_cast<int32>(solution.xs.size()) != leadCount + count)
+		if (count == 0 || static_cast<int32>(solution.xs.size()) != leadCount + count + (hyphenated ? 1 : 0))
 		{
 			return 0.0;
+		}
+		// Each glyph expansion's glyph at its scale, from the width it had before.
+		const std::vector<UtxExpansion>& expansions = evaluation.line.expansions;
+		for (size_t e = 0; e < expansions.size(); e++)
+		{
+			const int32 k = expansions[e].after + 1 - leadCount;
+			if (expansions[e].kind == UtxExpansion::kGlyph && 0 <= k && k < count)
+			{
+				text.GetItem(k).scale = UtxGlyphScale(solution, e, ::ToDouble(text.GetItem(k).width), glyphScaling);
+			}
 		}
 		for (int32 k = 0; k < leadCount; k++)
 		{
 			lead[k].width = solution.xs[k + 1] - solution.xs[k];
 		}
-		for (int32 i = 0; i + 1 < count; i++)
+		// The last item keeps its own width, unless the hyphen follows it.
+		for (int32 i = 0; i + 1 < count + (hyphenated ? 1 : 0); i++)
 		{
 			text.GetItem(i).width = solution.xs[leadCount + i + 1] - solution.xs[leadCount + i];
 		}
@@ -193,10 +207,14 @@ namespace
 
 	/** Adds a run for items from to end, which share a drawing style, at x.
 		@param testScale IN not 1 to draw the run for test T2, at that scale.
-		@return kFalse if the run could not be made.
+		@param hyphen IN if not null, the hyphen a line ending at item from
+			takes, drawn after it at no width and mapped to it, as a lead's
+			glyphs are to the line's first character.
+		@return kFalse if the run could not be made. Drawn at the items'
+			horizontal scale, glyph scaling's, which the run's share.
 	*/
 	bool16 AddRun(IWaxCollection* waxCollection, const UtxText& text, int32 from, int32 end, const PMReal& x,
-				  const PMReal& testScale, const std::vector<UtxLeadGlyph>& lead = {})
+				  const PMReal& testScale, const std::vector<UtxLeadGlyph>& lead = {}, const UtxLeadGlyph* hyphen = nullptr)
 	{
 		const UtxRun& run = text.GetRun(text.GetItem(from).run);
 		IDrawingStyle* drawingStyle = run.GetDrawingStyle();
@@ -221,6 +239,12 @@ namespace
 			fontMatrix.Scale(run.GetScale(), run.GetScale());
 			waxRenderData->SetFontMatrix(fontMatrix);
 		}
+		if (text.GetItem(from).scale != 1.0)
+		{
+			PMMatrix fontMatrix = waxRenderData->GetFontMatrix();
+			fontMatrix.Scale(text.GetItem(from).scale, 1.0);
+			waxRenderData->SetFontMatrix(fontMatrix);
+		}
 		if (testScale != 1.0)
 		{
 			DrawTestRun(waxRenderData, drawingStyle, testScale);
@@ -231,6 +255,16 @@ namespace
 		if (waxGlyphs == nil)
 		{
 			return kFalse;
+		}
+		if (hyphen != nullptr)
+		{
+			const PMReal width = text.GetItem(from).width * testScale;
+			waxGlyphs->AddMappingWidth(width);
+			waxGlyphs->AddGlyph(text.GetItem(from).glyph, ::ToFloat(width));
+			waxGlyphs->AddGlyph(hyphen->glyph, 0.0f);
+			waxGlyphs->AddMappingRange(0, 0, 2);
+			waxCollection->AddRun(waxRun);
+			return kTrue;
 		}
 		if (!lead.empty())
 		{
@@ -271,13 +305,21 @@ namespace
 		return kTrue;
 	}
 
-	/** Adds the runs of one tile: a run wherever the drawing style changes.
+	/** kTrue if a glyph may go in the run of the one at from: at its scale,
+		or a space, which glyph scaling leaves as it is. */
+	bool16 SameScale(const UtxItem& item, const UtxItem& from)
+	{
+		return std::abs(::ToDouble(item.scale - from.scale)) < 1e-4 || (UtxIsTrailingSpace(item.character) && item.scale == 1.0);
+	}
+
+	/** Adds the runs of one tile: a run wherever the drawing style or the
+		glyphs' scale changes.
 		@param x IN the tile's left edge, relative to the line's.
 		@param testRuns IN kTrue to draw the tile's first word for test T2.
 		@return kFalse if a run could not be made.
 	*/
 	bool16 AddRuns(IWaxCollection* waxCollection, const UtxText& text, PMReal x, bool16 testRuns,
-				   const std::vector<UtxLeadGlyph>& lead)
+				   const std::vector<UtxLeadGlyph>& lead, const UtxLeadGlyph* hyphen)
 	{
 		const UtxTimer timer(kUtxTimeRuns);
 		// For test T2, the first word is a run of its own.
@@ -305,13 +347,15 @@ namespace
 			x += text.GetItem(0).width * testScale;
 			from = 1;
 		}
-		while (from < text.Count())
+		// With a hyphen, the last item is a run of its own, with the hyphen.
+		const int32 last = hyphen != nullptr && from < text.Count() ? text.Count() - 1 : text.Count();
+		while (from < last)
 		{
 			const PMReal testScale = from < testEnd ? kTestRunScale : PMReal(1.0);
 			int32 end = from;
 			PMReal width = 0.0;
-			while (end < text.Count() && text.GetItem(end).run == text.GetItem(from).run &&
-				   (end < testEnd) == (from < testEnd))
+			while (end < last && text.GetItem(end).run == text.GetItem(from).run &&
+				   (end < testEnd) == (from < testEnd) && SameScale(text.GetItem(end), text.GetItem(from)))
 			{
 				width += text.GetItem(end).width * testScale;
 				end++;
@@ -322,6 +366,10 @@ namespace
 			}
 			x += width;
 			from = end;
+		}
+		if (last < text.Count() && !AddRun(waxCollection, text, last, last + 1, x, last < testEnd ? kTestRunScale : PMReal(1.0), {}, hyphen))
+		{
+			return kFalse;
 		}
 		return kTrue;
 	}
@@ -355,17 +403,14 @@ bool16 UtxLineFitter::RebuildLineToFit(IParagraphComposer::RebuildHelper* helper
 			waxCollection->SetWaxLine(waxLine);
 		}
 
-		const UtxKernDictionaries kernDictionaries = [helper](ClassID kerningMethod)
-		{
-			return helper->GetPairKernDict(kerningMethod);
-		};
+		const UtxTextServices services = UtxServicesOf(helper);
 
 		const bool16 testGaps = UtxLogFlag(kTestGapsFlag);
 		const bool16 testRuns = UtxLogFlag(kTestRunsFlag);
 
 		const TextIndex paragraphEnd = helper->GetParagraphStart() + helper->GetParagraphSpan();
 		UtxParagraphSettings settings;
-		if (!UtxGetParagraphSettings(composeScanner, kernDictionaries, helper->GetTextIndex(), helper->GetParagraphStart(), paragraphEnd,
+		if (!UtxGetParagraphSettings(composeScanner, services, helper->GetTextIndex(), helper->GetParagraphStart(), paragraphEnd,
 									 UtxFrameOf(helper->GetParcelContentBounds()), settings))
 		{
 			break;
@@ -373,10 +418,10 @@ bool16 UtxLineFitter::RebuildLineToFit(IParagraphComposer::RebuildHelper* helper
 
 		// The first tile's line index and line state, from the lines before it.
 		UtxLineStart at;
-		if (!settings.stack.empty())
+		if (!settings.stack.empty() || !settings.hyphens.empty())
 		{
 			std::unique_ptr<const IWaxIterator> iterator(UtxNewWaxIterator(composeScanner));
-			if (!UtxFindLineStart(iterator.get(), composeScanner, kernDictionaries, helper->GetParagraphStart(),
+			if (!UtxFindLineStart(iterator.get(), composeScanner, services, helper->GetParagraphStart(),
 								  helper->GetTextIndex(), settings, at))
 			{
 				UtxLog("UtxLineFitter: no lines before %d to start from\n", helper->GetTextIndex());
@@ -395,7 +440,7 @@ bool16 UtxLineFitter::RebuildLineToFit(IParagraphComposer::RebuildHelper* helper
 				continue;
 			}
 			UtxText text;
-			if (!text.Read(composeScanner, kernDictionaries, index, index + span, -1.0, &settings) || text.Count() != span)
+			if (!text.Read(composeScanner, services, index, index + span, -1.0, &settings) || text.Count() != span)
 			{
 				UtxLog("UtxLineFitter: could not read %d characters at %d\n", span, index);
 				runsMade = kFalse;
@@ -407,19 +452,21 @@ bool16 UtxLineFitter::RebuildLineToFit(IParagraphComposer::RebuildHelper* helper
 			std::vector<UtxLeadGlyph> lead;
 			const UtxEvaluation evaluation = UtxEvaluateTile(text, 0, span, UtxSpanOf(x, width), index + span >= paragraphEnd, settings, at,
 															 ::ToDouble(waxLine->GetCompositionYPosition()), &lead);
-			at.lineState = UtxFinishLine(settings.stack, evaluation);
-			at.lineIndex++;
+			at = UtxNextLineStart(settings.stack, evaluation, at, UtxHyphenAt(text, span, settings));
 			if (!settings.stack.empty() && UtxLogVerbose())
 			{
 				LogLine(index, i, width, evaluation, settings);
 			}
-			const PMReal startX = PlaceItems(text, evaluation.solution, lead) - x;
+			UtxLeadGlyph hyphen;
+			const bool16 hyphenated = UtxHyphenAt(text, span, settings, &hyphen);
+			const PMReal startX = PlaceItems(text, evaluation, settings.glyphScaling, lead, hyphenated) - x;
 			FitTrailingSpaces(text, width - startX);
 			if (testGaps)
 			{
 				WidenTestGaps(text);
 			}
-			runsMade = AddRuns(waxCollection, text, waxLine->GetXPosition(i) - lineX + startX, testRuns, lead);
+			runsMade = AddRuns(waxCollection, text, waxLine->GetXPosition(i) - lineX + startX, testRuns, lead,
+							   hyphenated ? &hyphen : nullptr);
 			index += span;
 		}
 		if (!runsMade)

@@ -17,19 +17,25 @@
 
 namespace
 {
-	/** The order in which justification uses its means, as in InDesign. */
+	/** The order in which justification uses its means, as in InDesign:
+		word spaces, letter spacing, the width axis, then glyph scaling. */
 	const int kPrioritySpace = 0;
+	const int kPriorityLetter = 1;
+	const int kPriorityWidth = 2;
+	const int kPriorityScale = 3;
 
 	/** The paragraph composer's demerits, TeX's: \linepenalty and \adjdemerits. */
 	const double kLinePenalty = 10;
 	const double kAdjacentDemerits = 10000;
+	/** And TeX's \doublehyphendemerits and \finalhyphendemerits. */
+	const double kDoubleHyphenDemerits = 10000;
+	const double kFinalHyphenDemerits = 5000;
 	/** How many shorter lines the paragraph composer tries after the longest one. */
 	const int kShorterLines = 6;
 	/** The paragraph composer drops a node whose demerits are this much worse
 		than the best at the same break: more than the paragraph's own state
-		can ever win back. As engine.js, with TeX's \doublehyphendemerits and
-		\finalhyphendemerits for when hyphenation comes. */
-	const double kPruneMargin = kAdjacentDemerits + 10000 + 5000;
+		can ever win back. As engine.js. */
+	const double kPruneMargin = kAdjacentDemerits + kDoubleHyphenDemerits + kFinalHyphenDemerits;
 
 	/** Sum of item widths, with each expansion at its natural width, trailing
 		spaces excluded. */
@@ -68,6 +74,79 @@ namespace
 			e.limits.set = true;
 			e.limits.shrink = space * std::max(wordSpacing.desired - wordSpacing.min, 0.0);
 			e.limits.stretch = space * std::max(wordSpacing.max - wordSpacing.desired, 0.0);
+		}
+		return expansions;
+	}
+
+	bool UsesLetterSpacing(const UtxLetterSpacing& letterSpacing)
+	{
+		return letterSpacing.min != 0.0 || letterSpacing.desired != 0.0 || letterSpacing.max != 0.0;
+	}
+
+	bool UsesGlyphScaling(const UtxGlyphScaling& glyphScaling)
+	{
+		return glyphScaling.min != 1.0 || glyphScaling.desired != 1.0 || glyphScaling.max != 1.0;
+	}
+
+	/** Between two letters, each in the unit of the letter before it: its
+		font's space width. Not after a space, nor before one or an item of
+		no width (a ligature's later characters), nor between the lead and
+		its own space. engine.js's letterSpaces. */
+	std::vector<UtxExpansion> LetterSpaces(const std::vector<UtxSolverItem>& items, const UtxLetterSpacing& letterSpacing,
+										   int leadLength)
+	{
+		std::vector<UtxExpansion> expansions;
+		for (int k = 0; k + 1 < static_cast<int>(items.size()); k++)
+		{
+			const UtxSolverItem& a = items[k];
+			const UtxSolverItem& b = items[k + 1];
+			if (a.isSpace || b.isSpace || b.width == 0.0 || k == leadLength - 1)
+			{
+				continue;
+			}
+			UtxExpansion e;
+			e.after = k;
+			e.count = 0;
+			e.kind = UtxExpansion::kLetter;
+			e.natural = letterSpacing.desired * a.unit;
+			e.priority = kPriorityLetter;
+			e.limits.set = true;
+			e.limits.shrink = std::max(letterSpacing.desired - letterSpacing.min, 0.0) * a.unit;
+			e.limits.stretch = std::max(letterSpacing.max - letterSpacing.desired, 0.0) * a.unit;
+			expansions.push_back(e);
+		}
+		return expansions;
+	}
+
+	/** Each glyph as an expansion holding itself: a width axis part, which
+		stays at its natural width until the plug-in has the width axis, then
+		a glyph scaling part. engine.js's glyphExpansions. */
+	std::vector<UtxExpansion> GlyphExpansions(const std::vector<UtxSolverItem>& items, const UtxGlyphScaling& glyphScaling)
+	{
+		std::vector<UtxExpansion> expansions;
+		for (int k = 0; k < static_cast<int>(items.size()); k++)
+		{
+			const UtxSolverItem& item = items[k];
+			if (item.isSpace || item.width == 0.0)
+			{
+				continue;
+			}
+			UtxExpansion e;
+			e.after = k - 1;
+			e.count = 1;
+			e.kind = UtxExpansion::kGlyph;
+			e.natural = item.width * glyphScaling.desired;
+			e.priority = kPriorityWidth;
+			UtxExpansionPart scale;
+			scale.priority = kPriorityScale;
+			e.more.push_back(scale);
+			e.limits.set = true;
+			UtxExpansionPart limit;
+			limit.priority = kPriorityScale;
+			limit.shrink = item.width * std::max(glyphScaling.desired - glyphScaling.min, 0.0);
+			limit.stretch = item.width * std::max(glyphScaling.max - glyphScaling.desired, 0.0);
+			e.limits.more.push_back(limit);
+			expansions.push_back(e);
 		}
 		return expansions;
 	}
@@ -133,6 +212,8 @@ namespace
 		double penalty;
 		int fitness;
 		bool skip;
+		/** It ends at a hyphen. */
+		bool hyphen;
 		/** The next line's line state. */
 		UtxState lineState;
 		/** The slot it went in, and its span there. */
@@ -154,7 +235,13 @@ namespace
 		ragged. engine.js's linesFrom. */
 	std::vector<TentativeLine> LinesFrom(const UtxParagraph& paragraph, int from, int slot, const UtxLineStart& at)
 	{
-		const std::vector<int> ends = paragraph.ends(from);
+		// No hyphen once the lines before reach the limit.
+		std::vector<int> ends = paragraph.ends(from);
+		if (paragraph.isHyphen && paragraph.hyphenLimit > 0 && at.hyphens >= paragraph.hyphenLimit)
+		{
+			ends.erase(std::remove_if(ends.begin(), ends.end(), [&paragraph](int end) { return paragraph.isHyphen(end); }),
+					   ends.end());
+		}
 		const int count = static_cast<int>(ends.size());
 		const UtxSpan span = paragraph.span(from, slot, at);
 		// Each tentative line, and the slot and span it went in.
@@ -199,19 +286,21 @@ namespace
 		{
 			if (paragraph.maySkip(slot))
 			{
-				return {TentativeLine{from, 0.0, 0.0, 1, true, at.lineState, slot, span}};
+				return {TentativeLine{from, 0.0, 0.0, 1, true, false, at.lineState, slot, span}};
 			}
 			const int end = std::max(paragraph.overflow(from, span), from + 1);
 			const UtxEvaluation overflow = paragraph.evaluate(from, end, slot, span, at);
 			return {TentativeLine{end, overflow.solution.cost.total, 0.0, overflow.solution.fitness, false,
-								  paragraph.finish ? paragraph.finish(overflow) : UtxState(), slot, span}};
+								  paragraph.isHyphen && paragraph.isHyphen(end), paragraph.finish ? paragraph.finish(overflow) : UtxState(),
+								  slot, span}};
 		}
 		const auto line = [&](int n)
 		{
 			const Fitted& f = fitted(n);
 			const UtxEvaluation& e = f.evaluation;
 			return TentativeLine{ends[n], e.solution.cost.total, e.penalty, e.solution.fitness, false,
-								 paragraph.finish ? paragraph.finish(e) : UtxState(), f.slot, f.span};
+								 paragraph.isHyphen && paragraph.isHyphen(ends[n]), paragraph.finish ? paragraph.finish(e) : UtxState(),
+								 f.slot, f.span};
 		};
 		std::vector<TentativeLine> accepted;
 		std::vector<TentativeLine> fitting;
@@ -422,6 +511,21 @@ void UtxApplyLimits(UtxExpansion& expansion, bool shrink, bool stretch)
 UtxSolverLine UtxMakeLine(const std::vector<UtxSolverItem>& items, const UtxSpan& span, const UtxWordSpacing& wordSpacing,
 						  const std::vector<UtxSolverItem>& lead, double leadSpace)
 {
+	UtxJustification justification;
+	justification.wordSpacing = wordSpacing;
+	return UtxMakeLine(items, span, justification, lead, leadSpace);
+}
+
+double UtxGlyphScale(const UtxSolution& solution, size_t index, double width, const UtxGlyphScaling& glyphScaling)
+{
+	const double byScale = index < solution.parts.size() && solution.parts[index].size() > 1 ? solution.parts[index][1] : 0.0;
+	return width > 0.0 ? (width * glyphScaling.desired + byScale) / width : 1.0;
+}
+
+UtxSolverLine UtxMakeLine(const std::vector<UtxSolverItem>& items, const UtxSpan& span, const UtxJustification& justification,
+						  const std::vector<UtxSolverItem>& lead, double leadSpace)
+{
+	const UtxWordSpacing& wordSpacing = justification.wordSpacing;
 	UtxSolverLine line;
 	line.items = lead;
 	for (UtxSolverItem& item : line.items)
@@ -441,6 +545,16 @@ UtxSolverLine UtxMakeLine(const std::vector<UtxSolverItem>& items, const UtxSpan
 	}
 	const std::vector<UtxExpansion> spaces = WordSpaces(line.items, wordSpacing);
 	line.expansions.insert(line.expansions.end(), spaces.begin(), spaces.end());
+	if (UsesLetterSpacing(justification.letterSpacing))
+	{
+		const std::vector<UtxExpansion> letters = LetterSpaces(line.items, justification.letterSpacing, line.lead);
+		line.expansions.insert(line.expansions.end(), letters.begin(), letters.end());
+	}
+	if (UsesGlyphScaling(justification.glyphScaling))
+	{
+		const std::vector<UtxExpansion> glyphs = GlyphExpansions(line.items, justification.glyphScaling);
+		line.expansions.insert(line.expansions.end(), glyphs.begin(), glyphs.end());
+	}
 	line.span = span;
 	line.naturalWidth = NaturalWidth(line.items, line.expansions);
 	return line;
@@ -720,14 +834,17 @@ std::vector<UtxBreak> UtxBreakParagraph(const UtxParagraph& paragraph)
 		/** The span its line went in. */
 		UtxSpan lineSpan;
 	};
-	typedef std::tuple<int, int, int, UtxState> Key; // slot first, so a node's empty slot comes after it
+	// Slot first, so a node's empty slot comes after it. A node's hyphens are
+	// the hyphenated lines in a row it ends.
+	typedef std::tuple<int, int, int, int, UtxState> Key;
 	typedef std::map<Key, int> NodesAt;
 	std::vector<Node> all = {Node{0, 0, 1, 0.0, -1, -1, paragraph.start, UtxSpan()}};
-	std::map<int, NodesAt> nodes = {{0, NodesAt{{Key(0, paragraph.start.lineIndex, 1, paragraph.start.lineState), 0}}}}; // by position
+	std::map<int, NodesAt> nodes = {
+		{0, NodesAt{{Key(0, paragraph.start.lineIndex, paragraph.start.hyphens, 1, paragraph.start.lineState), 0}}}}; // by position
 	const auto add = [&all, &nodes](const Node& node)
 	{
 		NodesAt& there = nodes[node.position];
-		const Key key(node.slot, node.at.lineIndex, node.fitness, node.at.lineState);
+		const Key key(node.slot, node.at.lineIndex, node.at.hyphens, node.fitness, node.at.lineState);
 		const NodesAt::const_iterator found = there.find(key);
 		if (found == there.end())
 		{
@@ -741,8 +858,9 @@ std::vector<UtxBreak> UtxBreakParagraph(const UtxParagraph& paragraph)
 	};
 
 	// Nodes in the same slot at the same position, as the same line with the
-	// same line state, get the same lines.
-	std::map<std::tuple<int, int, int, UtxState>, std::vector<TentativeLine>> shared;
+	// same line state, and both under the hyphen limit or both at it, get the
+	// same lines.
+	std::map<std::tuple<int, int, int, bool, UtxState>, std::vector<TentativeLine>> shared;
 
 	// A line leads to a later position, and a slot left empty to a greater
 	// slot at the same position, so visiting both in order sees each node
@@ -764,7 +882,8 @@ std::vector<UtxBreak> UtxBreakParagraph(const UtxParagraph& paragraph)
 			{
 				continue;
 			}
-			const std::tuple<int, int, int, UtxState> key(position, node.slot, node.at.lineIndex, node.at.lineState);
+			const bool blocked = paragraph.hyphenLimit > 0 && node.at.hyphens >= paragraph.hyphenLimit;
+			const std::tuple<int, int, int, bool, UtxState> key(position, node.slot, node.at.lineIndex, blocked, node.at.lineState);
 			if (shared.find(key) == shared.end())
 			{
 				shared[key] = LinesFrom(paragraph, position, node.slot, node.at);
@@ -783,6 +902,14 @@ std::vector<UtxBreak> UtxBreakParagraph(const UtxParagraph& paragraph)
 				}
 				double demerits = (kLinePenalty + line.cost) * (kLinePenalty + line.cost) +
 								  (line.penalty < 0 ? -1 : 1) * line.penalty * line.penalty;
+				if (line.hyphen && node.at.hyphens > 0)
+				{
+					demerits += kDoubleHyphenDemerits;
+				}
+				if (line.end == paragraph.count && node.at.hyphens > 0)
+				{
+					demerits += kFinalHyphenDemerits;
+				}
 				if (std::abs(line.fitness - node.fitness) > 1)
 				{
 					demerits += kAdjacentDemerits;
@@ -790,6 +917,7 @@ std::vector<UtxBreak> UtxBreakParagraph(const UtxParagraph& paragraph)
 				UtxLineStart at;
 				at.lineIndex = node.at.lineIndex + 1;
 				at.lineState = line.lineState;
+				at.hyphens = line.hyphen ? node.at.hyphens + 1 : 0;
 				add(Node{line.end, paragraph.next(line.slot, line.end), line.fitness,
 						 node.demerits + demerits, index, line.slot, at, line.span});
 			}

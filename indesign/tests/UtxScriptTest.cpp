@@ -156,6 +156,37 @@ int main(int argc, char** argv)
 		}
 	});
 
+	Test("justify and semi justify use letter spacing and glyph scaling as the C++ ones do", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		const std::u16string text = u"aaa bb cccc d";
+		std::vector<UtxSolverItem> items = Items(text);
+		for (UtxSolverItem& item : items)
+		{
+			item.unit = 5.0;
+		}
+		UtxJustification justification;
+		justification.letterSpacing.min = -0.05;
+		justification.letterSpacing.max = 0.1;
+		justification.glyphScaling.min = 0.97;
+		justification.glyphScaling.max = 1.03;
+		for (const std::string& id : {"justify", "semi-justify"})
+		{
+			for (double width : {125.0, 132.0, 140.0})
+			{
+				UtxSpan span;
+				span.x1 = width;
+				UtxLineContext ctx;
+				ctx.span = span;
+				ctx.text = &text;
+				const UtxSolverLine line = UtxMakeLine(items, span, justification);
+				Same(UtxEvaluateLine(Scripted(host, {id}), line, ctx).solution, UtxEvaluateLine(Native({id}), line, ctx).solution,
+					 id + " at " + std::to_string(width));
+			}
+		}
+	});
+
 	Test("tex justify reads the text: more space after a sentence", []
 	{
 		const std::shared_ptr<UtxScriptHost> host = Host();

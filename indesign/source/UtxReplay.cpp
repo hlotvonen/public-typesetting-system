@@ -6,6 +6,7 @@
 
 #include "VCPlugInHeaders.h"
 
+#include <algorithm>
 #include <map>
 #include <mutex>
 #include <tuple>
@@ -159,12 +160,12 @@ namespace
 	}
 
 	/** The state a paragraph leaves, from its lines set again. */
-	UtxState StateAfter(IComposeScanner* composeScanner, const UtxKernDictionaries& kernDictionaries,
+	UtxState StateAfter(IComposeScanner* composeScanner, const UtxTextServices& services,
 						TextIndex paragraphStart, TextIndex paragraphEnd, const UtxParagraphSettings& settings)
 	{
 		std::unique_ptr<const IWaxIterator> iterator(UtxNewWaxIterator(composeScanner));
 		std::vector<UtxEvaluation> lines;
-		if (!UtxReplayParagraph(iterator.get(), composeScanner, kernDictionaries, paragraphStart, paragraphEnd, settings, lines))
+		if (!UtxReplayParagraph(iterator.get(), composeScanner, services, paragraphStart, paragraphEnd, settings, lines))
 		{
 			UtxLog("UtxStateBefore: the paragraph at %d has no lines yet\n", paragraphStart);
 			return settings.state;
@@ -188,7 +189,7 @@ namespace
 /*
 */
 bool16 UtxFindLineStart(const IWaxIterator* iterator, IComposeScanner* composeScanner,
-						const UtxKernDictionaries& kernDictionaries, TextIndex paragraphStart, TextIndex lineStart,
+						const UtxTextServices& services, TextIndex paragraphStart, TextIndex lineStart,
 						const UtxParagraphSettings& settings, UtxLineStart& at)
 {
 	const UtxTimer timer(kUtxTimeLineStart);
@@ -212,7 +213,14 @@ bool16 UtxFindLineStart(const IWaxIterator* iterator, IComposeScanner* composeSc
 	key = HashOf(key, settings.wordSpacing.min);
 	key = HashOf(key, settings.wordSpacing.desired);
 	key = HashOf(key, settings.wordSpacing.max);
+	key = HashOf(key, settings.letterSpacing.min);
+	key = HashOf(key, settings.letterSpacing.desired);
+	key = HashOf(key, settings.letterSpacing.max);
+	key = HashOf(key, settings.glyphScaling.min);
+	key = HashOf(key, settings.glyphScaling.desired);
+	key = HashOf(key, settings.glyphScaling.max);
 	key = Hash(key, settings.state.data(), settings.state.size());
+	key = Hash(key, settings.hyphens.data(), settings.hyphens.size() * sizeof(int));
 
 	// The lines before it, a tile each, from the paragraph's first wax line.
 	std::vector<EarlierLine> lines;
@@ -247,6 +255,18 @@ bool16 UtxFindLineStart(const IWaxIterator* iterator, IComposeScanner* composeSc
 		return kFalse;
 	}
 	at.lineIndex = static_cast<int>(lines.size());
+	// The lines before it that end at a hyphen, in a row.
+	int hyphens = 0;
+	for (size_t n = lines.size(); n > 0; n--)
+	{
+		const int end = static_cast<int>(lines[n - 1].start + lines[n - 1].span - paragraphStart);
+		if (!std::binary_search(settings.hyphens.begin(), settings.hyphens.end(), end))
+		{
+			break;
+		}
+		hyphens++;
+	}
+	at.hyphens = hyphens;
 	if (!UtxHasLineState(settings.stack))
 	{
 		return kTrue;
@@ -267,7 +287,7 @@ bool16 UtxFindLineStart(const IWaxIterator* iterator, IComposeScanner* composeSc
 	{
 		const EarlierLine& line = lines[n];
 		UtxText text;
-		if (!text.Read(composeScanner, kernDictionaries, line.start, line.start + line.span, -1.0, &settings) || text.Count() != line.span)
+		if (!text.Read(composeScanner, services, line.start, line.start + line.span, -1.0, &settings) || text.Count() != line.span)
 		{
 			UtxLog("UtxFindLineStart: could not read %d characters at %d\n", line.span, line.start);
 			at = UtxLineStart();
@@ -276,18 +296,19 @@ bool16 UtxFindLineStart(const IWaxIterator* iterator, IComposeScanner* composeSc
 		// An earlier line is never the paragraph's last.
 		const UtxEvaluation evaluation = UtxEvaluateTile(text, 0, line.span, UtxSpanOf(line.x, line.width), kFalse, settings, state,
 														 line.baseline);
-		state.lineState = UtxFinishLine(settings.stack, evaluation);
+		state = UtxNextLineStart(settings.stack, evaluation, state, UtxHyphenAt(text, line.span, settings));
 		state.lineIndex = static_cast<int>(n) + 1;
 		GetReplays().Add(line.key, state);
 	}
 	at = state;
+	at.hyphens = hyphens;
 	return kTrue;
 }
 
 /*
 */
 bool16 UtxReplayParagraph(const IWaxIterator* iterator, IComposeScanner* composeScanner,
-						  const UtxKernDictionaries& kernDictionaries, TextIndex paragraphStart, TextIndex paragraphEnd,
+						  const UtxTextServices& services, TextIndex paragraphStart, TextIndex paragraphEnd,
 						  const UtxParagraphSettings& settings, std::vector<UtxEvaluation>& lines)
 {
 	lines.clear();
@@ -312,15 +333,14 @@ bool16 UtxReplayParagraph(const IWaxIterator* iterator, IComposeScanner* compose
 				continue;
 			}
 			UtxText text;
-			if (!text.Read(composeScanner, kernDictionaries, index, index + span, -1.0, &settings) || text.Count() != span)
+			if (!text.Read(composeScanner, services, index, index + span, -1.0, &settings) || text.Count() != span)
 			{
 				return kFalse;
 			}
 			lines.push_back(UtxEvaluateTile(text, 0, span, UtxSpanOf(waxLine->GetXPosition(i), waxLine->GetTargetWidth(i)),
 											index + span >= paragraphEnd, settings, at,
 											::ToDouble(waxLine->GetCompositionYPosition())));
-			at.lineState = UtxFinishLine(settings.stack, lines.back());
-			at.lineIndex++;
+			at = UtxNextLineStart(settings.stack, lines.back(), at, UtxHyphenAt(text, span, settings));
 			index += span;
 		}
 	}
@@ -329,7 +349,7 @@ bool16 UtxReplayParagraph(const IWaxIterator* iterator, IComposeScanner* compose
 
 /*
 */
-UtxState UtxStateBefore(IComposeScanner* composeScanner, const UtxKernDictionaries& kernDictionaries, TextIndex paragraphStart,
+UtxState UtxStateBefore(IComposeScanner* composeScanner, const UtxTextServices& services, TextIndex paragraphStart,
 						const UtxFrame& frame)
 {
 	const UtxTimer timer(kUtxTimeStateBefore);
@@ -379,11 +399,12 @@ UtxState UtxStateBefore(IComposeScanner* composeScanner, const UtxKernDictionari
 		paragraph->settings.state = state;
 		paragraph->settings.frame = frame;
 		UtxRestyle(composeScanner, paragraph->settings);
+		UtxHyphenate(composeScanner, services, paragraph->end, paragraph->settings);
 		ParagraphState found;
 		found.length = paragraph->end - paragraph->start;
 		found.stack = StackKey(paragraph->settings.stack);
 		found.before = state;
-		found.after = StateAfter(composeScanner, kernDictionaries, paragraph->start, paragraph->end, paragraph->settings);
+		found.after = StateAfter(composeScanner, services, paragraph->start, paragraph->end, paragraph->settings);
 		GetParagraphStates().Add(KeyOf(composeScanner, paragraph->start), found);
 		state = found.after;
 	}
@@ -392,7 +413,7 @@ UtxState UtxStateBefore(IComposeScanner* composeScanner, const UtxKernDictionari
 
 /*
 */
-void UtxParagraphComposed(IParagraphComposer::RecomposeHelper* helper, const UtxKernDictionaries& kernDictionaries,
+void UtxParagraphComposed(IParagraphComposer::RecomposeHelper* helper, const UtxTextServices& services,
 						  TextIndex paragraphStart, TextIndex paragraphEnd, const UtxParagraphSettings& settings)
 {
 	const UtxTimer timer(kUtxTimeComposed);
@@ -408,7 +429,7 @@ void UtxParagraphComposed(IParagraphComposer::RecomposeHelper* helper, const Utx
 	{
 		std::unique_ptr<IWaxIterator> iterator(helper->NewWaxIterator());
 		std::vector<UtxEvaluation> lines;
-		if (!UtxReplayParagraph(iterator.get(), composeScanner, kernDictionaries, paragraphStart, paragraphEnd, settings, lines))
+		if (!UtxReplayParagraph(iterator.get(), composeScanner, services, paragraphStart, paragraphEnd, settings, lines))
 		{
 			UtxLog("UtxParagraphComposed: the paragraph at %d can't be set again\n", paragraphStart);
 			return;
