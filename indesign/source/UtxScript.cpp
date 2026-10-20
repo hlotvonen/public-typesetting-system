@@ -6,8 +6,10 @@
 
 #include "UtxScript.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <dirent.h>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -46,10 +48,37 @@ import modifiers from "./index.js";
 
 const byId = new Map(modifiers.map((modifier) => [modifier.id, modifier]));
 
+// Users' modifier files, after the built-in ones: each a module whose
+// default export is a modifier. One with no default export is for others to
+// import. One that can't load, isn't a modifier, has an id already taken or
+// a hook not called yet is left out, saying why; the rest load.
+const loaded = [];
+const problems = [];
+for (const path of globalThis.untextUserFiles ?? []) {
+  try {
+    const { default: modifier } = await import(path);
+    if (modifier === undefined) continue;
+    if (modifier === null || typeof modifier !== "object" || typeof modifier.id !== "string" || modifier.id === "") {
+      throw new TypeError("its default export isn't a modifier with an id");
+    }
+    if (byId.has(modifier.id)) throw new Error(`its id "${modifier.id}" is taken`);
+    const toCome = (globalThis.untextHooksToCome ?? []).filter((hook) => typeof modifier[hook] === "function");
+    if (toCome.length > 0) {
+      throw new Error(`"${modifier.id}" uses ${toCome.join(", ")}, which Untext for InDesign doesn't call yet`);
+    }
+    byId.set(modifier.id, modifier);
+    loaded.push(`${modifier.id} (${path})`);
+  } catch (error) {
+    problems.push(`${path}: ${error}`);
+  }
+}
+
 globalThis.untext = {
   empty: Object.freeze({}),
   state: (json) => Object.freeze(JSON.parse(json)),
   ids: () => [...byId.keys()],
+  loaded: () => loaded,
+  problems: () => problems,
   modifier: (id) => byId.get(id),
   hooks(id) {
     const modifier = byId.get(id);
@@ -622,6 +651,8 @@ struct UtxScriptHost::State
 	JSRuntime* runtime = nullptr;
 	JSContext* context = nullptr;
 	std::string directory;
+	/** The folder of users' modifier files; empty for none. */
+	std::string userDirectory;
 	UtxScriptLog log;
 	JSValue untext = JS_UNDEFINED;
 	JSValue call = JS_UNDEFINED;
@@ -1013,20 +1044,57 @@ namespace
 		return std::chrono::steady_clock::now() > state->deadline ? 1 : 0;
 	}
 
+	/** The .js files in a folder, by name, as absolute paths; none if it is empty or missing. */
+	std::vector<std::string> UserFiles(const std::string& directory)
+	{
+		std::vector<std::string> files;
+		DIR* folder = directory.empty() ? nullptr : ::opendir(directory.c_str());
+		if (folder == nullptr)
+		{
+			return files;
+		}
+		for (const dirent* entry = ::readdir(folder); entry != nullptr; entry = ::readdir(folder))
+		{
+			const std::string name = entry->d_name;
+			if (name.size() > 3 && name[0] != '.' && name.compare(name.size() - 3, 3, ".js") == 0)
+			{
+				files.push_back(directory + "/" + name);
+			}
+		}
+		::closedir(folder);
+		std::sort(files.begin(), files.end());
+		return files;
+	}
+
+	/** The prefix that names the built-in modules from users' files, as
+		"untext/util.js". */
+	const std::string kBuiltInPrefix = "untext/";
+
 	char* NormalizeModule(JSContext* context, const char* base, const char* name, void* opaque)
 	{
+		const UtxScriptHost::State* state = static_cast<const UtxScriptHost::State*>(opaque);
+		const std::string module = name;
+		if (module.compare(0, kBuiltInPrefix.size(), kBuiltInPrefix) == 0)
+		{
+			return js_strdup(context, Resolve("", state->directory + "/" + module.substr(kBuiltInPrefix.size())).c_str());
+		}
 		return js_strdup(context, Resolve(base, name).c_str());
 	}
 
-	/** Loads modules from the modifier files' folder, and only from there. */
+	bool IsIn(const std::string& path, const std::string& directory)
+	{
+		return !directory.empty() && path.compare(0, directory.size() + 1, directory + "/") == 0;
+	}
+
+	/** Loads modules from the modifier files' folder and the users' folder, and only from there. */
 	JSModuleDef* LoadModule(JSContext* context, const char* name, void* opaque)
 	{
 		const UtxScriptHost::State* state = static_cast<const UtxScriptHost::State*>(opaque);
 		const std::string path = name;
 		std::string source;
-		if (path.compare(0, state->directory.size() + 1, state->directory + "/") != 0)
+		if (!IsIn(path, state->directory) && !IsIn(path, state->userDirectory))
 		{
-			JS_ThrowReferenceError(context, "module \"%s\" isn't in the modifier files' folder", name);
+			JS_ThrowReferenceError(context, "module \"%s\" isn't in the modifier files' folders", name);
 			return nullptr;
 		}
 		if (!ReadFile(path, source))
@@ -1385,8 +1453,15 @@ namespace
 
 std::shared_ptr<UtxScriptHost> UtxScriptHost::Load(const std::string& directory, const UtxScriptLog& log, std::string& error)
 {
+	return Load(directory, std::string(), log, error);
+}
+
+std::shared_ptr<UtxScriptHost> UtxScriptHost::Load(const std::string& directory, const std::string& userDirectory,
+												   const UtxScriptLog& log, std::string& error)
+{
 	std::shared_ptr<State> state = std::make_shared<State>();
 	state->directory = Resolve("", directory);
+	state->userDirectory = userDirectory.empty() ? std::string() : Resolve("", userDirectory);
 	state->log = log;
 	state->runtime = JS_NewRuntime();
 	if (state->runtime == nullptr)
@@ -1410,6 +1485,24 @@ std::shared_ptr<UtxScriptHost> UtxScriptHost::Load(const std::string& directory,
 
 	std::lock_guard<std::mutex> lock(state->mutex);
 	state->Enter(kLoadTimeLimit);
+	{
+		// What the host module loads besides index.js, and the hooks it refuses in them.
+		Value global(context, JS_GetGlobalObject(context));
+		JSValue files = JS_NewArray(context);
+		const std::vector<std::string> paths = UserFiles(state->userDirectory);
+		for (size_t n = 0; n < paths.size(); n++)
+		{
+			JS_DefinePropertyValueUint32(context, files, static_cast<uint32_t>(n), JS_NewString(context, paths[n].c_str()), JS_PROP_C_W_E);
+		}
+		JS_SetPropertyStr(context, global.Get(), "untextUserFiles", files);
+		JSValue hooks = JS_NewArray(context);
+		uint32_t count = 0;
+		for (const char* hook : kHooksToCome)
+		{
+			JS_DefinePropertyValueUint32(context, hooks, count++, JS_NewString(context, hook), JS_PROP_C_W_E);
+		}
+		JS_SetPropertyStr(context, global.Get(), "untextHooksToCome", hooks);
+	}
 	const std::string hostName = state->directory + "/" + kHostModuleName;
 	Value evaluated(context, JS_Eval(context, kHostModule, std::strlen(kHostModule), hostName.c_str(), JS_EVAL_TYPE_MODULE));
 	if (JS_IsException(evaluated.Get()))
@@ -1441,6 +1534,21 @@ std::shared_ptr<UtxScriptHost> UtxScriptHost::Load(const std::string& directory,
 	{
 		error = "the host module didn't run";
 		return nullptr;
+	}
+	if (log)
+	{
+		for (const char* list : {"loaded", "problems"})
+		{
+			Value function(context, GetProperty(context, state->untext, list));
+			Value lines(context, JS_Call(context, function.Get(), state->untext, 0, nullptr));
+			const int count = JS_IsArray(context, lines.Get()) ? LengthOf(context, lines.Get()) : 0;
+			for (int n = 0; n < count; n++)
+			{
+				Value line(context, JS_GetPropertyUint32(context, lines.Get(), n));
+				log(std::string(list[0] == 'l' ? "Loaded the user's modifier " : "A user's modifier file is left out, ") +
+					ToString(context, line.Get()));
+			}
+		}
 	}
 	return std::shared_ptr<UtxScriptHost>(new UtxScriptHost(state));
 }

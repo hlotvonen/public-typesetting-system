@@ -150,6 +150,12 @@ bool UtxCheckModifierStack(const std::vector<UtxModifierUse>& stack, std::string
 /** @return the ids of the modifiers there are, from the modifier files or else the C++ ones. */
 std::vector<std::string> UtxModifierIDs();
 
+/** Loads the modifier files again, the user's changed or new ones too, and
+	forgets the stacks and what was composed with the old ones. The text
+	using them is to be composed again (UtxRecomposeAll).
+*/
+void UtxReloadModifiers();
+
 /** @return the modifiers there are, as the panel shows them: id, name and
 	params, from the modifier files; or else the C++ ones, without params. */
 std::vector<UtxModifierInfo> UtxModifierInfos();

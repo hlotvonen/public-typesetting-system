@@ -194,6 +194,18 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		}
 	},
 
+	/** The Untext panel menu's actions: Reload Modifiers.
+		@see UtxActionComponent.cpp
+	*/
+	Class
+	{
+		kUtxActionComponentBoss,
+		kBaseActionComponentBoss,
+		{
+			IID_IACTIONCOMPONENT, kUtxActionComponentImpl,
+		}
+	},
+
 	/** Writes the stack the style dialog's panel left, after the dialog.
 		@see UtxStyleDialog.cpp
 	*/
@@ -207,6 +219,32 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		}
 	},
 }}};
+
+/*  The Untext panel's menu: Reload Modifiers.
+*/
+resource ActionDef (kSDKDefActionResourceID)
+{
+	{
+		kUtxActionComponentBoss,		// ClassID of boss class that implements the ActionID.
+		kUtxReloadModifiersActionID,	// ActionID.
+		kUtxReloadModifiersKey,			// Menu string.
+		kOtherActionArea,				// Area name (see ActionDefs.h).
+		kNormalAction,					// Type of action (see ActionDefs.h).
+		kDisableIfLowMem,				// Enabling type (see ActionDefs.h).
+		kInvalidInterfaceID,			// Selection InterfaceID this action cares about or kInvalidInterfaceID.
+		kSDKDefVisibleInKBSCEditorFlag,	// Can be given a shortcut.
+	}
+};
+
+resource MenuDef (kSDKDefMenuResourceID)
+{
+	{
+		kUtxReloadModifiersActionID,	// ActionID.
+		kUtxPanelPopupMenuNameKey,		// Menu path: the Untext panel's menu.
+		1.0,							// Menu position.
+		kSDKDefIsNotDynamicMenuFlag,
+	}
+};
 
 /*  Implementation definition.
 */

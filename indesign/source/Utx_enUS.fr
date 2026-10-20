@@ -21,6 +21,7 @@ resource StringTable (kSDKDefStringsResourceID + index_enUS)
 		kUtxModifiersAttrNameKey,	"Untext modifiers",
 		kUtxPanelTitleKey,			"Untext",
 		kUtxAddKey,					"Add",
+		kUtxReloadModifiersKey,		"Reload Modifiers",
 	}
 };
 

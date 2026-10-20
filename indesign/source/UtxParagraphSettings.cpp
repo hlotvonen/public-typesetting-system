@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <dlfcn.h>
+#include <sys/stat.h>
 #include <mutex>
 #include <set>
 #include <sstream>
@@ -60,33 +61,62 @@ namespace
 		return slash == std::string::npos ? std::string() : binary.substr(0, slash) + "/Resources/modifiers";
 	}
 
-	/** The modifier files, loaded once, when first needed. Null if they can't be. */
+	/** The folder of the user's own modifier files,
+		~/Library/Application Support/Untext/modifiers, made if it isn't there. */
+	std::string UserModifierFolder()
+	{
+		const char* home = ::getenv("HOME");
+		if (home == nullptr)
+		{
+			return std::string();
+		}
+		std::string folder = std::string(home) + "/Library/Application Support/Untext";
+		::mkdir(folder.c_str(), 0755);
+		folder += "/modifiers";
+		::mkdir(folder.c_str(), 0755);
+		return folder;
+	}
+
+	/** Loads the modifier files: the plug-in's, then the user's. Null if they can't be. */
+	std::shared_ptr<UtxScriptHost> LoadScriptHost()
+	{
+		const std::string folder = ModifierFolder();
+		const std::string userFolder = UserModifierFolder();
+		std::string error;
+		std::shared_ptr<UtxScriptHost> host = UtxScriptHost::Load(folder, userFolder, [](const std::string& message)
+		{
+			UtxLog("%s\n", message.c_str());
+		}, error);
+		if (host == nullptr)
+		{
+			UtxLog("The modifier files in %s can't be loaded, so Untext's C++ modifiers are used: %s\n",
+				   folder.c_str(), error.c_str());
+			return nullptr;
+		}
+		std::string ids;
+		for (const std::string& id : host->GetIDs())
+		{
+			ids += (ids.empty() ? "" : ", ") + id;
+		}
+		UtxLog("Loaded the modifier files in %s and %s: %s\n", folder.c_str(), userFolder.c_str(), ids.c_str());
+		return host;
+	}
+
+	std::mutex gHostMutex;
+	std::shared_ptr<UtxScriptHost> gHost;
+	bool gHostLoaded = false;
+
+	/** The modifier files, loaded when first needed, and again by
+		UtxReloadModifiers. Null if they can't be. */
 	std::shared_ptr<UtxScriptHost> GetScriptHost()
 	{
-		static std::once_flag once;
-		static std::shared_ptr<UtxScriptHost> host;
-		std::call_once(once, []
+		std::lock_guard<std::mutex> lock(gHostMutex);
+		if (!gHostLoaded)
 		{
-			const std::string folder = ModifierFolder();
-			std::string error;
-			host = UtxScriptHost::Load(folder, [](const std::string& message)
-			{
-				UtxLog("%s\n", message.c_str());
-			}, error);
-			if (host == nullptr)
-			{
-				UtxLog("The modifier files in %s can't be loaded, so Untext's C++ modifiers are used: %s\n",
-					   folder.c_str(), error.c_str());
-				return;
-			}
-			std::string ids;
-			for (const std::string& id : host->GetIDs())
-			{
-				ids += (ids.empty() ? "" : ", ") + id;
-			}
-			UtxLog("Loaded the modifier files in %s: %s\n", folder.c_str(), ids.c_str());
-		});
-		return host;
+			gHost = LoadScriptHost();
+			gHostLoaded = true;
+		}
+		return gHost;
 	}
 
 	/** Stacks from Untext modifiers attributes, by their JSON, each found once,
@@ -138,6 +168,12 @@ namespace
 				}
 			}
 			return stack;
+		}
+
+		void Clear()
+		{
+			std::lock_guard<std::mutex> lock(fMutex);
+			fResolved.clear();
 		}
 
 	private:
@@ -283,6 +319,12 @@ namespace
 				fEntries.clear();
 			}
 			fEntries[key] = Entry{restyled, stack};
+		}
+
+		void Clear()
+		{
+			std::lock_guard<std::mutex> lock(fMutex);
+			fEntries.clear();
 		}
 
 	private:
@@ -657,6 +699,23 @@ void UtxRestyle(IComposeScanner* composeScanner, UtxParagraphSettings& settings)
 	}
 	GetRestyles().Add(key, settings.restyled, settings.stack);
 	UtxLog("Restyled the paragraph at %d: %d runs resized\n", settings.paragraphStart, static_cast<int>(settings.restyled.size()));
+}
+
+/*
+*/
+void UtxReloadModifiers()
+{
+	// Loaded before the old host is let go, and without holding the lock the
+	// stacks take it under.
+	const std::shared_ptr<UtxScriptHost> host = LoadScriptHost();
+	{
+		std::lock_guard<std::mutex> lock(gHostMutex);
+		gHost = host;
+		gHostLoaded = true;
+	}
+	GetStacks().Clear();
+	GetRestyles().Clear();
+	UtxForgetReplays();
 }
 
 /*

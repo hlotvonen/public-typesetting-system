@@ -500,9 +500,61 @@ int main(int argc, char** argv)
 		Ok(UtxScriptHost::Load(Folder({{"index.js", "export default [;"}}), nullptr, error) == nullptr &&
 		   error.find("SyntaxError") != std::string::npos, "syntax: " + error);
 		Ok(UtxScriptHost::Load(Folder({{"index.js", "import x from \"../elsewhere.js\"; export default [];"}}), nullptr, error) == nullptr &&
-		   error.find("isn't in the modifier files' folder") != std::string::npos, "outside: " + error);
+		   error.find("isn't in the modifier files' folders") != std::string::npos, "outside: " + error);
 		Ok(UtxScriptHost::Load(Folder({{"index.js", "throw new Error(\"broken\"); export default [];"}}), nullptr, error) == nullptr &&
 		   error.find("broken") != std::string::npos, "throws: " + error);
+	});
+
+	Test("users' modifier files load beside the built-in ones; those that can't are left out, saying why", []
+	{
+		const std::string user = Folder({
+			{"mine.js", "import { applyLimits } from \"untext/util.js\";\n"
+						"import { half } from \"./helper.js\";\n"
+						"export default { id: \"mine\", name: \"Mine\",\n"
+						"  glue(line) { for (const e of line.expansions) applyLimits(e); },\n"
+						"  pins(line) { return [{ at: \"start\", x: line.span.x0 }, { at: \"end\", x: line.span.x1 - half(0) }]; } };\n"},
+			{"helper.js", "export function half(x) { return x / 2; }\n"},
+			{"taken.js", "export default { id: \"justify\" };\n"},
+			{"broken.js", "export default {;\n"},
+			{"number.js", "export default 42;\n"},
+			{"later.js", "export default { id: \"later\", fitsLine() { return true; } };\n"},
+			{"escape.js", "import x from \"../outside.js\";\nexport default { id: \"escape\" };\n"},
+			{"zed.js", "export default { id: \"zed\", align() { return 1; } };\n"},
+			{"notes.txt", "not a modifier"},
+		});
+		messages.clear();
+		std::string error;
+		const std::shared_ptr<UtxScriptHost> host = UtxScriptHost::Load(directory, user, [](const std::string& message) { messages.push_back(message); }, error);
+		Ok(host != nullptr, "load: " + error);
+		if (host == nullptr) return;
+		const std::vector<std::string> ids = host->GetIDs();
+		Ok(ids.size() == 17 && ids[15] == "mine" && ids[16] == "zed", "the built-in ones, then the user's, by file name");
+		const auto logged = [](const std::string& file, const std::string& why)
+		{
+			for (const std::string& message : messages)
+			{
+				if (message.find(file) != std::string::npos && message.find(why) != std::string::npos)
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+		Ok(logged("taken.js", "is taken"), "an id already taken");
+		Ok(logged("broken.js", "SyntaxError"), "a file that can't load");
+		Ok(logged("number.js", "isn't a modifier"), "a default export that isn't a modifier");
+		Ok(logged("later.js", "doesn't call yet"), "a hook to come");
+		Ok(logged("escape.js", "isn't in the modifier files' folders"), "a module from elsewhere");
+		Ok(!logged("helper.js", "left out"), "a module for others to import isn't a problem");
+		Ok(logged("mine.js", "Loaded the user's modifier mine"), "what loaded");
+
+		// It works as a modifier: justified, pinned at both ends.
+		const UtxModifierStack stack = Scripted(host, {"mine"});
+		const UtxEvaluation evaluation = Set(stack, u"aa bb cc", false, 72.0);
+		Ok(evaluation.fits && evaluation.solution.kept.size() == 2, "pinned");
+		Near(evaluation.solution.xs.back() + 10.0, 72.0, "the last item ends at the span's end");
+		std::string info;
+		Ok(host->Describe("mine", info) && info.find("\"Mine\"") != std::string::npos, "described: " + info);
 	});
 
 	return Finish();

@@ -70,5 +70,9 @@ void UtxParagraphComposed(IParagraphComposer::RecomposeHelper* helper, const Utx
 	deletes; null if there is none. For a rebuild, whose helper has none. */
 const IWaxIterator* UtxNewWaxIterator(IComposeScanner* composeScanner);
 
+/** Forgets the line starts and paragraph states found: they are kept by
+	the modifiers' addresses, which new ones, loaded again, may have. */
+void UtxForgetReplays();
+
 #endif // __UtxReplay_h__
 // End, UtxReplay.h.

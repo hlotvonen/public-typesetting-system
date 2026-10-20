@@ -35,6 +35,16 @@ With the attribute not set, which is where every document starts, or with no mod
 
 The modifiers are the demo's own files, `../modifiers/*.js`, unchanged, run in QuickJS (`third_party/README.md`). The build copies them into the plug-in, `Untext.InDesignPlugin/Versions/A/Resources/modifiers`, and Untext loads `index.js` from there the first time a paragraph needs a modifier. So a change to a modifier file reaches InDesign with the next build and install, and a restart.
 
+**Your own modifiers** go in `~/Library/Application Support/Untext/modifiers/`, which Untext makes if it isn't there. Each `.js` file there is a module whose default export is a modifier, as the demo's are, and is loaded after the built-in ones, by file name; its modifier shows in the Add menu of the Untext panel and of Paragraph Style Options.
+
+- A file may import the others in that folder (`import { half } from "./helper.js"`) and the built-in modules as `untext/<file>` (`import { applyLimits } from "untext/util.js"`). Modules load from those two folders only.
+- A file with no default export is for the others to import.
+- One that can't load, whose default export isn't a modifier with an `id`, whose id is taken (built-in ones first, then by file name), or that has a hook Untext doesn't call yet is left out, and the log says why; the rest load.
+- **Reload Modifiers**, in the Untext panel's menu, loads the files again, changed and new ones too, composes every open document's text again with them, and updates the Add menus. No restart.
+- A document using a modifier this machine doesn't have sets its paragraphs with the rest of their stacks, and the log names it.
+
+The demo loads such files too: **Your modifier files** in its Modifier stack panel, chosen together so they can import each other.
+
 A modifier's `params` go over its defaults, as in the demo's stacks: `[{ "id": "space-axis", "params": { "position": 40 } }]`.
 
 The engine calls every hook the demo's modifiers have: `styleRuns`, `glue`, `align`, `pins`, `breakPenalty`, `lineEnd`, `lineSpan`, `lineStart`, `firstBaseline`, `placeLine` and `paragraphEnd`, with `ctx.isLastLine`, `ctx.span`, `ctx.text`, `ctx.nextText`, `ctx.lineIndex`, `ctx.lineState`, `ctx.state`, `ctx.frame`, `ctx.measure` and `ctx.style` (`fontSize` and `leading` at the paragraph's start, and `wordSpacing`). All 15 of the demo's modifiers run. A modifier with a hook the engine doesn't call (`paragraphStart`, `fitsLine`, which none of the demo's has) is left out, and the log says so.

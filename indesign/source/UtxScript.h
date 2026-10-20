@@ -41,6 +41,19 @@ public:
 	*/
 	static std::shared_ptr<UtxScriptHost> Load(const std::string& directory, const UtxScriptLog& log, std::string& error);
 
+	/** Loads index.js from the directory, then each .js file in the user's
+		directory, by name: users' own modifiers, beside the built-in ones.
+		Their files may import each other, and the built-in modules as
+		"untext/<file>" (e.g. "untext/util.js"); modules load from these two
+		folders only. A user's file with no default export is for others to
+		import. One that can't load, isn't a modifier, has an id already
+		taken or a hook the engine doesn't call yet is left out and logged;
+		the rest load.
+		@param userDirectory IN the folder of users' files; empty for none.
+	*/
+	static std::shared_ptr<UtxScriptHost> Load(const std::string& directory, const std::string& userDirectory,
+											   const UtxScriptLog& log, std::string& error);
+
 	/** @return the ids of the modifiers the files define, in their order. */
 	std::vector<std::string> GetIDs() const;
 

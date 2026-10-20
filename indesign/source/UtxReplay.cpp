@@ -75,6 +75,12 @@ namespace
 			fStarts[key] = at;
 		}
 
+		void Clear()
+		{
+			std::lock_guard<std::mutex> lock(fMutex);
+			fStarts.clear();
+		}
+
 	private:
 		std::mutex fMutex;
 		std::map<uint64, UtxLineStart> fStarts;
@@ -128,6 +134,12 @@ namespace
 				fStates.clear();
 			}
 			fStates[key] = state;
+		}
+
+		void Clear()
+		{
+			std::lock_guard<std::mutex> lock(fMutex);
+			fStates.clear();
 		}
 
 	private:
@@ -473,6 +485,14 @@ void UtxParagraphComposed(IParagraphComposer::RecomposeHelper* helper, const Utx
 		}
 		start += length;
 	}
+}
+
+/*
+*/
+void UtxForgetReplays()
+{
+	GetReplays().Clear();
+	GetParagraphStates().Clear();
 }
 
 /*

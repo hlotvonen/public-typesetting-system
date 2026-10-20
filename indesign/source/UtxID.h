@@ -38,6 +38,7 @@ DECLARE_PMID(kClassIDSpace, kUtxOpenDocResponderBoss, kUtxPrefix + 4)
 DECLARE_PMID(kClassIDSpace, kUtxPanelWidgetBoss, kUtxPrefix + 5)
 DECLARE_PMID(kClassIDSpace, kUtxStyleDialogPanelBoss, kUtxPrefix + 6)
 DECLARE_PMID(kClassIDSpace, kUtxStartupBoss, kUtxPrefix + 7)
+DECLARE_PMID(kClassIDSpace, kUtxActionComponentBoss, kUtxPrefix + 8)
 
 // InterfaceIDs:
 DECLARE_PMID(kInterfaceIDSpace, IID_IUTXSTYLEDIALOGOBSERVER, kUtxPrefix + 0)
@@ -58,9 +59,11 @@ DECLARE_PMID(kImplementationIDSpace, kUtxStyleDialogObserverImpl,			kUtxPrefix +
 DECLARE_PMID(kImplementationIDSpace, kUtxStyleWriterImpl,					kUtxPrefix + 10)
 DECLARE_PMID(kImplementationIDSpace, kUtxStyleDialogWatcherImpl,			kUtxPrefix + 11)
 DECLARE_PMID(kImplementationIDSpace, kUtxStartupImpl,						kUtxPrefix + 12)
+DECLARE_PMID(kImplementationIDSpace, kUtxActionComponentImpl,				kUtxPrefix + 13)
 
 // ActionIDs:
 DECLARE_PMID(kActionIDSpace, kUtxPanelWidgetActionID,		kUtxPrefix + 0)
+DECLARE_PMID(kActionIDSpace, kUtxReloadModifiersActionID,	kUtxPrefix + 1)
 
 // WidgetIDs:
 DECLARE_PMID(kWidgetIDSpace, kUtxPanelWidgetID,				kUtxPrefix + 0)
@@ -108,6 +111,7 @@ DECLARE_PMID(kWidgetIDSpace, kUtxStyleDialogPanelWidgetID,	kUtxPrefix + 14)
 #define kUtxPanelTitleKey					kUtxStringPrefix "kUtxPanelTitleKey"
 #define kUtxPanelPopupMenuNameKey			kUtxStringPrefix "kUtxPanelPopupMenuNameKey"
 #define kUtxAddKey							kUtxStringPrefix "kUtxAddKey"
+#define kUtxReloadModifiersKey				kUtxStringPrefix "kUtxReloadModifiersKey"
 
 // Data format version numbers for the PluginVersion resource
 #define kUtxCurrentMajorFormatNumber	RezLong(1)
