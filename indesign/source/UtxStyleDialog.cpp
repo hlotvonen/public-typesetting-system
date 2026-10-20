@@ -63,10 +63,14 @@
 	the style being edited: its UID (IUIDData), its IStyleInfo (name, Based
 	On) and its attributes (ITextAttributes). The panel reads the stack from
 	those attributes, and puts edits in them too, but the dialog doesn't save
-	them from there: on OK (kOKButtonWidgetID; Cancel does nothing), the panel
-	has an idle task write the stack to the style, after the dialog has made
-	its own changes, which would otherwise put the old stack back. A new
-	style has no UID yet: it is found by its name then.
+	them from there. So each edit is also written to the style at once, with
+	an edit style command: while the dialog is open, InDesign's dialog
+	command manager takes the commands fired, runs them at once with Preview
+	on, holds them until OK with it off, and undoes them on Cancel
+	(CDialogObserver.cpp). After the dialog, an idle task checks that the
+	style has the stack it should, the edited one after OK and the one it
+	had otherwise, and writes it if not. A new style has no UID yet: it is
+	written after OK only, found by its name.
 
 	Without those interfaces, the panel finds the style by the name in the
 	dialog's General panel (kStyleNameObserverWID).
@@ -74,7 +78,7 @@
 
 namespace
 {
-	/** A stack to write to a paragraph style after the dialog is done. */
+	/** A stack a paragraph style should have after the dialog is done. */
 	struct StyleWrite
 	{
 		/** The workspace (a document's, or the application's) the style is in. */
@@ -83,7 +87,7 @@ namespace
 		UID style = kInvalidUID;
 		std::string name;
 		std::string location;
-		/** The stack's JSON; empty to take it out of the style. */
+		/** The stack the style should have, as JSON; empty for none. */
 		std::string json;
 	};
 
@@ -132,10 +136,42 @@ namespace
 		}
 		return found;
 	}
+
+	/** The stack set in the style itself, not from its Based On; empty if none. */
+	std::string OwnStack(IDataBase* db, UID style)
+	{
+		InterfacePtr<ITextAttributes> attributes(db, style, IID_ITEXTATTRIBUTES);
+		InterfacePtr<const ITextAttrWideString> value(attributes != nil ? static_cast<const ITextAttrWideString*>(
+			attributes->QueryByClassID(kUtxModifiersAttrBoss, IID_ITEXTATTRWIDESTRING)) : nil);
+		std::string json;
+		if (value != nil)
+		{
+			StringUtils::ConvertWideStringToUTF8(value->GetString(), json);
+		}
+		return json;
+	}
+
+	/** Sets the style's stack; empty takes it out, so it takes its Based On style's. */
+	ErrorCode SetStack(IStyleInfo* style, const std::string& json)
+	{
+		WideString value;
+		StringUtils::ConvertUTF8ToWideString(json, value);
+		InterfacePtr<ITextAttrWideString> attribute(static_cast<ITextAttrWideString*>(
+			::CreateObject(kUtxModifiersAttrBoss, IID_ITEXTATTRWIDESTRING)));
+		if (attribute == nil)
+		{
+			return kFailure;
+		}
+		attribute->SetString(value);
+		InterfacePtr<ICommand> command(json.empty() ? Utils<IStyleUtils>()->CreateEditStyleCmd(style, nil, kUtxModifiersAttrBoss)
+													: Utils<IStyleUtils>()->CreateEditStyleCmd(style, attribute));
+		return command != nil ? CmdUtils::ProcessCommand(command) : kFailure;
+	}
 }
 
-/** Writes the stacks the dialog left, once, after the dialog's own changes.
-	On the session, so it outlives the dialog. */
+/** Checks the stacks the dialog left, once, after the dialog's own changes,
+	and writes those the style doesn't have. On the session, so it outlives
+	the dialog. */
 class UtxStyleWriter : public CIdleTask
 {
 public:
@@ -179,20 +215,15 @@ private:
 			UtxLog("Paragraph Style Options: no style \"%s\" to set the modifiers of\n", write.name.c_str());
 			return;
 		}
-		WideString value;
-		StringUtils::ConvertUTF8ToWideString(write.json, value);
-		InterfacePtr<ITextAttrWideString> attribute(static_cast<ITextAttrWideString*>(
-			::CreateObject(kUtxModifiersAttrBoss, IID_ITEXTATTRWIDESTRING)));
-		if (attribute == nil)
+		const std::string name = style->GetName().GetUTF8String();
+		if (UtxNormalStack(OwnStack(db, styleUID)) == UtxNormalStack(write.json))
 		{
+			UtxLog("Paragraph Style Options: \"%s\" has the modifiers it should\n", name.c_str());
 			return;
 		}
-		attribute->SetString(value);
-		InterfacePtr<ICommand> command(write.json.empty() ? Utils<IStyleUtils>()->CreateEditStyleCmd(style, nil, kUtxModifiersAttrBoss)
-														  : Utils<IStyleUtils>()->CreateEditStyleCmd(style, attribute));
-		const ErrorCode status = command != nil ? CmdUtils::ProcessCommand(command) : kFailure;
+		const ErrorCode status = SetStack(style, write.json);
 		UtxLog("Paragraph Style Options: %s the modifiers of \"%s\"%s\n", write.json.empty() ? "took out" : "set",
-			   style->GetName().GetUTF8String().c_str(), status == kSuccess ? "" : ": failed");
+			   name.c_str(), status == kSuccess ? "" : ": failed");
 	}
 };
 
@@ -213,7 +244,13 @@ public:
 	{
 		fView.Detach();
 		fView.Attach();
-		fEdited = false;
+		// The dialog may start its panels again; once edited, the style has
+		// the edit, so the stack it had is kept from before.
+		if (!fEdited)
+		{
+			fCommitted = false;
+			fOriginal.clear();
+		}
 		fStyle = kInvalidUID;
 		IWorkspace* workspace = context != nil ? context->GetContextWorkspace() : nil;
 		fWorkspace = workspace != nil ? ::GetUIDRef(workspace) : UIDRef();
@@ -246,6 +283,10 @@ public:
 		}
 		else
 		{
+			if (!fEdited)
+			{
+				fOriginal = OwnStack(fWorkspace.GetDataBase(), fStyle);
+			}
 			std::string from;
 			const std::string json = UtxStackOfStyle(fWorkspace.GetDataBase(), fStyle, &from);
 			std::string error;
@@ -268,35 +309,39 @@ public:
 		fView.EnableEditing(kTrue);
 	}
 
-	/** After OK: has the stack written to the style, once the dialog is done. */
+	/** After OK: has the style checked for the edited stack, once the dialog is done. */
 	void Commit(const WidgetID& widgetId)
 	{
 		if (!fEdited || widgetId != kOKButtonWidgetID)
 		{
 			return;
 		}
-		const std::vector<UtxModifierUse>& stack = fView.GetStack();
+		std::string json;
 		std::string error;
-		if (!stack.empty() && !UtxCheckModifierStack(stack, error))
+		if (!this->EditedStack(json, error))
 		{
 			UtxLog("Paragraph Style Options: the modifiers aren't kept: %s\n", error.c_str());
 			return;
 		}
-		StyleWrite write;
-		write.workspace = fWorkspace;
-		write.style = fStyle;
+		fCommitted = true;
 		InterfacePtr<IStyleInfo> info(this->QueryDialog<IStyleInfo>(IID_ISTYLEINFO));
-		write.name = info != nil ? info->GetName().GetUTF8String() : this->DialogStyleName(&write.location);
-		write.json = stack.empty() ? std::string() : UtxStackText(stack);
+		std::string location;
+		const std::string name = info != nil ? info->GetName().GetUTF8String() : this->DialogStyleName(&location);
+		this->Check(name, location, json);
+	}
+
+	/** As the dialog closes: without OK, has the style checked for the stack
+		it had, should an edit written live be left in it. */
+	void End()
+	{
+		UtxLog("Paragraph Style Options: closing%s\n", !fEdited ? "" : fCommitted ? " after OK" : " without OK");
+		if (fEdited && !fCommitted && fStyle != kInvalidUID)
 		{
-			std::lock_guard<std::mutex> lock(gWritesMutex);
-			gWrites.push_back(write);
+			InterfacePtr<IStyleInfo> style(fWorkspace.GetDataBase(), fStyle, UseDefaultIID());
+			this->Check(style != nil ? style->GetName().GetUTF8String() : std::string(), std::string(), fOriginal);
 		}
-		InterfacePtr<IIdleTask> task(GetExecutionContextSession(), IID_IUTXSTYLEWRITER);
-		if (task != nil)
-		{
-			task->InstallTask(0);
-		}
+		fEdited = false;
+		this->AutoDetach();
 	}
 
 	virtual void AutoAttach() {}
@@ -315,11 +360,73 @@ public:
 			{
 				this->SetInDialog();
 			}
-			fView.SetText(kUtxMessageWidgetID, "Set in the style when you click OK.");
+			this->WriteLive();
 		}
 	}
 
 private:
+	/** The stack edited, as JSON; empty for none.
+		@return false if it can't be kept, with why. */
+	bool EditedStack(std::string& json, std::string& error) const
+	{
+		const std::vector<UtxModifierUse>& stack = fView.GetStack();
+		if (!stack.empty() && !UtxCheckModifierStack(stack, error))
+		{
+			return false;
+		}
+		json = stack.empty() ? std::string() : UtxStackText(stack);
+		return true;
+	}
+
+	/** Writes the edit to the style now, through the dialog's command
+		manager, so Preview shows it and Cancel undoes it. A new style is
+		written after OK only. */
+	void WriteLive()
+	{
+		InterfacePtr<IStyleInfo> style(fWorkspace.GetDataBase(), fStyle, UseDefaultIID());
+		if (style == nil)
+		{
+			fView.SetText(kUtxMessageWidgetID, "A new style: set in it when you click OK.");
+			return;
+		}
+		std::string json;
+		std::string error;
+		if (!this->EditedStack(json, error))
+		{
+			fView.SetText(kUtxMessageWidgetID, "Not kept: " + error);
+			return;
+		}
+		if (UtxNormalStack(OwnStack(fWorkspace.GetDataBase(), fStyle)) == UtxNormalStack(json))
+		{
+			return;
+		}
+		const ErrorCode status = SetStack(style, json);
+		UtxLog("Paragraph Style Options: wrote the edit to \"%s\" live%s\n", style->GetName().GetUTF8String().c_str(),
+			   status == kSuccess ? "" : ": failed");
+		fView.SetText(kUtxMessageWidgetID, status == kSuccess ? "Kept when you click OK; Preview shows it."
+															 : "Couldn't be written: set in the style when you click OK.");
+	}
+
+	/** Has the style checked for the stack, after the dialog. */
+	void Check(const std::string& name, const std::string& location, const std::string& json)
+	{
+		StyleWrite write;
+		write.workspace = fWorkspace;
+		write.style = fStyle;
+		write.name = name;
+		write.location = location;
+		write.json = json;
+		{
+			std::lock_guard<std::mutex> lock(gWritesMutex);
+			gWrites.push_back(write);
+		}
+		InterfacePtr<IIdleTask> task(GetExecutionContextSession(), IID_IUTXSTYLEWRITER);
+		if (task != nil)
+		{
+			task->InstallTask(0);
+		}
+	}
+
 	/** The dialog's interface, from the panel's parents. */
 	template <class T>
 	T* QueryDialog(const PMIID& iid) const
@@ -347,6 +454,10 @@ private:
 		if (value != nil)
 		{
 			StringUtils::ConvertWideStringToUTF8(value->GetString(), json);
+		}
+		if (!fEdited)
+		{
+			fOriginal = fStyle != kInvalidUID ? OwnStack(fWorkspace.GetDataBase(), fStyle) : std::string();
 		}
 		std::string message;
 		if (json.empty())
@@ -422,14 +533,18 @@ private:
 	UIDRef fWorkspace;
 	UID fStyle = kInvalidUID;
 	bool fEdited = false;
-	/** Edited in the dialog's attributes, which the dialog saves. */
+	/** OK was clicked, with the edit kept. */
+	bool fCommitted = false;
+	/** The stack the style had itself, as JSON, put back without OK. */
+	std::string fOriginal;
+	/** Edited in the dialog's attributes, as well as in the style. */
 	bool fInDialog = false;
 };
 
 CREATE_PMINTERFACE(UtxStyleDialogObserver, kUtxStyleDialogObserverImpl)
 
-/** The panel's controller: starts its observer when the dialog opens, and
-	has it keep the stack on OK. */
+/** The panel's controller: starts its observer when the dialog opens, has
+	it keep the stack on OK, and ends it as the dialog closes. */
 class UtxStyleDialogController : public CDialogController
 {
 public:
@@ -465,7 +580,7 @@ public:
 		UtxStyleDialogObserver* observer = this->Observer();
 		if (observer != nullptr)
 		{
-			observer->AutoDetach();
+			observer->End();
 		}
 	}
 
