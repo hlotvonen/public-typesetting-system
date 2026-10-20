@@ -355,7 +355,7 @@ public:
 
 	virtual void Update(const ClassID& change, ISubject* subject, const PMIID& protocol, void* data)
 	{
-		if (fView.Update(change, subject, protocol) == UtxStackView::kChanged)
+		if (fView.Update(change, subject, protocol, data) == UtxStackView::kChanged)
 		{
 			fEdited = true;
 			if (fInDialog)

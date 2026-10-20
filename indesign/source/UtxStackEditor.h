@@ -31,6 +31,8 @@ struct UtxParamInfo
 	double min = 0.0;
 	bool hasMax = false;
 	double max = 0.0;
+	/** How far an arrow key moves a number: its step; 1 without one. */
+	double step = 1.0;
 	/** A select's options: value and label. */
 	std::vector<std::pair<std::string, std::string>> options;
 };
@@ -99,6 +101,11 @@ public:
 		@return false if it isn't taken.
 	*/
 	bool SetParam(int row, const std::string& key, const std::string& text, std::string& error);
+
+	/** @return a number param's text moved by steps of its step, within its
+		range, from text, or from its value if text isn't a number; empty if
+		the param isn't a number. */
+	std::string Nudged(int row, const std::string& key, const std::string& text, int steps) const;
 
 private:
 	const UtxParamInfo* ParamOf(int row, const std::string& key) const;

@@ -1,0 +1,268 @@
+# Writing a modifier
+
+A modifier changes how Untext sets a paragraph's lines: how far word spaces may stretch, where lines sit, where they may break, how wide they are. It is one JavaScript file. Untext for InDesign and the web demo run the same files, and the built-in modifiers in this folder are written the same way, so any of them is an example to start from.
+
+You need nothing but the file. What it imports from Untext (`untext/util.js`, the built-in modifiers) comes with Untext. This guide comes with it too: Untext for InDesign puts a copy, `Writing a modifier.md`, in the folder your modifiers go in (below), and replaces it with each new version.
+
+## Your first modifier
+
+Save this as `last-right.js`:
+
+```js
+import { applyLimits, isWordSpace } from "untext/util.js";
+
+// Justified, with each paragraph's last line flush right.
+export default {
+  id: "last-right",
+  name: "Last line right",
+
+  glue(line) {
+    for (const e of line.expansions) {
+      applyLimits(e);
+      if (isWordSpace(e)) e.overstretch = true;
+    }
+  },
+
+  align() {
+    return 1;
+  },
+
+  pins(line, ctx) {
+    if (ctx.isLastLine) return [];
+    return [{ at: "start", x: line.span.x0 }, { at: "end", x: line.span.x1 }];
+  },
+};
+```
+
+- `glue` lets every word space (and letter spacing and glyph scaling, if the paragraph's Justification settings allow them) shrink and stretch as far as those settings allow. `overstretch` lets word spaces stretch further when that's not enough, so every line is justified. Without it, a line that can't be justified within the settings stays ragged, as with Semi justify.
+- `pins` holds the line's start at the left edge and its end at the right edge, so the spaces stretch to fill it: justified. Not on the last line, which gets no pins.
+- `align` places a line no pin holds: 0 is flush left, 0.5 centered, 1 flush right. Here that's the last line.
+
+**In InDesign:** put the file in `~/Library/Application Support/Untext/modifiers/` (in the Finder, Go › Go to Folder…). Untext makes that folder the first time InDesign starts with it. Restart InDesign, or choose **Reload Modifiers** from the Untext panel's menu, and "Last line right" is in the Add menu of the Untext panel (Window › Untext) and of Paragraph Style Options › Untext. After you change the file, Reload Modifiers again: text using it is set again with the change.
+
+**In the demo:** choose the file with **Your modifier files**, in the Modifier stack panel. It joins the stack, switched off; turn it on. Choosing the file again after a change loads it again.
+
+## The file
+
+- Its default export is the modifier: an object with an `id`, and a `name` for menus (the id if left out), `params` and hooks. Every key but `id` is optional.
+- The `id` is how documents and paragraph styles refer to it, so keep it once you use it. It must not be one already taken: the built-in modifiers' ids (below), or another of your files'. Files load in file name order, and the first with an id keeps it.
+- It may import the built-in modules as `untext/<file>` and your other files in the same folder as `./<file>`, and nothing else: no packages, no URLs, no subfolders. In the demo, choose the files it imports along with it.
+- A file with no default export isn't a modifier; it's for the others to import (shared helpers, a name, a table).
+- A file that can't load, whose default export isn't an object with an `id`, whose id is taken, or that has a hook Untext for InDesign doesn't call yet (`paragraphStart`, `fitsLine`) is left out, and the rest load. The demo says why under the file input; InDesign writes it to its log (below).
+
+The built-in ids: `center`, `justify`, `semi-justify`, `alternate-rag`, `space-axis`, `sentence-justify`, `continue-x`, `alternate-justify`, `letter-axis`, `mesostic`, `tex-justify`, `short-words`, `run-in`, `cascade`, `pattern-size`.
+
+## Settings
+
+`params` declares the modifier's settings. The Untext panel, Paragraph Style Options and the demo make a field for each, and every hook gets their values as its last argument, with the defaults filled in.
+
+```js
+params: {
+  amount: { type: "number", default: 50, min: 0, max: 100, step: 1, label: "Amount (%)" },
+  lastLine: { type: "boolean", default: false, label: "Last line too" },
+  mark: { type: "text", default: "¶", label: "Mark" },
+  side: {
+    type: "select", default: "left", label: "Side",
+    options: [{ value: "left", label: "Left" }, { value: "right", label: "Right" }],
+  },
+},
+
+align(line, ctx, params) {
+  return params.side === "right" ? 1 : 0;
+},
+```
+
+In InDesign, a number outside `min` and `max` isn't taken, and a setting left at its default isn't stored with the document, so changing a default in your file changes the paragraphs that use it.
+
+## How a line is set
+
+Untext tries lines of different lengths for each line of a paragraph and keeps the best ones (one at a time, or the best set of breaks for the whole paragraph, as the paragraph's composer setting says). For each line it tries, it asks the modifiers about it, in their order in the stack:
+
+1. **Glue:** how far each space may shrink and stretch. A line starts with every space at its desired width, none able to change: ragged.
+2. **Align:** where the line sits if nothing holds it in place.
+3. **Pins:** points of the line held at an x, such as its start at the left edge and its end at the right. The spaces between two pins shrink or stretch to fit.
+
+Untext then works out the positions, and how bad the line is: its **cost** goes up the further its spaces stretch or shrink, and with ragged space left over. Pins that can't be met, with the spaces only able to go so far, are dropped, and the line costs a lot more. That's how semi-justify works: it pins both ends, and a line that can't be justified within the Justification settings stays ragged.
+
+Modifiers don't move glyphs themselves. Because they only describe the line, several of them combine: one sets how spaces stretch, another where lines sit, a third where they may break.
+
+## Hooks
+
+Each hook is called with what it's about, then `ctx` (below), then `params`. Implement only the ones you need.
+
+| Hook | Called | Returns |
+| --- | --- | --- |
+| `glue(line, ctx, params)` | For each line tried | Nothing. Sets `shrink` and `stretch` of `line.expansions` |
+| `align(line, ctx, params)` | For each line tried, after `glue` | 0 to 1: where the line sits when no pin holds it. The first modifier in the stack to return a number wins |
+| `pins(line, ctx, params)` | For each line tried, after `align` | A list of pins. Each modifier's list is kept or dropped as a whole; an earlier modifier's wins over a later one's |
+| `breakPenalty(candidate, ctx, params)` | For each line tried, about the break at its end | A number added to the break's cost. 10000 or more forbids it, unless nothing else fits |
+| `lineSpan(span, items, ctx, params)` | Before each line is tried | A new `{ x0, x1 }`: where the line may go across the frame. `items` are the paragraph's items still to set |
+| `lineStart(ctx, params)` | Before each line is tried | `{ text, space }`: text drawn at the line's start, such as a mark, then a fixed space. The first one returned wins |
+| `lineEnd(line, ctx, params)` | After a line is worked out | An object: the next line's `ctx.lineState` |
+| `firstBaseline(baseline, ctx, params)` | Once, before the paragraph's first line | The first line's baseline. In InDesign only a move down is followed |
+| `styleRuns(runs, ctx, params)` | Once, before the paragraph is measured | Runs of the text, `{ start, end, fontSize, leading }`, with sizes changed |
+| `placeLine(line, ctx, params)` | For each line kept, once the paragraph's lines are chosen | Nothing. May write `line.meta` |
+| `paragraphEnd(lines, ctx, params)` | Once, after the paragraph's last line | An object: the next paragraph's `ctx.state` |
+| `paragraphStart(ctx, params)`, `fitsLine(line, ctx, params)` | Demo only, for now | |
+
+When several modifiers have the same hook, each is called in stack order: `glue` hooks work on the same expansions, one after another; `lineSpan` and `styleRuns` each get the one before's result; `lineEnd` and `paragraphEnd` results are merged.
+
+### The line
+
+| Field | |
+| --- | --- |
+| `items` | The glyphs and spaces on the line, in order: `{ char, width, isSpace, x }`. `char` is the index in `ctx.text`, -1 for a hyphen or `lineStart` text Untext added. `x` is set once the line is worked out (in `lineEnd`, `placeLine` and `paragraphEnd`) |
+| `expansions` | What can shrink and stretch, below |
+| `span` | `{ x0, x1 }`: where the line goes, in the frame's coordinates |
+| `naturalWidth` | The line's width with every expansion at its natural width, trailing spaces left out |
+| `align` | The `align` result |
+| `baseline` | Its baseline |
+| `pins`, `cost`, `penalty`, `fitness` | Once worked out: the pins kept, how bad the line is, its break's penalty, and TeX's fitness class (0 tight, 1 decent, 2 loose, 3 very loose) |
+| `meta` | Notes for later hooks, such as `paragraphEnd`. The demo shows them over the line |
+
+An **expansion** is a space that can change width:
+
+| Field | |
+| --- | --- |
+| `kind` | `"space"` (between words), `"letter"` (letter spacing, between two letters), `"glyph"` (a glyph's own width, by glyph scaling or a width axis) or `"indent"` (after `lineStart` text). `glue` may set a word space's kind to `"sentence"`, or another name of your own, for later modifiers to tell apart |
+| `after`, `count` | It follows `items[after]` and holds the `count` items after that (a word space's spaces, a glyph) |
+| `natural` | Its width before it shrinks or stretches |
+| `shrink`, `stretch` | How much narrower or wider it may get, in points. 0 at first. `stretch` may be `Infinity` |
+| `limits` | `{ shrink, stretch }`: what the Justification settings allow. `applyLimits(e)` copies them |
+| `priority` | Lower priorities change first: word spaces 0, letter spacing 1, glyphs 2 and 3 |
+| `more` | Further parts that change after the first, each `{ priority, shrink, stretch }`: a glyph's scaling after its width axis. `applyLimits` sets them too |
+| `overstretch` | `true` lets it stretch past `stretch` when nothing else is left, at a high cost, rather than give up the pins. Justify sets it on word spaces |
+
+A **pin**: `{ at, x }`, with `at` one of `"start"`, `"end"`, `"expansion"` (with `expansion`, an index in `line.expansions`; its center is held) or `"item"` (with `item`, an index in `line.items`; its center). `required: true` makes the line not fit at all unless the pin is met, instead of dropping it.
+
+A **break candidate**, for `breakPenalty`: `{ kind, char, penalty }`, `penalty` being its own (a hyphen's, from the Hyphenation settings). `kind` is `"space"`, `"hyphen"` or `"end"` (the paragraph's end); in InDesign also `"line-end"` (a forced line break) and `"inside"` (inside a word, when nothing else fits). `char` is where the next line would start in `ctx.text`.
+
+With `ctx.startChar`, where the line starts, a penalty of 10000 makes a limit:
+
+```js
+// Flush left, ragged right, with no line longer than a number of characters.
+export default {
+  id: "max-chars",
+  name: "Max characters per line",
+
+  params: {
+    maxChars: { type: "number", default: 75, min: 1, max: 1000, step: 1, label: "Max characters" },
+  },
+
+  // Forbids a break that makes the line longer than maxChars. Spaces inside
+  // the line count, those at its start and end don't; an added hyphen does.
+  breakPenalty(candidate, ctx, params) {
+    let count = Array.from(ctx.text.slice(ctx.startChar, candidate.char).trim()).length;
+    if (candidate.kind === "hyphen") count += 1;
+    return count > params.maxChars ? 10000 : 0;
+  },
+};
+```
+
+`Array.from` counts characters, not UTF-16 code units, so an emoji counts once.
+
+### ctx
+
+| Field | |
+| --- | --- |
+| `text` | The paragraph's text |
+| `nextText` | The next paragraph's text, or `null` for the story's last |
+| `lineIndex` | The line's number in the paragraph, from 0 |
+| `startChar` | Where the line starts in `ctx.text`, so `ctx.text.slice(ctx.startChar, candidate.char)` is the line's text up to a break. 0 in `styleRuns` and `firstBaseline`; the last line's in `paragraphEnd` |
+| `isLastLine` | Whether it's the paragraph's last line. Not known in `lineSpan` and `lineStart` |
+| `span` | The line's span (also `line.span`) |
+| `frame` | `{ x, y, width, height }`: the frame (or column) the text is in. Lines are narrower by the paragraph's indents: a line's own room is `ctx.span` |
+| `style` | The paragraph's `fontSize` and `leading` (a number, or `"auto"`); its Justification settings: `wordSpacing`, `letterSpacing` and `glyphScaling`, each `{ min, desired, max }`, in fractions (word spacing 0.8, 1, 1.33 is 80%, 100%, 133%); and its `indents`, below |
+| `measure(text)` | The width of some text in the paragraph's font and size, for checking whether something fits. Spaces are at their plain width and letters unspaced and unscaled, so it matches the line only while desired word spacing is 100%, letter spacing 0% and glyph scaling 100% |
+| `lineState` | What the line before returned from `lineEnd`; `{}` on a paragraph's first line |
+| `state` | What the paragraph before returned from `paragraphEnd`; `{}` at the story's start |
+
+`ctx.style.indents` is `{ left, right, firstLine }`, in points, as in the Paragraph panel: `left` and `right` come off every line, and `firstLine` more off the first line's left (negative for a hanging first line). Hooks that run before there are lines, such as `styleRuns`, have no `ctx.span`, so they work a line's width out from these:
+
+```js
+const { left, right, firstLine } = ctx.style.indents;
+const widthOf = (lineIndex) => ctx.frame.width - left - right - (lineIndex === 0 ? firstLine : 0);
+```
+
+That's the width with nothing in the way; text wrap, and other modifiers' `lineSpan`, can make lines narrower still.
+
+`lineState` and `state` are how a modifier remembers something: there's no access to other lines, which aren't final while a line is tried, and no globals (below). Keep them plain data (numbers, strings, lists and objects of those); Untext saves them as JSON.
+
+```js
+// Every other paragraph's lines flush right.
+export default {
+  id: "every-other",
+  name: "Every other paragraph right",
+
+  align(line, ctx) {
+    return (ctx.state.everyOther ?? 0) % 2 === 1 ? 1 : 0;
+  },
+
+  paragraphEnd(lines, ctx) {
+    return { everyOther: (ctx.state.everyOther ?? 0) + 1 };
+  },
+};
+```
+
+Name the keys after your modifier: every modifier's results are merged into the one `state` and `lineState`.
+
+## util.js
+
+`import { applyLimits, isWordSpace } from "untext/util.js";`
+
+| Export | |
+| --- | --- |
+| `applyLimits(expansion, { shrink, stretch })` | Lets an expansion shrink and stretch as far as the Justification settings allow. `{ stretch: false }` lets it only shrink |
+| `isWordSpace(expansion)` | Whether it's a space between words (kind `"space"` or `"sentence"`), not letter spacing or a glyph |
+| `lastVisible(line)` | The index of the line's last item that isn't a trailing space, or -1 |
+| `inkExtent(line)` | `{ left, right }`: the x of the line's first and last visible items' edges, once worked out; `null` for an empty line |
+| `naturalCenters(line)` | Every visible item's and expansion's center at natural width, from the line's start, as `{ item, center }` or `{ expansion, center }`: for choosing what to pin |
+| `axisOf(line, params)`, `AXIS_POSITION` | A position across the span from `params.position` (0 to 100%) as `{ fraction, x }`, and the setting for it, as the axis modifiers use |
+| `restyle(runs, start, end, attributes)` | For `styleRuns`: the runs with the text from `start` to `end` given `attributes`, such as `{ fontSize: 24 }` |
+| `RUN_LEADING`, `leadingFor(params)` | For `styleRuns`: a setting for the leading of resized text, auto or the paragraph's, and the attributes it gives |
+
+## Building on a built-in modifier
+
+A built-in modifier is an object like yours, so you can import it and change part of it:
+
+```js
+import semiJustify from "untext/semi-justify.js";
+
+// Semi-justify, with the ragged lines centered.
+export default { ...semiJustify, id: "semi-center", name: "Semi justify, centered", align: () => 0.5 };
+```
+
+Or use it beside yours in the stack: put Justify first and your modifier after it, and yours only needs what's different.
+
+## Rules
+
+- **Same input, same output.** Untext calls hooks many times, in any order, for lines it may not keep, and again when the text is set again. No randomness, no clocks, no counters or caches kept between calls in the file. What carries over goes through `lineState` and `state`.
+- **No browser or system.** Hooks run in plain JavaScript: no DOM, no `fetch`, no files, no timers.
+- **Change only what the hook is for.** `glue` may change expansions' `natural`, `shrink`, `stretch`, `more`, `priority`, `overstretch` and `kind`; `placeLine` may write `line.meta`; `lineSpan` and `styleRuns` return new spans and runs. The other hooks only read what they're given and return something.
+- **Be quick.** `glue`, `align`, `pins` and `breakPenalty` run for every line tried, several per line set, each time the text is set again (in InDesign, as you drag a frame). A loop over the line's expansions is fine; searching the whole paragraph's text on every call isn't.
+- **Errors.** In InDesign, a hook that throws is skipped (and logged once), and one that runs for more than a second is stopped. In the demo, the error shows in place of the text.
+
+## When something's wrong
+
+In InDesign, turn the log on:
+
+```
+touch ~/Library/Logs/Untext.log
+```
+
+It says which of your files loaded ("Loaded the user's modifier …"), which were left out and why ("A user's modifier file is left out, …"), and any hook that threw, with its error. `rm ~/Library/Logs/Untext.log` turns it off.
+
+The demo shows problems loading a file under the file input, and a hook's error in place of the text (and in the browser's console). Its Overlays draw each line's pins, slack (ragged space left over) and `meta` over the text, which shows what your hooks did; it's the quickest place to try a modifier.
+
+A document using a modifier that isn't on this computer sets its paragraphs with the rest of their stacks, and the log names it.
+
+## In InDesign and in the demo
+
+The same file runs in both. Untext for InDesign gives hooks a little less, for now:
+
+- Items have only `char`, `width`, `isSpace` and `x`. The demo's also have the glyph, font, size, ascent and descent.
+- `ctx.style` has the size, leading, Justification settings and indents; the demo's also has the font, hyphenation and composer settings. There's no `ctx.paragraphIndex`.
+- `ctx.measure` doesn't kern, and measures in the paragraph's first font.
+- `paragraphStart` and `fitsLine` aren't called; a file with them is left out.
+- `styleRuns` changes the size text is set and drawn at, not its own attributes: the Character panel still shows its size.
+- A move of `firstBaseline` up, onto lines already used, is ignored.

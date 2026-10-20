@@ -81,6 +81,60 @@ test("a break penalty of 10000 forbids the break unless nothing else fits", () =
   assert.equal(lineText(text, bound[1]), "a bb");
 });
 
+// No line over max characters, trailing spaces left out, from ctx.startChar.
+const maxChars = (max) => ({
+  id: `max-chars-${max}`,
+  breakPenalty(candidate, ctx) {
+    return ctx.text.slice(ctx.startChar, candidate.char).trimEnd().length > max ? 10000 : 0;
+  },
+});
+
+test("forbidden breaks don't count toward the paragraph composer's shorter lines", () => {
+  // Every break near the frame's width is forbidden, the ones well before allowed.
+  registry["max-chars-7"] = maxChars(7);
+  const text = "aaa bbb ccc ddd eee fff ggg hhh iii jjj kkk lll";
+  for (const composer of ["single-line", "paragraph"]) {
+    const lines = setLines(text, { width: 1000, composer, modifiers: ["max-chars-7"] });
+    assert.deepEqual(lines.map((l) => lineText(text, l)), ["aaa bbb", "ccc ddd", "eee fff", "ggg hhh", "iii jjj", "kkk lll"], composer);
+  }
+});
+
+test("indents come off each line's span, the first line's indent off the first line's; ctx.style has them", () => {
+  const seen = [];
+  registry["indents"] = { id: "indents", styleRuns(runs, ctx) { seen.push(ctx.style.indents); } };
+  const text = "aaa bbb ccc ddd eee fff";
+  for (const composer of ["single-line", "paragraph"]) {
+    const lines = setLines(text, { composer, indents: { left: 10, right: 5, firstLine: 20 }, modifiers: ["indents"] });
+    assert.deepEqual(lines.map((l) => [l.span.x0, l.span.x1]), [[30, 95], [10, 95], [10, 95]], composer);
+    assert.equal(lines[0].items[0].x, 30, composer);
+  }
+  assert.deepEqual(seen.at(-1), { left: 10, right: 5, firstLine: 20 });
+  // A negative first line indent hangs the first line out.
+  const hanging = setLines(text, { indents: { left: 20, firstLine: -20 } });
+  assert.deepEqual(hanging.map((l) => l.span.x0), [0, 20, 20]);
+});
+
+test("ctx.startChar is where the line starts in the text, in every line's hooks", () => {
+  const seen = [];
+  registry["start-char"] = {
+    id: "start-char",
+    lineSpan(span, items, ctx) { seen.push(["lineSpan", ctx.startChar, items[0].char]); },
+    glue(line, ctx) { seen.push(["glue", ctx.startChar, line.items[0].char]); },
+    lineEnd(line, ctx) { seen.push(["lineEnd", ctx.startChar, line.items[0].char]); },
+    placeLine(line, ctx) { line.meta.startChar = ctx.startChar; },
+    paragraphEnd(lines, ctx) { seen.push(["paragraphEnd", ctx.startChar, lines.at(-1).items[0].char]); },
+  };
+  const text = "aaaa bbbbbbbbbb";
+  for (const composer of ["single-line", "paragraph"]) {
+    seen.length = 0;
+    const lines = setLines(text, { composer, hyphenate: () => [10], hyphenation: { enabled: true }, modifiers: ["start-char"] });
+    assert.deepEqual(lines.map((l) => lineText(text, l)), ["aaaa bbbbb-", "bbbbb"], composer);
+    assert.deepEqual(lines.map((l) => l.meta.startChar), [0, 10], composer);
+    assert.ok(seen.length > 4, composer);
+    for (const [hook, startChar, first] of seen) assert.equal(startChar, first, `${composer} ${hook}`);
+  }
+});
+
 // TeX's demerits for a paragraph's lines, as the paragraph composer counts
 // them.
 function demerits(lines) {

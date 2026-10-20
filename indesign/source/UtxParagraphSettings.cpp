@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <dlfcn.h>
+#include <fstream>
 #include <sys/stat.h>
 #include <mutex>
 #include <set>
@@ -61,9 +62,20 @@ namespace
 		return slash == std::string::npos ? std::string() : binary.substr(0, slash) + "/Resources/modifiers";
 	}
 
+	/** The file's contents, or empty if it can't be read. */
+	std::string ReadFile(const std::string& path)
+	{
+		std::ifstream in(path, std::ios::binary);
+		std::ostringstream out;
+		out << in.rdbuf();
+		return out.str();
+	}
+
 	/** The folder of the user's own modifier files,
-		~/Library/Application Support/Untext/modifiers, made if it isn't there. */
-	std::string UserModifierFolder()
+		~/Library/Application Support/Untext/modifiers, made if it isn't there,
+		with the plug-in's guide to writing them in it, "Writing a modifier.md",
+		replaced when it differs. */
+	std::string UserModifierFolder(const std::string& modifierFolder)
 	{
 		const char* home = ::getenv("HOME");
 		if (home == nullptr)
@@ -74,6 +86,12 @@ namespace
 		::mkdir(folder.c_str(), 0755);
 		folder += "/modifiers";
 		::mkdir(folder.c_str(), 0755);
+		const std::string guide = ReadFile(modifierFolder + "/README.md");
+		const std::string copy = folder + "/Writing a modifier.md";
+		if (!guide.empty() && ReadFile(copy) != guide)
+		{
+			std::ofstream(copy, std::ios::binary | std::ios::trunc) << guide;
+		}
 		return folder;
 	}
 
@@ -81,7 +99,7 @@ namespace
 	std::shared_ptr<UtxScriptHost> LoadScriptHost()
 	{
 		const std::string folder = ModifierFolder();
-		const std::string userFolder = UserModifierFolder();
+		const std::string userFolder = UserModifierFolder(folder);
 		std::string error;
 		std::shared_ptr<UtxScriptHost> host = UtxScriptHost::Load(folder, userFolder, [](const std::string& message)
 		{
@@ -394,7 +412,8 @@ namespace
 			key << "|" << run.start << " " << run.end << " " << run.fontSize << " " << run.leading << " " << run.autoLeading;
 		}
 		key << "|" << settings.state << "|" << settings.frame.x << " " << settings.frame.y << " " << settings.frame.width << " "
-			<< settings.frame.height << "|" << settings.hasNextText << "|";
+			<< settings.frame.height << "|" << settings.style.indents.left << " " << settings.style.indents.right << " "
+			<< settings.style.indents.firstLine << "|" << settings.hasNextText << "|";
 		const std::u16string& next = settings.nextText;
 		key.write(reinterpret_cast<const char*>(settings.text.data()), settings.text.size() * sizeof(char16_t));
 		key << "|";
@@ -820,6 +839,13 @@ bool16 UtxGetParagraphStack(IComposeScanner* composeScanner, TextIndex index, Te
 		settings.style.fontSize = ::ToDouble(startStyle->GetPointSize());
 		settings.style.leading = ::ToDouble(startStyle->GetLeading());
 		settings.style.autoLeading = startStyle->UseAutoLeading();
+		InterfacePtr<ICompositionStyle> startComposition(startStyle, UseDefaultIID());
+		if (startComposition != nil)
+		{
+			settings.style.indents.left = ::ToDouble(startComposition->IndentLeftBody());
+			settings.style.indents.right = ::ToDouble(startComposition->IndentRightBody());
+			settings.style.indents.firstLine = ::ToDouble(startComposition->IndentLeftFirst());
+		}
 	}
 	InterfacePtr<ICompositionStyle> compositionStyle(drawingStyle, UseDefaultIID());
 	if (settings.stack.empty() && compositionStyle != nil)

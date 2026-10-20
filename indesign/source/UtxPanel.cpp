@@ -58,7 +58,7 @@ public:
 
 	virtual void Update(const ClassID& change, ISubject* subject, const PMIID& protocol, void* data)
 	{
-		const UtxStackView::Result result = fView.Update(change, subject, protocol);
+		const UtxStackView::Result result = fView.Update(change, subject, protocol, data);
 		if (result == UtxStackView::kChanged)
 		{
 			this->Apply();

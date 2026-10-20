@@ -223,10 +223,12 @@ namespace
 
 	/** The tentative lines the paragraph composer considers from one break:
 		the longest that fits and up to kShorterLines shorter ones, those with
-		a cost within tolerance at an allowed break. If none is within
-		tolerance, all of them, as in TeX's final pass; if every break is
-		forbidden, the longest. If none fits, the slot left empty where it may
-		be, else the line that overflows. A line taller than its slot's row
+		a cost within tolerance at an allowed break. Forbidden breaks don't
+		count toward them, so a modifier that forbids every break near the
+		span's width (a limit on characters) gets the allowed ones before.
+		If none is within tolerance, all of them, as in TeX's final pass; if
+		every break is forbidden, the longest. If none fits, the slot left
+		empty where it may be, else the line that overflows. A line taller than its slot's row
 		was asked for is fitted again where paragraph.refit says. A line that
 		dropped pins (semi-justify's ragged lines) isn't one if a longer
 		allowed line costs no more: pins are dropped when longer lines are
@@ -304,7 +306,7 @@ namespace
 		};
 		std::vector<TentativeLine> accepted;
 		std::vector<TentativeLine> fitting;
-		for (int n = longest; n >= 0 && longest - n <= kShorterLines; n--)
+		for (int n = longest, allowed = 0; n >= 0 && allowed <= kShorterLines; n--)
 		{
 			if (!fits(n))
 			{
@@ -314,6 +316,7 @@ namespace
 			{
 				continue;
 			}
+			allowed++;
 			const UtxSolution& solution = evaluate(n).solution;
 			if (!solution.dropped.empty() &&
 				std::any_of(fitting.begin(), fitting.end(),

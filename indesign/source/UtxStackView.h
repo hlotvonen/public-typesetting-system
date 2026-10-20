@@ -18,6 +18,15 @@ class IDataBase;
 class IObserver;
 class ISubject;
 
+/** An Up or Down arrow key in a param's field (UtxEditBox.cpp), sent to its
+	observers as kUtxNudgeMessage: steps, from the field's number, and
+	whether the view took it, which it does for a number param. */
+struct UtxNudge
+{
+	int steps = 0;
+	bool handled = false;
+};
+
 /** Shows a stack in a panel and turns its controls' changes into edits:
 	a row per modifier (a checkbox with its name, Edit, ↑, ↓, ×), the
 	edited row's params, and an Add menu and button. The panel has the
@@ -63,8 +72,9 @@ public:
 		kChanged
 	};
 
-	/** Passes on an observer's Update for one of the view's controls. */
-	Result Update(const ClassID& change, ISubject* subject, const PMIID& protocol);
+	/** Passes on an observer's Update for one of the view's controls.
+		@param data IN the Update's data: a UtxNudge for kUtxNudgeMessage. */
+	Result Update(const ClassID& change, ISubject* subject, const PMIID& protocol, void* data = nil);
 
 private:
 	IControlView* Find(const WidgetID& id) const;
@@ -82,6 +92,7 @@ private:
 	Result Clicked(const WidgetID& id);
 	Result Toggled(const WidgetID& id, bool on);
 	Result ParamChanged(const WidgetID& id, const std::string& text);
+	Result Nudged(IControlView* view, UtxNudge& nudge);
 	Result Chose(const WidgetID& id, IControlView* view);
 
 	IPMUnknown* fPanel;

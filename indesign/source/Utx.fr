@@ -194,6 +194,19 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		}
 	},
 
+	/** A param's field: a text edit box whose Up and Down arrow keys step
+		a number param, by its step, or 10 with Shift.
+		@see UtxEditBox.cpp
+	*/
+	Class
+	{
+		kUtxEditBoxWidgetBoss,
+		kTextEditBoxWidgetBoss,
+		{
+			IID_IEVENTHANDLER, kUtxEditBoxEventHandlerImpl,
+		}
+	},
+
 	/** The Untext panel menu's actions: Reload Modifiers.
 		@see UtxActionComponent.cpp
 	*/
@@ -475,7 +488,11 @@ resource LocaleIndex (kUtxEditRsrcID)
 	}
 };
 
-resource TextEditBoxWidget (kUtxEditRsrcID + index_enUS)
+type UtxEditBoxWidget (kViewRsrcType) : TextEditBoxWidget (ClassID = kUtxEditBoxWidgetBoss)
+{
+};
+
+resource UtxEditBoxWidget (kUtxEditRsrcID + index_enUS)
 {
 	kInvalidWidgetID, kSysEditBoxPMRsrcId, kBindNone,
 	Frame(0,0,140,20),

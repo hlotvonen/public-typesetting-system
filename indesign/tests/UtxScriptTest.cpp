@@ -440,6 +440,8 @@ int main(int argc, char** argv)
 		std::string set;
 		Ok(editor.SetParam(2, "position", "12.5", set) && editor.GetParam(2, "position") == "12.5", "12.5");
 		Ok(editor.SetParam(2, "position", "10", set) && editor.GetParam(2, "position") == "10", "10");
+		Ok(editor.Nudged(2, "position", "10", 1) == "11" && editor.Nudged(2, "position", "10", -10) == "0", "nudged by its step");
+		Ok(editor.Nudged(2, "position", "95", 10) == "100" && editor.Nudged(2, "position", "x", 1) == "11", "within its range; from its value");
 		editor.Remove(2);
 		editor.Select(1);
 		std::string error;
@@ -555,6 +557,55 @@ int main(int argc, char** argv)
 		Near(evaluation.solution.xs.back() + 10.0, 72.0, "the last item ends at the span's end");
 		std::string info;
 		Ok(host->Describe("mine", info) && info.find("\"Mine\"") != std::string::npos, "described: " + info);
+	});
+
+	Test("ctx.style.indents: the paragraph's indents", []
+	{
+		const std::string user = Folder({
+			{"indents.js", "export default { id: \"indents\",\n"
+						   "  breakPenalty(candidate, ctx) {\n"
+						   "    const { left, right, firstLine } = ctx.style.indents;\n"
+						   "    return left * 100 + right * 10 + firstLine; } };\n"},
+		});
+		std::string error;
+		const std::shared_ptr<UtxScriptHost> host = UtxScriptHost::Load(directory, user, [](const std::string&) {}, error);
+		Ok(host != nullptr, "load: " + error);
+		if (host == nullptr) return;
+		const UtxModifierStack stack = Scripted(host, {"indents"});
+		const std::u16string text = u"aaa bbb";
+		UtxLineContext ctx;
+		ctx.text = &text;
+		ctx.style.fontSize = 10.0;
+		ctx.style.indents.left = 3.0;
+		ctx.style.indents.right = 2.0;
+		ctx.style.indents.firstLine = -1.0;
+		Near(stack[0]->BreakPenalty(UtxBreakCandidate(), ctx), 319, "left 3, right 2, first line -1");
+		ctx.style.indents.right = 4.0;
+		Near(stack[0]->BreakPenalty(UtxBreakCandidate(), ctx), 339, "a new ctx when they change");
+	});
+
+	Test("ctx.startChar: where the line starts in the text, for a limit on characters", []
+	{
+		const std::string user = Folder({
+			{"max-chars.js", "export default { id: \"max-chars\",\n"
+							 "  breakPenalty(candidate, ctx) {\n"
+							 "    return ctx.text.slice(ctx.startChar, candidate.char).trim().length > 7 ? 10000 : 0; } };\n"},
+		});
+		std::string error;
+		const std::shared_ptr<UtxScriptHost> host = UtxScriptHost::Load(directory, user, [](const std::string&) {}, error);
+		Ok(host != nullptr, "load: " + error);
+		if (host == nullptr) return;
+		const UtxModifierStack stack = Scripted(host, {"max-chars"});
+		const std::u16string text = u"aaa bbb ccc ddd";
+		UtxLineContext ctx;
+		ctx.text = &text;
+		UtxBreakCandidate candidate;
+		candidate.charIndex = 8; // "aaa bbb "
+		Near(stack[0]->BreakPenalty(candidate, ctx), 0, "aaa bbb");
+		candidate.charIndex = 12;
+		Near(stack[0]->BreakPenalty(candidate, ctx), 10000, "aaa bbb ccc");
+		ctx.startChar = 4;
+		Near(stack[0]->BreakPenalty(candidate, ctx), 0, "bbb ccc");
 	});
 
 	return Finish();

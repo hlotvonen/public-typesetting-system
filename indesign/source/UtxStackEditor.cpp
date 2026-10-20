@@ -6,6 +6,7 @@
 
 #include "UtxStackEditor.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -121,6 +122,13 @@ bool UtxParseModifierInfo(const std::string& id, const std::string& json, UtxMod
 		{
 			param.hasMax = max->type == UtxJson::kNumber;
 			param.max = max->number;
+		}
+		if (const UtxJson* step = spec.Find("step"))
+		{
+			if (step->type == UtxJson::kNumber && step->number > 0.0)
+			{
+				param.step = step->number;
+			}
 		}
 		if (const UtxJson* options = spec.Find("options"))
 		{
@@ -262,6 +270,33 @@ std::string UtxStackEditor::GetParam(int row, const std::string& key) const
 	const UtxJson params = ObjectOf(fStack[row].params);
 	const UtxJson* value = params.Find(key);
 	return ControlText(value != nullptr ? *value : param->defaultValue);
+}
+
+std::string UtxStackEditor::Nudged(int row, const std::string& key, const std::string& text, int steps) const
+{
+	const UtxParamInfo* param = this->ParamOf(row, key);
+	if (param == nullptr || param->type != "number")
+	{
+		return std::string();
+	}
+	const char* begin = text.c_str();
+	char* end = nullptr;
+	double number = std::strtod(begin, &end);
+	if (end == begin || *end != '\0' || !std::isfinite(number))
+	{
+		number = std::strtod(this->GetParam(row, key).c_str(), nullptr);
+	}
+	number += steps * param->step;
+	number = std::round(number * 1e10) / 1e10; // 0.3, not 0.30000000000000004
+	if (param->hasMin)
+	{
+		number = std::max(number, param->min);
+	}
+	if (param->hasMax)
+	{
+		number = std::min(number, param->max);
+	}
+	return NumberText(number);
 }
 
 bool UtxStackEditor::SetParam(int row, const std::string& key, const std::string& text, std::string& error)

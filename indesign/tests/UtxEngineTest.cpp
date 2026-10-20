@@ -195,6 +195,29 @@ namespace
 		}
 	};
 
+	// Forbids a line of more than a number of characters, trailing spaces
+	// left out; reads where the line starts.
+	class MaxChars : public UtxModifier
+	{
+	public:
+		explicit MaxChars(int max) : fMax(max) {}
+
+		const char* GetID() const override { return "max-chars"; }
+
+		double BreakPenalty(const UtxBreakCandidate& candidate, const UtxLineContext& ctx) const override
+		{
+			int end = candidate.charIndex;
+			while (end > ctx.startChar && (*ctx.text)[end - 1] == u' ')
+			{
+				end--;
+			}
+			return end - ctx.startChar > fMax ? kUtxForbidden : 0;
+		}
+
+	private:
+		int fMax;
+	};
+
 	int Best(const std::vector<UtxEvaluation>& lines, const std::vector<double>& widths, double width)
 	{
 		return UtxBestLine(static_cast<int>(lines.size()),
@@ -245,6 +268,7 @@ namespace
 			UtxLineContext ctx = Context(Span(0, width(slot)));
 			ctx.text = text.get();
 			ctx.lineIndex = at.lineIndex;
+			ctx.startChar = from;
 			ctx.lineState = at.lineState;
 			const std::vector<UtxSolverItem> remaining(items.begin() + from, items.end());
 			return UtxLineSpan(stack, ctx.span, remaining, ctx);
@@ -259,6 +283,7 @@ namespace
 			UtxLineContext ctx = Context(span, end == count);
 			ctx.text = text.get();
 			ctx.lineIndex = at.lineIndex;
+			ctx.startChar = from;
 			ctx.lineState = at.lineState;
 			UtxBreakCandidate candidate;
 			candidate.kind = end == count ? UtxBreakCandidate::kEnd : UtxBreakCandidate::kSpace;
@@ -616,6 +641,22 @@ int main()
 		// "a bbbbbbbb": the only break that fits is forbidden, so it is taken.
 		Ok(SingleLines(Paragraph("a bbbbbbbb", {}, 50, bind))[0].end == 2, "taken when nothing else fits");
 		Ok(UtxBreakParagraph(Paragraph("a bbbbbbbb", {}, 50, bind))[0].end == 2, "paragraph composer too");
+	});
+
+	Test("forbidden breaks don't count toward the paragraph composer's shorter lines", []
+	{
+		// As engine.test.mjs: no line over 7 characters, in a frame 1000 wide:
+		// every break near its width is forbidden, the ones before allowed.
+		const UtxModifierStack max = {std::make_shared<MaxChars>(7)};
+		const UtxParagraph paragraph = Paragraph("aaa bbb ccc ddd eee fff ggg hhh iii jjj kkk lll", {}, 1000, max);
+		for (const std::vector<UtxBreak>& breaks : {SingleLines(paragraph), UtxBreakParagraph(paragraph)})
+		{
+			Ok(breaks.size() == 6, "six lines, of two words: " + std::to_string(breaks.size()));
+			for (size_t n = 0; n < breaks.size(); n++)
+			{
+				Ok(breaks[n].end == static_cast<int>(8 * (n + 1)) || n == breaks.size() - 1, "line " + std::to_string(n));
+			}
+		}
 	});
 
 	Test("each line is told its index, in both composers", []

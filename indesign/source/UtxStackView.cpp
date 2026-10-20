@@ -148,7 +148,7 @@ void UtxStackView::SetText(const WidgetID& id, const std::string& utf8)
 	SetLabel(this->Find(id), utf8);
 }
 
-UtxStackView::Result UtxStackView::Update(const ClassID& change, ISubject* subject, const PMIID& protocol)
+UtxStackView::Result UtxStackView::Update(const ClassID& change, ISubject* subject, const PMIID& protocol, void* data)
 {
 	InterfacePtr<IControlView> view(subject, UseDefaultIID());
 	const WidgetID id = view != nil ? view->GetWidgetID() : kInvalidWidgetID;
@@ -159,6 +159,10 @@ UtxStackView::Result UtxStackView::Update(const ClassID& change, ISubject* subje
 	if (protocol == IID_ITRISTATECONTROLDATA && (change == kTrueStateMessage || change == kFalseStateMessage))
 	{
 		return this->Toggled(id, change == kTrueStateMessage);
+	}
+	if (protocol == IID_ITEXTCONTROLDATA && change == kUtxNudgeMessage && data != nil)
+	{
+		return this->Nudged(view, *static_cast<UtxNudge*>(data));
 	}
 	if (protocol == IID_ITEXTCONTROLDATA && change == kTextChangeStateMessage)
 	{
@@ -487,6 +491,26 @@ UtxStackView::Result UtxStackView::ParamChanged(const WidgetID& id, const std::s
 		return kHandled;
 	}
 	return kChanged;
+}
+
+/** A number param's field, a step up or down: its text set, and taken as typed. */
+UtxStackView::Result UtxStackView::Nudged(IControlView* view, UtxNudge& nudge)
+{
+	const WidgetID id = view != nil ? view->GetWidgetID() : kInvalidWidgetID;
+	const UtxParamInfo* param = this->ParamInfoOf(this->ParamOf(id));
+	InterfacePtr<ITextControlData> text(view, UseDefaultIID());
+	if (param == nullptr || text == nil)
+	{
+		return kNotHandled;
+	}
+	const std::string next = fEditor.Nudged(fEditor.GetSelected(), param->key, text->GetString().GetUTF8String(), nudge.steps);
+	if (next.empty())
+	{
+		return kNotHandled; // not a number: the key moves the caret
+	}
+	nudge.handled = true;
+	text->SetString(Untranslated(next), kTrue, kFalse);
+	return this->ParamChanged(id, next);
 }
 
 UtxStackView::Result UtxStackView::Chose(const WidgetID& id, IControlView* view)

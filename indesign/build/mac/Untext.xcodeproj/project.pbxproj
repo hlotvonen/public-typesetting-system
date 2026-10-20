@@ -16,6 +16,7 @@
 		A1E300000000000000000041 /* UtxStackView.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000040 /* UtxStackView.cpp */; };
 		A1E300000000000000000045 /* UtxStyleDialog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000044 /* UtxStyleDialog.cpp */; };
 		A1E300000000000000000048 /* UtxActionComponent.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000047 /* UtxActionComponent.cpp */; };
+		A1E30000000000000000004B /* UtxEditBox.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000004A /* UtxEditBox.cpp */; };
 		A1E30000000000000000003D /* UtxStackEditor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000003C /* UtxStackEditor.cpp */; };
 		A1E300000000000000000031 /* UtxModifiersAttr.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000030 /* UtxModifiersAttr.cpp */; };
 		A1E300000000000000000035 /* UtxDocResponder.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000034 /* UtxDocResponder.cpp */; };
@@ -36,6 +37,7 @@
 		A1E300000000000000000042 /* UtxStackView.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000040 /* UtxStackView.cpp */; };
 		A1E300000000000000000046 /* UtxStyleDialog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000044 /* UtxStyleDialog.cpp */; };
 		A1E300000000000000000049 /* UtxActionComponent.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000047 /* UtxActionComponent.cpp */; };
+		A1E30000000000000000004C /* UtxEditBox.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000004A /* UtxEditBox.cpp */; };
 		A1E30000000000000000003E /* UtxStackEditor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000003C /* UtxStackEditor.cpp */; };
 		A1E300000000000000000032 /* UtxModifiersAttr.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000030 /* UtxModifiersAttr.cpp */; };
 		A1E300000000000000000036 /* UtxDocResponder.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000034 /* UtxDocResponder.cpp */; };
@@ -110,6 +112,7 @@
 		A1E300000000000000000040 /* UtxStackView.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxStackView.cpp; path = ../../source/UtxStackView.cpp; sourceTree = SOURCE_ROOT; };
 		A1E300000000000000000044 /* UtxStyleDialog.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxStyleDialog.cpp; path = ../../source/UtxStyleDialog.cpp; sourceTree = SOURCE_ROOT; };
 		A1E300000000000000000047 /* UtxActionComponent.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxActionComponent.cpp; path = ../../source/UtxActionComponent.cpp; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000004A /* UtxEditBox.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxEditBox.cpp; path = ../../source/UtxEditBox.cpp; sourceTree = SOURCE_ROOT; };
 		A1E30000000000000000003B /* UtxStackEditor.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxStackEditor.h; path = ../../source/UtxStackEditor.h; sourceTree = SOURCE_ROOT; };
 		A1E30000000000000000003C /* UtxStackEditor.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxStackEditor.cpp; path = ../../source/UtxStackEditor.cpp; sourceTree = SOURCE_ROOT; };
 		A1E300000000000000000030 /* UtxModifiersAttr.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxModifiersAttr.cpp; path = ../../source/UtxModifiersAttr.cpp; sourceTree = SOURCE_ROOT; };
@@ -193,6 +196,7 @@
 				A1E300000000000000000040 /* UtxStackView.cpp */,
 				A1E300000000000000000044 /* UtxStyleDialog.cpp */,
 				A1E300000000000000000047 /* UtxActionComponent.cpp */,
+				A1E30000000000000000004A /* UtxEditBox.cpp */,
 				A1E30000000000000000003B /* UtxStackEditor.h */,
 				A1E30000000000000000003C /* UtxStackEditor.cpp */,
 				A1E300000000000000000030 /* UtxModifiersAttr.cpp */,
@@ -438,6 +442,7 @@
 				A1E300000000000000000041 /* UtxStackView.cpp in Sources */,
 				A1E300000000000000000045 /* UtxStyleDialog.cpp in Sources */,
 				A1E300000000000000000048 /* UtxActionComponent.cpp in Sources */,
+				A1E30000000000000000004B /* UtxEditBox.cpp in Sources */,
 				A1E30000000000000000003D /* UtxStackEditor.cpp in Sources */,
 				A1E300000000000000000031 /* UtxModifiersAttr.cpp in Sources */,
 				A1E300000000000000000035 /* UtxDocResponder.cpp in Sources */,
@@ -469,6 +474,7 @@
 				A1E300000000000000000042 /* UtxStackView.cpp in Sources */,
 				A1E300000000000000000046 /* UtxStyleDialog.cpp in Sources */,
 				A1E300000000000000000049 /* UtxActionComponent.cpp in Sources */,
+				A1E30000000000000000004C /* UtxEditBox.cpp in Sources */,
 				A1E30000000000000000003E /* UtxStackEditor.cpp in Sources */,
 				A1E300000000000000000032 /* UtxModifiersAttr.cpp in Sources */,
 				A1E300000000000000000036 /* UtxDocResponder.cpp in Sources */,

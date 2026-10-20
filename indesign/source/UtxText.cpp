@@ -577,7 +577,9 @@ UtxSpan UtxTileSpan(const UtxText& text, int32 from, const PMReal& x, const PMRe
 	{
 		return slot;
 	}
-	return UtxLineSpan(settings.stack, slot, ItemsOf(text, from, text.Count(), settings), UtxContextOf(settings, at, slot));
+	UtxLineContext ctx = UtxContextOf(settings, at, slot);
+	ctx.startChar = static_cast<int>(text.GetStart() + from - settings.paragraphStart);
+	return UtxLineSpan(settings.stack, slot, ItemsOf(text, from, text.Count(), settings), ctx);
 }
 
 /*
@@ -615,6 +617,7 @@ UtxEvaluation UtxEvaluateTile(const UtxText& text, int32 from, int32 end, const 
 		items.push_back(item); // charIndex -1: no character, as engine.js's hyphen
 	}
 	UtxLineContext ctx = UtxContextOf(settings, at, span);
+	ctx.startChar = static_cast<int>(text.GetStart() + from - settings.paragraphStart);
 	ctx.isLastLine = isLastLine;
 
 	// Text a modifier sets at the line's start, in the paragraph's first font.

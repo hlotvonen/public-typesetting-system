@@ -29,6 +29,10 @@ export const DEFAULT_LETTER_SPACING = { min: 0, desired: 0, max: 0 };
 export const DEFAULT_GLYPH_SCALING = { min: 1, desired: 1, max: 1 };
 export const DEFAULT_WIDTH_AXIS = { enabled: false };
 
+// Indents, in points, as InDesign's: left and right come off every line's
+// span, firstLine more off the first line's left (it may be negative).
+export const DEFAULT_INDENTS = { left: 0, right: 0, firstLine: 0 };
+
 // The order in which justification uses its means, as in InDesign: word
 // spaces first, then letter spacing, then the width axis, glyph scaling last.
 export const PRIORITY = { space: 0, letter: 1, width: 2, scale: 3 };
@@ -86,6 +90,7 @@ export function compose(story, frame, options) {
       glyphScaling: { ...DEFAULT_GLYPH_SCALING, ...paragraph.style.glyphScaling },
       widthAxis: widthAxisOf(paragraph.style),
       hyphenation: { ...DEFAULT_HYPHENATION, ...paragraph.style.hyphenation },
+      indents: { ...DEFAULT_INDENTS, ...paragraph.style.indents },
     };
     const stack = resolveStack(style.modifiers, modifiers);
     // Text shaped on its own, in the paragraph's style, or in a run's.
@@ -119,7 +124,7 @@ export function compose(story, frame, options) {
     const endHeight = {
       ascent: endRun.font.ascender * endRun.fontSize, descent: -endRun.font.descender * endRun.fontSize, leading: endRun.leading,
     };
-    const paragraphCtx = { ...base, lineState: Object.freeze({}), lineIndex: 0, isLastLine: false, span: null };
+    const paragraphCtx = { ...base, lineState: Object.freeze({}), lineIndex: 0, startChar: 0, isLastLine: false, span: null };
 
     callEach(stack, "paragraphStart", (hook, params) => hook(paragraphCtx, params));
 
@@ -140,6 +145,8 @@ export function compose(story, frame, options) {
     // line before it went): returns its break candidates, a guess at the
     // longest that fits, and evaluate(candidate) → a tentative line.
     const lineFrom = ({ i, lineIndex, lineState, hyphens }, after) => {
+      // Where the line starts in the text.
+      const startChar = i < items.length ? items[i].char : paragraph.text.length;
       // Where the line goes and its span, asked for as if it were `height`
       // tall: { ascent, leading }.
       const setups = new Map();
@@ -147,20 +154,20 @@ export function compose(story, frame, options) {
         const key = `${height.ascent}|${height.leading}`;
         if (setups.has(key)) return setups.get(key);
         const slot = placeLine(frame, after, height, style);
-        let span = slot.span;
+        let span = indented(slot.span, style.indents, lineIndex === 0);
 
         // Modifiers may narrow the span before the line is fitted. They see the
         // items still to be set, starting with the line's first.
         const remaining = items.slice(i);
         callEach(stack, "lineSpan", (hook, params) => {
-          span = hook(span, remaining, { ...base, lineState, lineIndex, span }, params) ?? span;
+          span = hook(span, remaining, { ...base, lineState, lineIndex, startChar, span }, params) ?? span;
         });
 
         // Text a modifier sets at the start of the line, such as a paragraph
         // mark, then a fixed space: the earliest defined wins.
         let lineStart = null;
         for (const { modifier, params } of stack) {
-          lineStart = modifier.lineStart?.({ ...base, lineState, lineIndex, span }, params) ?? null;
+          lineStart = modifier.lineStart?.({ ...base, lineState, lineIndex, startChar, span }, params) ?? null;
           if (lineStart) break;
         }
         const lead = {
@@ -184,7 +191,7 @@ export function compose(story, frame, options) {
       const fit = (candidate, setup) => {
         const { slot, span, lead } = setup;
         const line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight);
-        const ctx = { ...base, lineState, lineIndex, span, isLastLine: candidate.end === items.length };
+        const ctx = { ...base, lineState, lineIndex, startChar, span, isLastLine: candidate.end === items.length };
         const { solution, fits } = evaluateLine(stack, line, ctx);
         let penalty = candidate.penalty;
         callEach(stack, "breakPenalty", (hook, params) => {
@@ -244,7 +251,7 @@ export function compose(story, frame, options) {
     cursor = afterSlot(last.slot);
 
     const ctx = {
-      ...base, lineState: last.next, lineIndex: paragraphLines.length - 1, isLastLine: true,
+      ...base, lineState: last.next, lineIndex: paragraphLines.length - 1, startChar: last.ctx.startChar, isLastLine: true,
       span: last.line.span,
     };
     const results = [];
@@ -254,6 +261,12 @@ export function compose(story, frame, options) {
   });
 
   return { lines, items: [] };
+}
+
+// The span less the paragraph's indents, the first line's too if first.
+function indented(span, { left, right, firstLine }, first) {
+  const x0 = span.x0 + left + (first ? firstLine : 0);
+  return { x0, x1: Math.max(x0, span.x1 - right) };
 }
 
 // The height a line is asked for with: its ascent, for the story's first
@@ -385,9 +398,11 @@ function composeParagraph({ items, candidates, style, lineFrom, finish, start: c
 
 // The tentative lines the paragraph composer considers from one break: the
 // longest that fits and up to SHORTER_LINES shorter ones, those with a cost
-// within tolerance (TeX's \tolerance) at an allowed break. If none is within
-// tolerance, all of them, as in TeX's final pass; if every break is forbidden,
-// the longest; if none fits, the shortest, flagged as overflowing. A line that
+// within tolerance (TeX's \tolerance) at an allowed break. Forbidden breaks
+// don't count toward them, so a modifier that forbids every break near the
+// span's width (a limit on characters) gets the allowed ones before. If none
+// is within tolerance, all of them, as in TeX's final pass; if every break is
+// forbidden, the longest; if none fits, the shortest, flagged as overflowing. A line that
 // dropped pins (semi-justify's ragged lines) isn't one if a longer allowed
 // line costs no more: dropping pins is for when longer lines are worse, as a
 // one-word line can be beside a justified line stretched far, not for cutting
@@ -401,10 +416,11 @@ function linesFrom({ ends, guess, evaluate }, tolerance) {
   }
   const accepted = [];
   const fitting = [];
-  for (let n = longest; n >= 0 && longest - n <= SHORTER_LINES; n--) {
+  for (let n = longest, allowed = 0; n >= 0 && allowed <= SHORTER_LINES; n--) {
     const entry = evaluate(ends[n]);
     if (!entry.fits) break;
     if (!entry.allowed) continue;
+    allowed++;
     const cost = entry.solution.cost.total;
     if (entry.solution.dropped.length > 0 && fitting.some((longer) => longer.solution.cost.total <= cost)) continue;
     fitting.push(entry);

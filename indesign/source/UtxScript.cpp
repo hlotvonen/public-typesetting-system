@@ -470,7 +470,7 @@ globalThis.untext = {
 	/** Whether ctx would be made the same, but for measure. */
 	bool SameContext(const UtxLineContext& a, const UtxLineContext& b)
 	{
-		return a.lineIndex == b.lineIndex && a.lineState == b.lineState && a.state == b.state && a.isLastLine == b.isLastLine &&
+		return a.lineIndex == b.lineIndex && a.startChar == b.startChar && a.lineState == b.lineState && a.state == b.state && a.isLastLine == b.isLastLine &&
 			   a.span.x0 == b.span.x0 && a.span.x1 == b.span.x1 && a.text == b.text && a.nextText == b.nextText &&
 			   a.frame.x == b.frame.x && a.frame.y == b.frame.y && a.frame.width == b.frame.width &&
 			   a.frame.height == b.frame.height && a.style.fontSize == b.style.fontSize && a.style.leading == b.style.leading &&
@@ -479,7 +479,9 @@ globalThis.untext = {
 			   a.style.letterSpacing.min == b.style.letterSpacing.min &&
 			   a.style.letterSpacing.desired == b.style.letterSpacing.desired &&
 			   a.style.letterSpacing.max == b.style.letterSpacing.max && a.style.glyphScaling.min == b.style.glyphScaling.min &&
-			   a.style.glyphScaling.desired == b.style.glyphScaling.desired && a.style.glyphScaling.max == b.style.glyphScaling.max;
+			   a.style.glyphScaling.desired == b.style.glyphScaling.desired && a.style.glyphScaling.max == b.style.glyphScaling.max &&
+			   a.style.indents.left == b.style.indents.left && a.style.indents.right == b.style.indents.right &&
+			   a.style.indents.firstLine == b.style.indents.firstLine;
 	}
 
 	/** A line as plan.md's Line, as far as the engine has it: items at x 0,
@@ -917,6 +919,7 @@ struct UtxScriptHost::State
 	{
 		JSValue object = JS_NewObject(context);
 		SetNumber(context, object, "lineIndex", ctx.lineIndex);
+		SetNumber(context, object, "startChar", ctx.startChar);
 		SetProperty(context, object, "isLastLine", JS_NewBool(context, ctx.isLastLine));
 		SetProperty(context, object, "span", SpanToJS(context, ctx.span));
 		SetProperty(context, object, "text", this->TextValue(ctx.text));
@@ -957,6 +960,11 @@ struct UtxScriptHost::State
 			SetNumber(context, glyphScaling, "desired", ctx.style.glyphScaling.desired);
 			SetNumber(context, glyphScaling, "max", ctx.style.glyphScaling.max);
 			SetProperty(context, style, "glyphScaling", glyphScaling);
+			JSValue indents = JS_NewObject(context);
+			SetNumber(context, indents, "left", ctx.style.indents.left);
+			SetNumber(context, indents, "right", ctx.style.indents.right);
+			SetNumber(context, indents, "firstLine", ctx.style.indents.firstLine);
+			SetProperty(context, style, "indents", indents);
 			SetProperty(context, object, "style", style);
 		}
 		return object;

@@ -114,6 +114,16 @@ struct UtxLead
 /** What a modifier's hooks know about the line they are asked about. */
 /** The paragraph's type, ctx.style: the size and leading at its start, and
 	its word spacing. */
+/** A paragraph's indents, in points, which its lines' spans leave out:
+	left and right from every line, firstLine more from the first line's
+	left (InDesign's First Line Left Indent; may be negative). */
+struct UtxIndents
+{
+	double left = 0.0;
+	double right = 0.0;
+	double firstLine = 0.0;
+};
+
 struct UtxTextStyle
 {
 	double fontSize = 0.0;
@@ -122,6 +132,7 @@ struct UtxTextStyle
 	UtxWordSpacing wordSpacing;
 	UtxLetterSpacing letterSpacing;
 	UtxGlyphScaling glyphScaling;
+	UtxIndents indents;
 };
 
 /** A run of a paragraph's text in one size and leading, as styleRuns
@@ -141,6 +152,8 @@ struct UtxLineContext
 {
 	/** The line's index in its paragraph. */
 	int lineIndex = 0;
+	/** Where the line starts in text (UTF-16); 0 for the paragraph's hooks. */
+	int startChar = 0;
 	/** What the lines before it left, through LineEnd. */
 	UtxState lineState;
 	/** What the paragraphs before left, through ParagraphEnd. */

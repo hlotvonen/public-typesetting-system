@@ -39,6 +39,7 @@ DECLARE_PMID(kClassIDSpace, kUtxPanelWidgetBoss, kUtxPrefix + 5)
 DECLARE_PMID(kClassIDSpace, kUtxStyleDialogPanelBoss, kUtxPrefix + 6)
 DECLARE_PMID(kClassIDSpace, kUtxStartupBoss, kUtxPrefix + 7)
 DECLARE_PMID(kClassIDSpace, kUtxActionComponentBoss, kUtxPrefix + 8)
+DECLARE_PMID(kClassIDSpace, kUtxEditBoxWidgetBoss, kUtxPrefix + 9)
 
 // InterfaceIDs:
 DECLARE_PMID(kInterfaceIDSpace, IID_IUTXSTYLEDIALOGOBSERVER, kUtxPrefix + 0)
@@ -60,6 +61,11 @@ DECLARE_PMID(kImplementationIDSpace, kUtxStyleWriterImpl,					kUtxPrefix + 10)
 DECLARE_PMID(kImplementationIDSpace, kUtxStyleDialogWatcherImpl,			kUtxPrefix + 11)
 DECLARE_PMID(kImplementationIDSpace, kUtxStartupImpl,						kUtxPrefix + 12)
 DECLARE_PMID(kImplementationIDSpace, kUtxActionComponentImpl,				kUtxPrefix + 13)
+DECLARE_PMID(kImplementationIDSpace, kUtxEditBoxEventHandlerImpl,			kUtxPrefix + 14)
+
+// Messages: an arrow key in a param's field, sent to its observers with a
+// UtxNudge (UtxStackView.h).
+DECLARE_PMID(kMessageIDSpace, kUtxNudgeMessage, kUtxPrefix + 0)
 
 // ActionIDs:
 DECLARE_PMID(kActionIDSpace, kUtxPanelWidgetActionID,		kUtxPrefix + 0)
