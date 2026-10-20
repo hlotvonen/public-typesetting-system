@@ -146,8 +146,12 @@ namespace
 		tolerance, all of them, as in TeX's final pass; if every break is
 		forbidden, the longest. If none fits, the slot left empty where it may
 		be, else the line that overflows. A line taller than its slot's row
-		was asked for is fitted again where paragraph.refit says. engine.js's
-		linesFrom. */
+		was asked for is fitted again where paragraph.refit says. A line that
+		dropped pins (semi-justify's ragged lines) isn't one if a longer
+		allowed line costs no more: pins are dropped when longer lines are
+		worse, as a one-word line can be beside one stretched far, not to cut
+		a line short, with room for more words, so that fewer lines are
+		ragged. engine.js's linesFrom. */
 	std::vector<TentativeLine> LinesFrom(const UtxParagraph& paragraph, int from, int slot, const UtxLineStart& at)
 	{
 		const std::vector<int> ends = paragraph.ends(from);
@@ -218,6 +222,13 @@ namespace
 				break;
 			}
 			if (!evaluate(n).allowed)
+			{
+				continue;
+			}
+			const UtxSolution& solution = evaluate(n).solution;
+			if (!solution.dropped.empty() &&
+				std::any_of(fitting.begin(), fitting.end(),
+							[&solution](const TentativeLine& longer) { return longer.cost <= solution.cost.total; }))
 			{
 				continue;
 			}

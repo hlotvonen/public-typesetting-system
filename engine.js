@@ -387,7 +387,11 @@ function composeParagraph({ items, candidates, style, lineFrom, finish, start: c
 // longest that fits and up to SHORTER_LINES shorter ones, those with a cost
 // within tolerance (TeX's \tolerance) at an allowed break. If none is within
 // tolerance, all of them, as in TeX's final pass; if every break is forbidden,
-// the longest; if none fits, the shortest, flagged as overflowing.
+// the longest; if none fits, the shortest, flagged as overflowing. A line that
+// dropped pins (semi-justify's ragged lines) isn't one if a longer allowed
+// line costs no more: dropping pins is for when longer lines are worse, as a
+// one-word line can be beside a justified line stretched far, not for cutting
+// a line short, with room for more words, so that fewer lines are ragged.
 function linesFrom({ ends, guess, evaluate }, tolerance) {
   const longest = longestFitting(ends, (n) => evaluate(ends[n]).fits, guess);
   if (longest < 0) {
@@ -401,6 +405,8 @@ function linesFrom({ ends, guess, evaluate }, tolerance) {
     const entry = evaluate(ends[n]);
     if (!entry.fits) break;
     if (!entry.allowed) continue;
+    const cost = entry.solution.cost.total;
+    if (entry.solution.dropped.length > 0 && fitting.some((longer) => longer.solution.cost.total <= cost)) continue;
     fitting.push(entry);
     if (entry.solution.cost.total <= tolerance) accepted.push(entry);
     else if (accepted.length > 0) break; // shorter lines only get looser

@@ -121,6 +121,31 @@ test("the paragraph composer never does worse than the single-line composer", ()
   }
 });
 
+test("semi-justify: no ragged line with room for the next word, on either composer", () => {
+  // The paragraph composer once cut lines short, leaving them ragged, so that
+  // fewer lines were ragged: one ragged line costs as much as any other.
+  const next = random(11);
+  for (let round = 0; round < 40; round++) {
+    const words = Array.from({ length: 40 }, () => "x".repeat(1 + Math.floor(next() * 9)));
+    const text = words.join(" ");
+    const width = 80 + Math.floor(next() * 120);
+    for (const composer of ["single-line", "paragraph"]) {
+      const lines = setLines(text, { width, modifiers: ["semi-justify"], composer });
+      lines.forEach((line, n) => {
+        if (!line.meta.dropped || line.break === "end") return;
+        const visible = line.items.filter((item) => !item.isSpace);
+        const gap = line.span.x1 - (visible.at(-1).x + visible.at(-1).width);
+        let word = 0;
+        for (const item of lines[n + 1].items) {
+          if (item.isSpace) break;
+          word += item.width;
+        }
+        assert.ok(word + 5 * 0.8 > gap, `${composer} at ${width}: line ${n} has ${gap} left, the next word ${word}`);
+      });
+    }
+  }
+});
+
 test("the paragraph composer keeps line state in order (mesostic)", () => {
   const text = "a clever cat ate all the lovely little lemons, my friend said, and then I went home with milk and a small meal while she made tea";
   const lines = setLines(text, { width: 120, modifiers: ["mesostic"], composer: "paragraph" });

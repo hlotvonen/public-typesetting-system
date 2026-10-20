@@ -693,6 +693,39 @@ int main()
 		Ok(better > 0, "never better: not looking past the longest line");
 	});
 
+	Test("semi-justify: no ragged line with room for the next word, on either composer", []
+	{
+		// The paragraph composer once cut lines short, leaving them ragged, so
+		// that fewer lines were ragged: one ragged line costs as much as any other.
+		const std::function<double()> next = Random(11);
+		for (int round = 0; round < 40; round++)
+		{
+			std::string text;
+			for (int word = 0; word < 40; word++)
+			{
+				text += (word > 0 ? " " : "") + std::string(1 + static_cast<int>(next() * 9), 'x');
+			}
+			const double width = 80 + static_cast<int>(next() * 120);
+			const UtxParagraph paragraph = Paragraph(text, {"semi-justify"}, width);
+			for (const std::vector<UtxBreak>& breaks : {SingleLines(paragraph), UtxBreakParagraph(paragraph)})
+			{
+				const std::vector<UtxEvaluation> lines = Replay(paragraph, breaks);
+				for (size_t n = 0; n + 1 < lines.size(); n++)
+				{
+					if (lines[n].solution.dropped.empty())
+					{
+						continue;
+					}
+					const double gap = breaks[n].span.x1 - breaks[n].span.x0 - lines[n].line.naturalWidth;
+					size_t end = text.find(' ', breaks[n].end);
+					const double word = 10.0 * ((end == std::string::npos ? text.size() : end) - breaks[n].end);
+					Ok(word + 5 * 0.8 > gap, "line " + std::to_string(n) + " at width " + std::to_string(width) + " has " +
+											 std::to_string(gap) + " left, the next word " + std::to_string(word));
+				}
+			}
+		}
+	});
+
 	Test("the paragraph composer: lines in consecutive slots, from the first", []
 	{
 		const UtxParagraph paragraph = Paragraph("aaa bbb ccc ddd eee fff ggg", {"justify"}, 75);
