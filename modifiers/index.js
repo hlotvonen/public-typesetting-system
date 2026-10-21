@@ -16,7 +16,12 @@ import runIn from "./run-in.js";
 import cascade from "./cascade.js";
 import patternSize from "./pattern-size.js";
 
+// Grouped by what they do: alignment and justification; an axis down the
+// text; where lines start; where lines may break; sizes.
 export default [
-  center, justify, semiJustify, alternateRag, spaceAxis, sentenceJustify, continueX,
-  alternateJustify, letterAxis, mesostic, texJustify, shortWords, runIn, cascade, patternSize,
+  center, justify, semiJustify, texJustify, sentenceJustify, alternateJustify, alternateRag,
+  spaceAxis, letterAxis, mesostic,
+  continueX, runIn,
+  shortWords,
+  cascade, patternSize,
 ];

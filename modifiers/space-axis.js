@@ -1,4 +1,4 @@
-import { AXIS_POSITION, axisOf, isWordSpace, naturalCenters } from "./util.js";
+import { AXIS_POSITION, axisOf, eachNaturalCenter, isWordSpace } from "./util.js";
 
 // Pins a word space of each line to an axis, so those spaces stack into a
 // straight vertical river. The axis runs at the position's share of the span
@@ -18,9 +18,9 @@ export default {
     return [{ at: "expansion", expansion, x: axis.x, required: true }];
   },
 
+  // A line its pin holds doesn't use align, so it needn't know whether it has one.
   align(line, ctx, params) {
-    const axis = axisOf(line, params);
-    return nearestTo(line, axis.fraction) < 0 ? axis.fraction : undefined;
+    return axisOf(line, params).fraction;
   },
 };
 
@@ -30,13 +30,13 @@ function nearestTo(line, fraction) {
   const middle = line.naturalWidth * fraction;
   let best = -1;
   let bestDistance = Infinity;
-  for (const { expansion, center } of naturalCenters(line)) {
-    if (expansion === undefined || !isWordSpace(line.expansions[expansion])) continue;
+  eachNaturalCenter(line, (item, expansion, center) => {
+    if (expansion < 0 || !isWordSpace(line.expansions[expansion])) return;
     const distance = Math.abs(center - middle);
     if (distance < bestDistance) {
       best = expansion;
       bestDistance = distance;
     }
-  }
+  });
   return best;
 }

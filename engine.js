@@ -115,7 +115,7 @@ export function compose(story, frame, options) {
       given = coverRuns(paragraph.text, hook(given.map((run) => ({ ...run })), base, params) ?? given, style);
     });
     const runs = given.map(resolveRun);
-    const items = shapeRuns(paragraph, runs, style, shape);
+    const items = shapeRuns(paragraph, runs, style, shape, given);
     const spaceWidth = spaceWidthsOf(usesLetterSpacing(style), runs, shapeText);
     const candidates = breakCandidates(paragraph, items, runs, style, shapeText, hyphenate);
     const widths = naturalWidths(items, style, spaceWidth);
@@ -589,7 +589,10 @@ function naturalWidths(items, style, spaceWidth) {
   const prefix = [0];
   const visibleEnd = [0]; // one past the last non-space item before each index
   items.forEach((item, k) => {
-    prefix.push(prefix[k] + (item.isSpace ? item.width * words : item.width * glyphs + letters * spaceWidth(item)));
+    const width = item.isSpace ? item.width * words
+      : item.kind === "box" ? item.width // no glyph scaling or letter spacing
+      : item.width * glyphs + letters * spaceWidth(item);
+    prefix.push(prefix[k] + width);
     visibleEnd.push(item.isSpace ? visibleEnd[k] : k + 1);
   });
   return {
@@ -708,18 +711,53 @@ export function leadingOf(leading, fontSize) {
   return leading === "auto" ? AUTO_LEADING * fontSize : leading;
 }
 
+// An anchored object's character, as InDesign's: the object is set where it is.
+export const OBJECT_CHARACTER = "\uFFFC";
+
 // The paragraph's items: each run shaped on its own, in its font and size,
 // so nothing is kerned across a run's boundary. Items carry their run's
-// leading, and char indexes the paragraph's text.
-function shapeRuns(paragraph, runs, style, shape) {
-  return runs.flatMap((run) => {
+// leading, and char indexes the paragraph's text. An anchored object's
+// character is a box item, from paragraph.objects; the text on each side of
+// it is shaped on its own. given: the runs before their leading was resolved,
+// for whether it's auto.
+function shapeRuns(paragraph, runs, style, shape, given) {
+  return runs.flatMap((run, r) => {
     if (run.end === run.start) return [];
-    const text = paragraph.text.slice(run.start, run.end);
     const runStyle = { ...paragraph.style, font: run.font, fontSize: run.fontSize };
-    return shapeAt({ text, style: runStyle }, style, shape, run.font === style.font).map((item) => ({
-      ...item, char: item.char + run.start, leading: run.leading,
-    }));
+    const items = [];
+    const shapeText = (start, end) => {
+      if (end === start) return;
+      const text = paragraph.text.slice(start, end);
+      for (const item of shapeAt({ text, style: runStyle }, style, shape, run.font === style.font)) {
+        items.push({ ...item, char: item.char + start, leading: run.leading });
+      }
+    };
+    let start = run.start;
+    for (let k = run.start; k < run.end; k++) {
+      if (paragraph.text[k] !== OBJECT_CHARACTER) continue;
+      shapeText(start, k);
+      items.push(objectItem(paragraph, k, run, given[r].leading === "auto"));
+      start = k + 1;
+    }
+    shapeText(start, run.end);
+    return items;
   });
+}
+
+// An anchored object's box item: as wide as the object, its height above the
+// baseline, as an inline object is set in InDesign. With auto leading its
+// leading is its height, if that's more than the run's, so it starts at the
+// line above's baseline with no space above it; with a fixed leading the
+// run's, so a tall object reaches into the line above. paragraph.objects: [{ char, width, height }], char the index of
+// its character; one not listed has no size.
+function objectItem(paragraph, char, run, autoLeading) {
+  const object = (paragraph.objects ?? []).find((o) => o.char === char) ?? { width: 0, height: 0 };
+  const width = Math.max(object.width ?? 0, 0);
+  const height = Math.max(object.height ?? 0, 0);
+  return {
+    kind: "box", char, font: run.font, size: run.fontSize, width, ascent: height, descent: 0, isSpace: false,
+    leading: autoLeading ? Math.max(run.leading, height) : run.leading, x: 0,
+  };
 }
 
 // spaceWidth(item): the width of a space in the item's font and size, the
@@ -860,6 +898,7 @@ function letterSpaces(items, { letterSpacing: { min, desired, max } }, spaceWidt
   for (let k = 0; k + 1 < items.length; k++) {
     const [a, b] = [items[k], items[k + 1]];
     if (a.isSpace || b.isSpace || b.width === 0 || (a.char === b.char && b.char >= 0)) continue;
+    if (a.kind === "box" || b.kind === "box") continue; // an anchored object isn't a letter
     if (k === leadLength - 1) continue; // the lead's own space follows it
     const unit = spaceWidth(a);
     expansions.push({
@@ -876,7 +915,7 @@ function letterSpaces(items, { letterSpacing: { min, desired, max } }, spaceWidt
 function glyphExpansions(items, { glyphScaling: { min, desired, max } }) {
   const expansions = [];
   items.forEach((item, k) => {
-    if (item.isSpace || item.width === 0) return;
+    if (item.isSpace || item.width === 0 || item.kind === "box") return;
     const range = item.widthRange ?? { min: item.width, max: item.width };
     expansions.push({
       after: k - 1, count: 1, kind: "glyph", natural: item.width * desired, shrink: 0, stretch: 0,

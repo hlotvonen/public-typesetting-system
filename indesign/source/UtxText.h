@@ -11,6 +11,8 @@
 #include <memory>
 #include <vector>
 
+#include "UIDRef.h"
+
 #include "UtxParagraphSettings.h"
 
 class IComposeScanner;
@@ -91,6 +93,15 @@ struct UtxItem
 	bool16 component;
 	/** The horizontal scale it is drawn at, glyph scaling's: 1 until a line is set. */
 	PMReal scale = 1.0;
+	/** For an anchored object's character (kTextChar_ObjectReplacementCharacter):
+		its kInlineBoss, drawn in a wax run of its own (kWaxILGRunBoss); its
+		width is what the object takes on the line, and inlineHeight its height
+		above the baseline. An inline graphic has both, an above line object
+		only a height, a custom positioned one neither. Otherwise nil. */
+	UIDRef inlineRef = UIDRef(nil, kInvalidUID);
+	PMReal inlineHeight = 0.0;
+
+	bool16 IsInline() const { return inlineRef.GetDataBase() != nil; }
 };
 
 /** A range of a paragraph's text as items, one per character, so item i is

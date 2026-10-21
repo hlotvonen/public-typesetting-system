@@ -14,10 +14,14 @@
 #include "IComposeScanner.h"
 #include "IDrawingStyle.h"
 #include "IFontInstance.h"
+#include "IAnchoredObjectData.h"
+#include "IGeometry.h"
 #include "IHyphenationStyle.h"
+#include "IItemStrand.h"
 #include "ILanguage.h"
 #include "IPairKernDict.h"
 #include "IPMFont.h"
+#include "ITextModel.h"
 #include "ITextAttrBoolean.h"
 #include "ITextAttrClassID.h"
 #include "ITextAttrRealNumber.h"
@@ -68,6 +72,57 @@ namespace
 		return tracking != nil ? tracking->Get() : PMReal(0.0);
 	}
 
+	/** Reads an anchored object's character as an item: its kInlineBoss, and
+		the width and height the object takes on the line, as the SDK's
+		single-line composer's SLCInlineGraphicGlyphNode finds them, with
+		IAnchoredObjectData::CalculateWaxLineImpact where the inline has it.
+		@return kFalse if there is no object at index.
+	*/
+	bool16 ReadInline(IComposeScanner* composeScanner, TextIndex index, const UtxRun& run, UtxItem& item)
+	{
+		InterfacePtr<ITextModel> textModel(composeScanner, UseDefaultIID());
+		InterfacePtr<IItemStrand> strand(textModel != nil ?
+			static_cast<IItemStrand*>(textModel->QueryStrand(kOwnedItemStrandBoss, IItemStrand::kDefaultIID)) : nil);
+		const UID uid = strand != nil ? strand->GetOwnedUID(index, kInlineBoss) : kInvalidUID;
+		if (uid == kInvalidUID)
+		{
+			return kFalse;
+		}
+		IDataBase* database = ::GetDataBase(textModel);
+		PMReal width = 0.0;
+		PMReal height = 0.0;
+		PMReal strokeOffset = 0.0;
+		InterfacePtr<IAnchoredObjectData> anchored(database, uid, UseDefaultIID());
+		if (anchored != nil)
+		{
+			anchored->CalculateWaxLineImpact(run.GetLeading(), width, height, strokeOffset);
+		}
+		else
+		{
+			InterfacePtr<IGeometry> geometry(database, uid, UseDefaultIID());
+			if (geometry == nil)
+			{
+				return kFalse;
+			}
+			// Inline geometry is relative to the baseline of the text.
+			const PMRect bounds = geometry->GetStrokeBoundingBox();
+			width = bounds.Width();
+			height = -bounds.Top();
+		}
+		item.inlineRef = UIDRef(database, uid);
+		item.inlineHeight = height > 0.0 ? height : PMReal(0.0);
+		item.glyph = kInvalidGlyphID;
+		item.width = width > 0.0 ? width : PMReal(0.0);
+		if (UtxLogVerbose())
+		{
+			UtxLog("Anchored object at %d: %s, width %.2f, height %.2f\n", index,
+				   anchored == nil ? "no anchored data" : anchored->GetPosition() == IAnchoredObjectData::kStandardInline ? "inline" :
+				   anchored->GetPosition() == IAnchoredObjectData::kAboveLine ? "above line" : "custom",
+				   ::ToDouble(item.width), ::ToDouble(item.inlineHeight));
+		}
+		return kTrue;
+	}
+
 	/** Characters set as an invisible space of no width. */
 	bool16 IsInvisible(uint32 character)
 	{
@@ -84,6 +139,7 @@ namespace
 		if (character == kTextChar_Tab ||
 			character == kTextChar_SoftCR ||
 			character == kTextChar_CR ||
+			character == kTextChar_ObjectReplacementCharacter ||	// an anchored object
 			character == kTextChar_NonRomanSpecialGlyph ||
 			character == kTextChar_SpecialGlyph ||
 			IsInvisible(character))
@@ -237,7 +293,7 @@ bool16 UtxText::Read(IComposeScanner* composeScanner, const UtxTextServices& ser
 			return kFalse;
 		}
 
-		const int32 first = this->Count();
+		int32 first = this->Count();
 		length = std::min(length, static_cast<int32>(end - index));
 		int32 i = 0;
 		for (; i < length; i++)
@@ -254,6 +310,25 @@ bool16 UtxText::Read(IComposeScanner* composeScanner, const UtxTextServices& ser
 			item.character = character;
 			item.run = runIndex;
 			item.component = kFalse;
+			if (character == kTextChar_ObjectReplacementCharacter)
+			{
+				// An anchored object. The text before it and after it are shaped
+				// and kerned on their own, as the object isn't a glyph.
+				if (this->Count() > first)
+				{
+					this->Shape(composeScanner, services, first, fStart + first);
+					this->KernAcrossRuns(services, composeScanner, first);
+				}
+				if (!ReadInline(composeScanner, index + i, run, item))
+				{
+					item.glyph = run.GetSpaceGlyph(); // no object there: an invisible space
+					item.width = 0.0;
+				}
+				fItems.push_back(item);
+				unshapedWidth += item.width;
+				first = this->Count();
+				continue;
+			}
 			if (character == kTextChar_CR || character == kTextChar_SoftCR || character == kTextChar_Tab)
 			{
 				// Set line ends as spaces, as InDesign does; tabs too, for now.
@@ -281,7 +356,7 @@ bool16 UtxText::Read(IComposeScanner* composeScanner, const UtxTextServices& ser
 		}
 		if (this->Count() > first)
 		{
-			this->Shape(composeScanner, services, first, index);
+			this->Shape(composeScanner, services, first, fStart + first);
 			this->KernAcrossRuns(services, composeScanner, first);
 		}
 		index += i;
@@ -455,7 +530,7 @@ void UtxText::KernAcrossRuns(const UtxTextServices& services, IComposeScanner* c
 	{
 		before--;
 	}
-	if (before < 0 || first >= this->Count())
+	if (before < 0 || first >= this->Count() || fItems[before].IsInline() || fItems[first].IsInline())
 	{
 		return;
 	}
@@ -515,6 +590,7 @@ namespace
 			UtxSolverItem item;
 			item.width = ::ToDouble(text.GetItem(i).width);
 			item.isSpace = UtxIsTrailingSpace(text.GetItem(i).character);
+			item.isBox = text.GetItem(i).IsInline();
 			item.charIndex = static_cast<int>(text.GetStart() + i - settings.paragraphStart);
 			item.unit = ::ToDouble(text.GetRun(text.GetItem(i).run).GetSpaceWidth());
 			items.push_back(item);

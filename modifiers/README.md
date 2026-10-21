@@ -50,7 +50,7 @@ export default {
 - A file with no default export isn't a modifier; it's for the others to import (shared helpers, a name, a table).
 - A file that can't load, whose default export isn't an object with an `id`, whose id is taken, or that has a hook Untext for InDesign doesn't call yet (`paragraphStart`, `fitsLine`) is left out, and the rest load. The demo says why under the file input; InDesign writes it to its log (below).
 
-The built-in ids: `center`, `justify`, `semi-justify`, `alternate-rag`, `space-axis`, `sentence-justify`, `continue-x`, `alternate-justify`, `letter-axis`, `mesostic`, `tex-justify`, `short-words`, `run-in`, `cascade`, `pattern-size`.
+The built-in ids: `center`, `justify`, `semi-justify`, `tex-justify`, `sentence-justify`, `alternate-justify`, `alternate-rag`; `space-axis`, `letter-axis`, `mesostic`; `continue-x`, `run-in`; `short-words`; `cascade`, `pattern-size`.
 
 ## Settings
 
@@ -217,6 +217,7 @@ Name the keys after your modifier: every modifier's results are merged into the 
 | `lastVisible(line)` | The index of the line's last item that isn't a trailing space, or -1 |
 | `inkExtent(line)` | `{ left, right }`: the x of the line's first and last visible items' edges, once worked out; `null` for an empty line |
 | `naturalCenters(line)` | Every visible item's and expansion's center at natural width, from the line's start, as `{ item, center }` or `{ expansion, center }`: for choosing what to pin |
+| `eachNaturalCenter(line, visit)` | The same, without making a list: calls `visit(item, expansion, center)` for each, with the other index -1. Quicker in a hook that runs for every line tried |
 | `axisOf(line, params)`, `AXIS_POSITION` | A position across the span from `params.position` (0 to 100%) as `{ fraction, x }`, and the setting for it, as the axis modifiers use |
 | `restyle(runs, start, end, attributes)` | For `styleRuns`: the runs with the text from `start` to `end` given `attributes`, such as `{ fontSize: 24 }` |
 | `RUN_LEADING`, `leadingFor(params)` | For `styleRuns`: a setting for the leading of resized text, auto or the paragraph's, and the attributes it gives |
@@ -239,7 +240,7 @@ Or use it beside yours in the stack: put Justify first and your modifier after i
 - **Same input, same output.** Untext calls hooks many times, in any order, for lines it may not keep, and again when the text is set again. No randomness, no clocks, no counters or caches kept between calls in the file. What carries over goes through `lineState` and `state`.
 - **No browser or system.** Hooks run in plain JavaScript: no DOM, no `fetch`, no files, no timers.
 - **Change only what the hook is for.** `glue` may change expansions' `natural`, `shrink`, `stretch`, `more`, `priority`, `overstretch` and `kind`; `placeLine` may write `line.meta`; `lineSpan` and `styleRuns` return new spans and runs. The other hooks only read what they're given and return something.
-- **Be quick.** `glue`, `align`, `pins` and `breakPenalty` run for every line tried, several per line set, each time the text is set again (in InDesign, as you drag a frame). A loop over the line's expansions is fine; searching the whole paragraph's text on every call isn't.
+- **Be quick.** `glue`, `align`, `pins` and `breakPenalty` run for every line tried, several per line set, each time the text is set again (in InDesign, as you drag a frame). A loop over the line's expansions is fine; searching the whole paragraph's text on every call isn't. Don't work something out twice for one line: `align` runs before `pins`, and a line a pin holds doesn't use `align` at all. A `paragraphEnd` result that changes makes InDesign set the paragraphs after it again, so return only what later paragraphs need (`{}` when they need nothing).
 - **Errors.** In InDesign, a hook that throws is skipped (and logged once), and one that runs for more than a second is stopped. In the demo, the error shows in place of the text.
 
 ## When something's wrong
@@ -261,6 +262,7 @@ A document using a modifier that isn't on this computer sets its paragraphs with
 The same file runs in both. Untext for InDesign gives hooks a little less, for now:
 
 - Items have only `char`, `width`, `isSpace` and `x`. The demo's also have the glyph, font, size, ascent and descent.
+- An anchored object (a graphic in the text) is an item too: its character in `ctx.text` is U+FFFC, `"\uFFFC"`, and its width is the object's. It never has letter spacing or glyph scaling. In the demo its item has `kind: "box"`, and its `ascent` is the object's height.
 - `ctx.style` has the size, leading, Justification settings and indents; the demo's also has the font, hyphenation and composer settings. There's no `ctx.paragraphIndex`.
 - `ctx.measure` doesn't kern, and measures in the paragraph's first font.
 - `paragraphStart` and `fitsLine` aren't called; a file with them is left out.

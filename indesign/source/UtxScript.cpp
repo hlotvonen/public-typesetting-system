@@ -98,6 +98,17 @@ globalThis.untext = {
   call(id, hook, ...args) {
     return byId.get(id)[hook](...args);
   },
+  // Items from their values, four each: width, isSpace, char and x
+  // (ItemsToJS). Object literals of one shape are quicker made here than
+  // property by property from C.
+  items(buffer) {
+    const values = new Float64Array(buffer);
+    const items = new Array(values.length / 4);
+    for (let k = 0, i = 0; i < values.length; k++, i += 4) {
+      items[k] = { width: values[i], isSpace: values[i + 1] !== 0, char: values[i + 2], x: values[i + 3] };
+    }
+    return items;
+  },
 };
 )JS";
 
@@ -359,20 +370,39 @@ globalThis.untext = {
 	/** Each item's width, isSpace, char and x, for ItemsGetter. */
 	const size_t kItemValues = 4;
 
-	/** Items as plan.md's: { width, isSpace, char, x }, from their values. */
+	/** The host module's untext.items. Defined after the host's state. */
+	JSValue MakeItemsOf(JSContext* context);
+
+	/** Items at x 0, from the host's objects kept by char. Defined after the host's state. */
+	JSValue ItemsAtZero(JSContext* context, const double* values, size_t count);
+
+	/** Items as plan.md's: { width, isSpace, char, x }, from an ArrayBuffer
+		of their values (ItemValues), made by untext.items. */
+	JSValue ItemsFromBuffer(JSContext* context, JSValueConst buffer)
+	{
+		JSValue items = JS_Call(context, MakeItemsOf(context), JS_UNDEFINED, 1, &buffer);
+		if (JS_IsException(items))
+		{
+			TakeException(context);
+			return JS_NewArray(context);
+		}
+		return items;
+	}
+
 	JSValue ItemsToJS(JSContext* context, const double* values, size_t count)
 	{
-		JSValue items = JS_NewArray(context);
-		for (size_t k = 0; k < count; k++)
+		bool atZero = true;
+		for (size_t k = 0; atZero && k < count; k++)
 		{
-			const double* value = values + k * kItemValues;
-			JSValue item = JS_NewObject(context);
-			SetNumber(context, item, "width", value[0]);
-			SetProperty(context, item, "isSpace", JS_NewBool(context, value[1] != 0.0));
-			SetNumber(context, item, "char", value[2]);
-			SetNumber(context, item, "x", value[3]);
-			JS_DefinePropertyValueUint32(context, items, static_cast<uint32_t>(k), item, JS_PROP_C_W_E);
+			atZero = values[k * kItemValues + 3] == 0.0;
 		}
+		if (atZero)
+		{
+			return ItemsAtZero(context, values, count);
+		}
+		JSValue buffer = JS_NewArrayBufferCopy(context, reinterpret_cast<const uint8_t*>(values), count * kItemValues * sizeof(double));
+		JSValue items = ItemsFromBuffer(context, buffer);
+		JS_FreeValue(context, buffer);
 		return items;
 	}
 
@@ -659,6 +689,13 @@ struct UtxScriptHost::State
 	JSValue untext = JS_UNDEFINED;
 	JSValue call = JS_UNDEFINED;
 	JSValue empty = JS_UNDEFINED;
+	/** untext.items (ItemsToJS). */
+	JSValue makeItems = JS_UNDEFINED;
+	/** Items at x 0, those of lines not yet set, by char, with the width and
+		isSpace they were made with: the same from one line tried to the next,
+		so given again, as the demo's lines share their paragraph's items. */
+	std::vector<JSValue> itemsAtZero;
+	std::vector<std::pair<double, bool>> itemsAtZeroMadeOf;
 	/** The last paragraph text made a string, kept for the next call. */
 	std::u16string text;
 	JSValue textValue = JS_UNDEFINED;
@@ -708,6 +745,11 @@ struct UtxScriptHost::State
 				JS_FreeValue(context, state.second);
 			}
 			JS_FreeValue(context, empty);
+			JS_FreeValue(context, makeItems);
+			for (JSValue item : itemsAtZero)
+			{
+				JS_FreeValue(context, item);
+			}
 			JS_FreeValue(context, measure);
 			JS_FreeValue(context, call);
 			JS_FreeValue(context, untext);
@@ -1022,6 +1064,56 @@ namespace
 			found = state->atoms.emplace(name, JS_NewAtom(context, name)).first;
 		}
 		return found->second;
+	}
+
+	JSValue MakeItemsOf(JSContext* context)
+	{
+		return static_cast<UtxScriptHost::State*>(JS_GetContextOpaque(context))->makeItems;
+	}
+
+	JSValue ItemsAtZero(JSContext* context, const double* values, size_t count)
+	{
+		UtxScriptHost::State* state = static_cast<UtxScriptHost::State*>(JS_GetContextOpaque(context));
+		JSValue items = JS_NewArray(context);
+		for (size_t k = 0; k < count; k++)
+		{
+			const double* value = values + k * kItemValues;
+			const double width = value[0];
+			const bool isSpace = value[1] != 0.0;
+			const int charIndex = static_cast<int>(value[2]);
+			JSValue item = JS_UNDEFINED;
+			if (charIndex >= 0 && charIndex < (1 << 20))
+			{
+				const size_t c = static_cast<size_t>(charIndex);
+				if (c >= state->itemsAtZero.size())
+				{
+					state->itemsAtZero.resize(c + 1, JS_UNDEFINED);
+					state->itemsAtZeroMadeOf.resize(c + 1);
+				}
+				if (JS_IsUndefined(state->itemsAtZero[c]) || state->itemsAtZeroMadeOf[c] != std::make_pair(width, isSpace))
+				{
+					JS_FreeValue(context, state->itemsAtZero[c]);
+					JSValue made = JS_NewObject(context);
+					SetNumber(context, made, "width", width);
+					SetProperty(context, made, "isSpace", JS_NewBool(context, isSpace));
+					SetNumber(context, made, "char", charIndex);
+					SetNumber(context, made, "x", 0.0);
+					state->itemsAtZero[c] = made;
+					state->itemsAtZeroMadeOf[c] = std::make_pair(width, isSpace);
+				}
+				item = JS_DupValue(context, state->itemsAtZero[c]);
+			}
+			else
+			{
+				item = JS_NewObject(context); // a hyphen or a lead's, not kept
+				SetNumber(context, item, "width", width);
+				SetProperty(context, item, "isSpace", JS_NewBool(context, isSpace));
+				SetNumber(context, item, "char", charIndex);
+				SetNumber(context, item, "x", 0.0);
+			}
+			JS_DefinePropertyValueUint32(context, items, static_cast<uint32_t>(k), item, JS_PROP_C_W_E);
+		}
+		return items;
 	}
 
 	JSValue ItemsSetterOf(JSContext* context)
@@ -1538,6 +1630,7 @@ std::shared_ptr<UtxScriptHost> UtxScriptHost::Load(const std::string& directory,
 	state->untext = GetProperty(context, global.Get(), "untext");
 	state->call = GetProperty(context, state->untext, "call");
 	state->empty = GetProperty(context, state->untext, "empty");
+	state->makeItems = GetProperty(context, state->untext, "items");
 	if (!JS_IsFunction(context, state->call))
 	{
 		error = "the host module didn't run";

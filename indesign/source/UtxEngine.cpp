@@ -90,8 +90,8 @@ namespace
 
 	/** Between two letters, each in the unit of the letter before it: its
 		font's space width. Not after a space, nor before one or an item of
-		no width (a ligature's later characters), nor between the lead and
-		its own space. engine.js's letterSpaces. */
+		no width (a ligature's later characters), nor beside an anchored
+		object, nor between the lead and its own space. engine.js's letterSpaces. */
 	std::vector<UtxExpansion> LetterSpaces(const std::vector<UtxSolverItem>& items, const UtxLetterSpacing& letterSpacing,
 										   int leadLength)
 	{
@@ -100,7 +100,7 @@ namespace
 		{
 			const UtxSolverItem& a = items[k];
 			const UtxSolverItem& b = items[k + 1];
-			if (a.isSpace || b.isSpace || b.width == 0.0 || k == leadLength - 1)
+			if (a.isSpace || b.isSpace || a.isBox || b.isBox || b.width == 0.0 || k == leadLength - 1)
 			{
 				continue;
 			}
@@ -127,7 +127,7 @@ namespace
 		for (int k = 0; k < static_cast<int>(items.size()); k++)
 		{
 			const UtxSolverItem& item = items[k];
-			if (item.isSpace || item.width == 0.0)
+			if (item.isSpace || item.isBox || item.width == 0.0)
 			{
 				continue;
 			}

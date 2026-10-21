@@ -38,36 +38,54 @@ export function applyLimits(expansion, { shrink = true, stretch = true } = {}) {
   }
 }
 
-// The natural center of every visible item and every expansion, in line
-// order, as { item, center } or { expansion, center } (indices into
-// line.items and line.expansions), measured from the line's first item. A
-// glyph that is its own expansion is listed as the item, at that expansion's
-// center.
-export function naturalCenters(line) {
+// Calls visit(item, expansion, center) for every visible item and every
+// expansion, in line order, center being its natural center measured from
+// the line's first item; item and expansion are indices into line.items and
+// line.expansions, the other one -1. A glyph that is its own expansion is
+// visited as the item, at that expansion's center. Makes no objects, as it
+// runs for every line tried.
+export function eachNaturalCenter(line, visit) {
   const { items, expansions } = line;
-  const byAfter = new Map();
-  expansions.forEach((e, i) => {
-    if (!byAfter.has(e.after)) byAfter.set(e.after, []);
-    byAfter.get(e.after).push(i);
-  });
-  for (const list of byAfter.values()) list.sort((a, b) => expansions[a].count - expansions[b].count);
-  const inside = new Array(items.length).fill(-1);
-  expansions.forEach((e, i) => { for (let j = 1; j <= e.count; j++) inside[e.after + j] = i; });
-
-  const out = [];
-  let x = 0;
-  for (let k = -1; k < items.length; k++) {
-    if (k >= 0 && inside[k] < 0) {
-      if (!items[k].isSpace) out.push({ item: k, center: x + items[k].width / 2 });
-      x += items[k].width;
-    }
-    for (const e of byAfter.get(k) ?? []) {
-      const { kind, after, natural } = expansions[e];
-      if (kind === "glyph") out.push({ item: after + 1, center: x + natural / 2 });
-      else out.push({ expansion: e, center: x + natural / 2 });
-      x += natural;
+  // Expansions by the item before them (slot after + 1), as linked lists,
+  // those holding fewer items first.
+  const head = new Int32Array(items.length + 1).fill(-1);
+  const next = new Int32Array(expansions.length);
+  for (let e = expansions.length - 1; e >= 0; e--) {
+    const slot = expansions[e].after + 1;
+    const count = expansions[e].count;
+    if (head[slot] < 0 || count <= expansions[head[slot]].count) {
+      next[e] = head[slot];
+      head[slot] = e;
+    } else {
+      let before = head[slot];
+      while (next[before] >= 0 && expansions[next[before]].count < count) before = next[before];
+      next[e] = next[before];
+      next[before] = e;
     }
   }
+  let x = 0;
+  let covered = -1; // the last item inside an expansion so far
+  for (let k = -1; k < items.length; k++) {
+    if (k > covered) {
+      const item = items[k];
+      if (!item.isSpace) visit(k, -1, x + item.width / 2);
+      x += item.width;
+    }
+    for (let e = head[k + 1]; e >= 0; e = next[e]) {
+      const { kind, after, count, natural } = expansions[e];
+      if (kind === "glyph") visit(after + 1, -1, x + natural / 2);
+      else visit(-1, e, x + natural / 2);
+      x += natural;
+      if (after + count > covered) covered = after + count;
+    }
+  }
+}
+
+// eachNaturalCenter's centers as a list of { item, center } or
+// { expansion, center }.
+export function naturalCenters(line) {
+  const out = [];
+  eachNaturalCenter(line, (item, expansion, center) => out.push(item >= 0 ? { item, center } : { expansion, center }));
   return out;
 }
 

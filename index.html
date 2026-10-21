@@ -67,6 +67,9 @@ It is a way I have of driving off the spleen and regulating the circulation. Whe
 This is my substitute for pistol and ball.
 
 There now is your insular city of the Manhattoes, belted round by wharves as Indian isles by coral reefs; commerce surrounds it with her surf.</textarea>
+    <button type="button" id="insertObject">Insert anchored object</button>
+    <label class="field"><span>Object width (pt)</span><input type="number" id="objectWidth" value="40" min="0" step="1"></label>
+    <label class="field"><span>Object height (pt)</span><input type="number" id="objectHeight" value="30" min="0" step="1"></label>
   </fieldset>
 
   <fieldset>
@@ -184,7 +187,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 <div id="output"></div>
 
 <script type="module">
-  import { compose, createFrame, ellipse, paramDefaults, rectangle } from "./engine.js";
+  import { compose, createFrame, ellipse, OBJECT_CHARACTER, paramDefaults, rectangle } from "./engine.js";
   import { loadFont, shape } from "./shaper.js";
   import { createHyphenator } from "./hyphenator.js";
   import { render, MARGIN } from "./render.js";
@@ -271,7 +274,10 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       },
       modifiers: stack.map((use) => ({ ...use, params: { ...use.params } })),
     };
-    const story = { paragraphs: $("text").value.split(/\r?\n/).map((text) => ({ text, style })) };
+    // Anchored objects: each object character in the text, all at one size.
+    const object = { width: Math.max($("objectWidth").valueAsNumber || 0, 0), height: Math.max($("objectHeight").valueAsNumber || 0, 0) };
+    const objectsIn = (text) => [...text.matchAll(new RegExp(OBJECT_CHARACTER, "g"))].map((m) => ({ char: m.index, ...object }));
+    const story = { paragraphs: $("text").value.split(/\r?\n/).map((text) => ({ text, style, objects: objectsIn(text) })) };
     const frame = createFrame(MARGIN, MARGIN, width, height, wrapOptions());
 
     try {
@@ -467,6 +473,14 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     if (event.target.id !== "font" && event.target.id !== "bundledFont") scheduleUpdate();
   });
   form.addEventListener("submit", (event) => event.preventDefault());
+
+  // An anchored object at the text cursor, as InDesign's: its character, U+FFFC.
+  $("insertObject").addEventListener("click", () => {
+    const text = $("text");
+    text.setRangeText(OBJECT_CHARACTER, text.selectionStart, text.selectionEnd, "end");
+    text.focus();
+    scheduleUpdate();
+  });
 
   // Hyphenation patterns. Without them, text just isn't hyphenated.
   async function loadHyphenator() {

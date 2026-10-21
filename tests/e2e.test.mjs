@@ -61,6 +61,8 @@ const cases = {
   "wrap around an ellipse": [[M("justify")], { hyphenation: { enabled: true }, frame: { wraps: [{ points: ellipse(124, 110, 45, 55), offset: 6 }] } }],
   "wrap, largest side, space axis": [[M("space-axis")], { frame: { side: "largest", wraps: [{ points: rectangle(40, 60, 70, 60), offset: 4 }] } }],
   "cascade + justify": [[M("cascade"), M("justify")]],
+  "anchored objects + justify": [[M("justify")], { objects: { width: 36, height: 24 } }, "\uFFFC Call me Ishmael. Some years ago, never mind how long precisely, having little or no money in my purse, and nothing \uFFFC particular to interest me on shore.\nIt is a way I have of driving off the spleen.\uFFFC"],
+  "anchored objects + space axis, auto leading": [[M("space-axis")], { leading: "auto", objects: { width: 20, height: 30 } }, "Call me \uFFFC Ishmael. Some years ago, never mind how long precisely, having little or no money in my purse."],
   "pattern size + justify, around an ellipse": [[M("pattern-size"), M("justify")], { hyphenation: { enabled: true }, frame: { wraps: [{ points: ellipse(124, 110, 45, 55), offset: 6 }] } }],
 };
 
@@ -68,9 +70,10 @@ for (const composer of ["single-line", "paragraph"]) {
   for (const [name, [modifiers, options = {}, text = TEXT]] of Object.entries(cases)) {
     const key = `${composer}: ${name}`;
     test(key, () => {
-      const { width = 200, frame: frameOptions, ...style } = options;
+      const { width = 200, frame: frameOptions, objects: size, ...style } = options;
       const paragraphStyle = { font: garamond, fontSize: 12, leading: 15, composer, modifiers, ...style };
-      const story = { paragraphs: text.split("\n").map((t) => ({ text: t, style: paragraphStyle })) };
+      const objectsIn = (t) => (size ? [...t.matchAll(/\uFFFC/g)].map((m) => ({ char: m.index, ...size })) : []);
+      const story = { paragraphs: text.split("\n").map((t) => ({ text: t, style: paragraphStyle, objects: objectsIn(t) })) };
       const { lines } = compose(story, createFrame(24, 24, width, 400, frameOptions), { shape, hyphenate, modifiers: registry });
 
       for (const line of lines) {

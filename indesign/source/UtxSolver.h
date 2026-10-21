@@ -42,6 +42,9 @@ struct UtxSolverItem
 {
 	double width = 0.0;
 	bool isSpace = false;
+	/** An anchored object, not a glyph: no letter spacing beside it, no glyph
+		scaling (UtxMakeLine); plan.md's box item. The solver doesn't read it. */
+	bool isBox = false;
 	/** Its character's index in the paragraph's text (UtxLineContext::text),
 		for modifiers; the solver doesn't read it. */
 	int charIndex = -1;

@@ -1,4 +1,4 @@
-import { AXIS_POSITION, axisOf, isWordSpace, naturalCenters } from "./util.js";
+import { AXIS_POSITION, axisOf, eachNaturalCenter, isWordSpace } from "./util.js";
 
 // A mesostic: the string reads down an axis, at the position's share of the
 // span (the center at 50%). Each line is anchored on the string's next
@@ -33,11 +33,9 @@ export default {
     return [{ ...anchor, x: axis.x, required: true }];
   },
 
+  // A line its pin holds doesn't use align, so it needn't know whether it has one.
   align(line, ctx, params) {
-    const axis = axisOf(line, params);
-    const char = currentChar(ctx, params);
-    if (char === null) return undefined;
-    return anchorFor(line, ctx.text, char, axis.fraction) ? undefined : axis.fraction;
+    return currentChar(ctx, params) === null ? undefined : axisOf(line, params).fraction;
   },
 
   // Moves on to the next character if this line had the current one.
@@ -48,9 +46,10 @@ export default {
     return { mesosticIndex: found ? index + 1 : index };
   },
 
-  // Carries the position in the string to the next paragraph.
+  // Carries the position in the string to the next paragraph, across
+  // paragraphs; restarting each paragraph, nothing.
   paragraphEnd(lines, ctx, params) {
-    return { mesosticIndex: position(ctx, params) };
+    return params.count === "story" ? { mesosticIndex: position(ctx, params) } : {};
   },
 };
 
@@ -75,18 +74,20 @@ function anchorFor(line, text, char, fraction) {
   const isSpace = char.trim() === "";
   const target = char.toLowerCase();
   const middle = line.naturalWidth * fraction;
-  let best = null;
+  const { items, expansions } = line;
+  let best = -1;
   let bestDistance = Infinity;
-  for (const { item, expansion, center } of naturalCenters(line)) {
+  eachNaturalCenter(line, (item, expansion, center) => {
     const matches = isSpace
-      ? expansion !== undefined && isWordSpace(line.expansions[expansion])
-      : item !== undefined && (text[line.items[item].char] ?? "").toLowerCase() === target;
-    if (!matches) continue;
+      ? expansion >= 0 && isWordSpace(expansions[expansion])
+      : item >= 0 && (text[items[item].char] ?? "").toLowerCase() === target;
+    if (!matches) return;
     const distance = Math.abs(center - middle);
     if (distance < bestDistance) {
-      best = isSpace ? { at: "expansion", expansion } : { at: "item", item };
+      best = isSpace ? expansion : item;
       bestDistance = distance;
     }
-  }
-  return best;
+  });
+  if (best < 0) return null;
+  return isSpace ? { at: "expansion", expansion: best } : { at: "item", item: best };
 }

@@ -408,6 +408,19 @@
   "2 0-22 space ink 24.00–224.00 y 258.77 span 24.00–224.00 pins start@24.00 end@224.00",
   "2 22-42 end ink 24.00–109.64 y 276.47 span 24.00–224.00"
  ],
+ "single-line: anchored objects + justify": [
+  "0 0-35 space ink 24.00–224.00 y 48.00 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 35-80 space ink 24.00–224.00 y 63.00 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 80-117 space ink 24.00–224.00 y 78.00 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 117-154 end ink 24.00–216.28 y 93.00 span 24.00–224.00",
+  "1 0-37 space ink 24.00–224.00 y 108.00 span 24.00–224.00 pins start@24.00 end@224.00",
+  "1 37-45 end ink 24.00–91.14 y 123.00 span 24.00–224.00"
+ ],
+ "single-line: anchored objects + space axis, auto leading": [
+  "0 0-30 space ink 64.92–216.42 y 54.00 span 24.00–224.00 pins expansion@124.00",
+  "0 30-73 space ink 27.69–222.09 y 68.40 span 24.00–224.00 pins expansion@124.00",
+  "0 73-104 end ink 40.91–181.26 y 82.80 span 24.00–224.00 pins expansion@124.00"
+ ],
  "single-line: pattern size + justify, around an ellipse": [
   "0 0-33 space ink 24.00–224.00 y 42.13 span 24.00–224.00 pins start@24.00 end@224.00",
   "0 33-44 space ink 24.00–91.04 y 57.13 span 24.00–91.04 pins start@24.00 end@91.04",
@@ -840,6 +853,19 @@
   "1 75-96 end ink 24.00–128.64 y 215.57 span 24.00–224.00",
   "2 0-22 space ink 24.00–224.00 y 258.77 span 24.00–224.00 pins start@24.00 end@224.00",
   "2 22-42 end ink 24.00–109.64 y 276.47 span 24.00–224.00"
+ ],
+ "paragraph: anchored objects + justify": [
+  "0 0-35 space ink 24.00–224.00 y 48.00 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 35-80 space ink 24.00–224.00 y 63.00 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 80-117 space ink 24.00–224.00 y 78.00 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 117-154 end ink 24.00–216.28 y 93.00 span 24.00–224.00",
+  "1 0-37 space ink 24.00–224.00 y 108.00 span 24.00–224.00 pins start@24.00 end@224.00",
+  "1 37-45 end ink 24.00–91.14 y 123.00 span 24.00–224.00"
+ ],
+ "paragraph: anchored objects + space axis, auto leading": [
+  "0 0-30 space ink 64.92–216.42 y 54.00 span 24.00–224.00 pins expansion@124.00",
+  "0 30-73 space ink 27.69–222.09 y 68.40 span 24.00–224.00 pins expansion@124.00",
+  "0 73-104 end ink 40.91–181.26 y 82.80 span 24.00–224.00 pins expansion@124.00"
  ],
  "paragraph: pattern size + justify, around an ellipse": [
   "0 0-33 space ink 24.00–224.00 y 42.13 span 24.00–224.00 pins start@24.00 end@224.00",

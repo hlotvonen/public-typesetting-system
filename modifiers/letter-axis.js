@@ -1,4 +1,4 @@
-import { AXIS_POSITION, axisOf, naturalCenters } from "./util.js";
+import { AXIS_POSITION, axisOf, eachNaturalCenter } from "./util.js";
 
 // Like space axis, but the anchor is a letter: the occurrence nearest the
 // axis position's share of each line (at natural spacing) is pinned, by its
@@ -20,9 +20,9 @@ export default {
     return [{ at: "item", item, x: axis.x, required: true }];
   },
 
+  // A line its pin holds doesn't use align, so it needn't know whether it has one.
   align(line, ctx, params) {
-    const axis = axisOf(line, params);
-    return nearestTo(line, ctx.text, params, axis.fraction) < 0 ? axis.fraction : undefined;
+    return axisOf(line, params).fraction;
   },
 };
 
@@ -35,15 +35,16 @@ function nearestTo(line, text, params, fraction) {
   const target = normalize(letter);
   const middle = line.naturalWidth * fraction;
 
+  const { items } = line;
   let best = -1;
   let bestDistance = Infinity;
-  for (const { item, center } of naturalCenters(line)) {
-    if (item === undefined || normalize(text[line.items[item].char] ?? "") !== target) continue;
+  eachNaturalCenter(line, (item, expansion, center) => {
+    if (item < 0 || normalize(text[items[item].char] ?? "") !== target) return;
     const distance = Math.abs(center - middle);
     if (distance < bestDistance) {
       best = item;
       bestDistance = distance;
     }
-  }
+  });
   return best;
 }

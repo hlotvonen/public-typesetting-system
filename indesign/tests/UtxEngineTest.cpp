@@ -476,6 +476,30 @@ int main()
 		}
 	});
 
+	Test("an anchored object gets no letter spacing beside it and no glyph scaling", []
+	{
+		// "ab" then an object 30 wide, then "c": letter spacing only between a and b.
+		std::vector<UtxSolverItem> items = Items("abXc");
+		items[2].isBox = true;
+		items[2].width = 30.0;
+		UtxJustification justification;
+		justification.letterSpacing.max = 0.1;
+		justification.glyphScaling.max = 1.1;
+		const UtxSolverLine line = UtxMakeLine(items, Span(0, 100), justification);
+		int letters = 0;
+		for (const UtxExpansion& e : line.expansions)
+		{
+			if (e.kind == UtxExpansion::kLetter)
+			{
+				letters++;
+				Ok(e.after == 0, "letter spacing after a only");
+			}
+			Ok(e.kind != UtxExpansion::kGlyph || e.after + 1 != 2, "no glyph scaling for the object");
+		}
+		Ok(letters == 1, "one letter space: " + std::to_string(letters));
+		Near(line.naturalWidth, 60, "a, b, the object and c");
+	});
+
 	Test("desired letter spacing and glyph scale apply to every line", []
 	{
 		std::vector<UtxSolverItem> items = Items("aa bb");

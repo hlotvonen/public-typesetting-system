@@ -14,6 +14,7 @@
 // Interface includes:
 #include "IComposeScanner.h"
 #include "IDrawingStyle.h"
+#include "IInlineGraphic.h"
 #include "IPMFont.h"
 #include "IWaxCollection.h"
 #include "IWaxGlyphs.h"
@@ -305,6 +306,28 @@ namespace
 		return kTrue;
 	}
 
+	/** Adds an anchored object's run (kWaxILGRunBoss) at x, as the SDK's
+		single-line composer's SLCInlineGraphicGlyphNode does: one glyph, of
+		no glyph ID, as wide as the object's item.
+		@return kFalse if the run could not be made. */
+	bool16 AddInlineRun(IWaxCollection* waxCollection, const UtxItem& item, IDrawingStyle* drawingStyle, const PMReal& x)
+	{
+		InterfacePtr<IWaxRun> waxRun(static_cast<IWaxRun*>(::CreateObject(kWaxILGRunBoss, IID_IWAXRUN)));
+		InterfacePtr<IInlineGraphic> inlineGraphic(waxRun, UseDefaultIID());
+		InterfacePtr<IWaxGlyphs> waxGlyphs(waxRun, IID_IWAXGLYPHS);
+		if (waxRun == nil || inlineGraphic == nil || waxGlyphs == nil)
+		{
+			return kFalse;
+		}
+		waxRun->SetXPosition(x);
+		waxRun->SetYPosition(drawingStyle->GetEffectiveBaseline());
+		drawingStyle->AddAdornments(waxRun);
+		inlineGraphic->SetGraphic(item.inlineRef);
+		waxGlyphs->AddGlyph(kInvalidGlyphID, ::ToFloat(item.width));
+		waxCollection->AddRun(waxRun);
+		return kTrue;
+	}
+
 	/** kTrue if a glyph may go in the run of the one at from: at its scale,
 		or a space, which glyph scaling leaves as it is. */
 	bool16 SameScale(const UtxItem& item, const UtxItem& from)
@@ -332,7 +355,16 @@ namespace
 			}
 		}
 		int32 from = 0;
-		if (!lead.empty() && text.Count() > 0)
+		if (!lead.empty() && text.Count() > 0 && text.GetItem(0).IsInline())
+		{
+			// A lead's glyphs are mapped to the line's first character, which an
+			// anchored object's run can't take: its room is kept, undrawn.
+			for (const UtxLeadGlyph& glyph : lead)
+			{
+				x += glyph.width;
+			}
+		}
+		else if (!lead.empty() && text.Count() > 0)
 		{
 			// The lead and the first character, in a run of their own, at the character.
 			const PMReal testScale = 0 < testEnd ? kTestRunScale : PMReal(1.0);
@@ -351,10 +383,20 @@ namespace
 		const int32 last = hyphen != nullptr && from < text.Count() ? text.Count() - 1 : text.Count();
 		while (from < last)
 		{
+			if (text.GetItem(from).IsInline())
+			{
+				if (!AddInlineRun(waxCollection, text.GetItem(from), text.GetRun(text.GetItem(from).run).GetDrawingStyle(), x))
+				{
+					return kFalse;
+				}
+				x += text.GetItem(from).width;
+				from++;
+				continue;
+			}
 			const PMReal testScale = from < testEnd ? kTestRunScale : PMReal(1.0);
 			int32 end = from;
 			PMReal width = 0.0;
-			while (end < last && text.GetItem(end).run == text.GetItem(from).run &&
+			while (end < last && !text.GetItem(end).IsInline() && text.GetItem(end).run == text.GetItem(from).run &&
 				   (end < testEnd) == (from < testEnd) && SameScale(text.GetItem(end), text.GetItem(from)))
 			{
 				width += text.GetItem(end).width * testScale;

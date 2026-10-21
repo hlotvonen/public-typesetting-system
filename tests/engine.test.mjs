@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { compose, createFrame, ellipse, rectangle, runsOf } from "../engine.js";
 import modifierList from "../modifiers/index.js";
+import { naturalCenters } from "../modifiers/util.js";
 
 const font = { ascender: 0.8, descender: -0.2, upem: 1000 };
 
@@ -257,6 +258,50 @@ test("glyph scaling stretches glyphs, after word spaces and letter spacing", () 
   assert.ok(first.items.filter((item) => !item.isSpace).every((item) => Math.abs(item.scaleX - (1 + 12.5 / 80)) < 1e-6));
 });
 
+// naturalCenters as it was before eachNaturalCenter, to check that against.
+function naturalCentersByMaps(line) {
+  const { items, expansions } = line;
+  const byAfter = new Map();
+  expansions.forEach((e, i) => {
+    if (!byAfter.has(e.after)) byAfter.set(e.after, []);
+    byAfter.get(e.after).push(i);
+  });
+  for (const list of byAfter.values()) list.sort((a, b) => expansions[a].count - expansions[b].count);
+  const inside = new Array(items.length).fill(-1);
+  expansions.forEach((e, i) => { for (let j = 1; j <= e.count; j++) inside[e.after + j] = i; });
+  const out = [];
+  let x = 0;
+  for (let k = -1; k < items.length; k++) {
+    if (k >= 0 && inside[k] < 0) {
+      if (!items[k].isSpace) out.push({ item: k, center: x + items[k].width / 2 });
+      x += items[k].width;
+    }
+    for (const e of byAfter.get(k) ?? []) {
+      const { kind, after, natural } = expansions[e];
+      if (kind === "glyph") out.push({ item: after + 1, center: x + natural / 2 });
+      else out.push({ expansion: e, center: x + natural / 2 });
+      x += natural;
+    }
+  }
+  return out;
+}
+
+test("naturalCenters: every visible item and expansion in line order, with letter spacing, glyph scaling and a lead", () => {
+  const seen = [];
+  registry["centers"] = {
+    id: "centers",
+    lineStart: (ctx) => (ctx.lineIndex === 1 ? { text: "x", space: 7 } : null),
+    pins(line) { seen.push(line); return []; },
+  };
+  const text = "aaaa  bbbb cc dd";
+  for (const style of [{}, { letterSpacing: { min: -0.1, desired: 0.1, max: 0.2 }, glyphScaling: { min: 0.9, desired: 1.05, max: 1.1 } }]) {
+    seen.length = 0;
+    setLines(text, { width: 70, modifiers: ["centers"], ...style });
+    assert.ok(seen.length > 3);
+    for (const line of seen) assert.deepEqual(naturalCenters(line), naturalCentersByMaps(line));
+  }
+});
+
 test("the width axis widens glyphs before glyph scaling, at one value per line", () => {
   // At wdth 100 letters are 10 wide; up to 120 they reach 12, down to 80, 8.
   // "cccccc" doesn't fit on the first line even at 80.
@@ -371,6 +416,53 @@ function setRuns(text, runs, { width = 100, frame: frameOptions, modifiers = [],
 }
 
 const big = (start, end, more = {}) => ({ start, end, fontSize: 20, leading: 24, ...more });
+
+// An anchored object's character, and a paragraph's objects at one size.
+const OBJECT = "\uFFFC";
+const objectsIn = (text, width, height) => [...text.matchAll(/\uFFFC/g)].map((m) => ({ char: m.index, width, height }));
+function setObjects(text, { width = 100, objectWidth = 30, objectHeight = 20, modifiers = [], ...style } = {}) {
+  const paragraph = {
+    text, objects: objectsIn(text, objectWidth, objectHeight),
+    style: { font, fontSize: 10, leading: 12, modifiers: modifiers.map((id) => ({ id, enabled: true, params: {} })), ...style },
+  };
+  return compose({ paragraphs: [paragraph] }, createFrame(0, 0, width, 1000), { shape: sized, modifiers: registry }).lines;
+}
+
+test("an anchored object is a box as wide as the object, and the paragraph keeps its modifiers", () => {
+  // The object first, then words: justified, with the object at the line's start.
+  const text = `${OBJECT} aa bb cc dd ee ff gg`;
+  const lines = setObjects(text, { modifiers: ["justify"] });
+  const box = lines[0].items[0];
+  assert.equal(box.kind, "box");
+  assert.equal(box.width, 30);
+  assert.equal(box.x, 0);
+  const last = lines[0].items.filter((item) => !item.isSpace).at(-1);
+  near(last.x + last.width, 100);
+  assert.ok(lines.length > 1);
+});
+
+test("an anchored object gets no letter spacing beside it and no glyph scaling", () => {
+  const text = `ab${OBJECT}c dd`;
+  const lines = setObjects(text, { letterSpacing: { min: 0, desired: 0, max: 0.1 }, glyphScaling: { min: 1, desired: 1, max: 1.1 } });
+  const { items, expansions } = lines[0];
+  const box = items.findIndex((item) => item.kind === "box");
+  assert.equal(box, 2);
+  assert.ok(!expansions.some((e) => e.kind === "letter" && (e.after === box - 1 || e.after === box)), "no letter spacing beside it");
+  assert.ok(!expansions.some((e) => e.kind === "glyph" && e.after + 1 === box), "no glyph scaling");
+  assert.ok(expansions.some((e) => e.kind === "letter" && e.after === 0), "between a and b, as before");
+});
+
+test("an anchored object raises its line's ascent, and its leading with auto leading only", () => {
+  const text = `aa ${OBJECT} bb cc dd ee ff gg hh`;
+  const fixed = setObjects(text, { objectHeight: 40 });
+  assert.equal(fixed[0].ascent, 40);
+  assert.equal(fixed[0].baseline, 40, "the first line drops below the object");
+  assert.equal(fixed[1].baseline - fixed[0].baseline, 12, "fixed leading: the next line as before");
+  const auto = setObjects(text, { objectHeight: 40, leading: "auto" });
+  assert.equal(auto[0].leading, 40, "auto leading: the object's height, no space above it");
+  const noSize = setObjects(text, { objectWidth: 0, objectHeight: 0 });
+  assert.equal(noSize[0].ascent, 8, "an object of no size changes nothing");
+});
 
 test("runs: the style fills in what runs leave out, later runs win", () => {
   const style = { font, fontSize: 10, leading: 12 };

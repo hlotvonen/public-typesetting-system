@@ -93,6 +93,27 @@ namespace
 			this->Raise(Text::kFLOFixedHeight, run.GetAscent());
 		}
 
+		/** An anchored object on the line: its height above the baseline is
+			the line's ascent, cap height and x height if it's taller, as the
+			SDK's single-line composer has it. With auto leading it raises the
+			leading to its height too, so it starts at the line above's
+			baseline, with no space above it; with a fixed leading it doesn't,
+			so it can reach into the line above, as in InDesign. */
+		void IncludeInline(const UtxItem& item, const UtxRun& run)
+		{
+			const PMReal height = item.inlineHeight;
+			this->Raise(Text::kFLOAscent, height);
+			this->Raise(Text::kFLOCapHeight, height);
+			this->Raise(Text::kFLOxHeight, height);
+			this->Raise(Text::kFLOEmBoxHeight, height);
+			this->Raise(Text::kFLOFixedHeight, height);
+			IDrawingStyle* style = run.GetDrawingStyle();
+			if (style != nil && style->UseAutoLeading())
+			{
+				this->Raise(Text::kFLOLeading, height);
+			}
+		}
+
 		PMReal Get(Text::FirstLineOffsetMetric metric) const
 		{
 			if (metric < 0 || metric >= Text::kFLOCount)
@@ -703,7 +724,12 @@ namespace
 		LineMetrics metrics;
 		for (int32 i = from; i < end; i++)
 		{
-			metrics.Include(text.GetRun(text.GetItem(i).run));
+			const UtxItem& item = text.GetItem(i);
+			metrics.Include(text.GetRun(item.run));
+			if (item.IsInline())
+			{
+				metrics.IncludeInline(item, text.GetRun(item.run));
+			}
 		}
 		return metrics;
 	}

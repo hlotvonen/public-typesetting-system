@@ -16,7 +16,11 @@ export function render(result, story, frame, overlayMarkup = "") {
   // images, drop caps) as an outline of their box until they get content.
   const drawItem = (item, baseline) => {
     if (item.kind === "box") {
-      marks.push(`<rect x="${n(item.x)}" y="${n(baseline - item.ascent)}" width="${n(item.width)}" height="${n(item.ascent + item.descent)}" fill="none" stroke="currentColor" stroke-width="0.5"/>`);
+      // An anchored object: its frame, crossed, as InDesign draws an empty graphic frame.
+      const [x0, y0] = [item.x, baseline - item.ascent];
+      const [x1, y1] = [item.x + item.width, baseline + item.descent];
+      marks.push(`<rect x="${n(x0)}" y="${n(y0)}" width="${n(x1 - x0)}" height="${n(y1 - y0)}" fill="none" stroke="currentColor" stroke-width="0.5"/>`
+        + `<path d="M${n(x0)} ${n(y0)}L${n(x1)} ${n(y1)}M${n(x0)} ${n(y1)}L${n(x1)} ${n(y0)}" stroke="currentColor" stroke-width="0.25"/>`);
       return;
     }
     // Each set of axis values (a width-axis instance) gets its own paths.

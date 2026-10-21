@@ -248,7 +248,7 @@ int main(int argc, char** argv)
 		Ok(messages.empty(), "nothing logged");
 	});
 
-	Test("alternate rag across paragraphs: paragraphEnd counts the lines, ctx.state carries them", []
+	Test("alternate rag across paragraphs: ctx.state carries whether an odd number of lines came before", []
 	{
 		const std::shared_ptr<UtxScriptHost> host = Host();
 		if (host == nullptr) return;
@@ -256,14 +256,18 @@ int main(int argc, char** argv)
 		Ok(UtxHasParagraphState(stack), "has paragraph state");
 		std::vector<UtxEvaluation> lines = {Set(stack, u"ab cd"), Set(stack, u"ab cd")};
 		const UtxState after = UtxFinishParagraph(stack, lines, "");
-		Ok(after == "{\"alternateRagLines\":2}", "two lines: " + after);
-		Ok(UtxFinishParagraph(stack, {Set(stack, u"ab cd")}, after) == "{\"alternateRagLines\":3}", "three lines");
+		Ok(after == "{\"alternateRagOdd\":false}", "two lines: " + after);
+		Ok(UtxFinishParagraph(stack, {Set(stack, u"ab cd")}, after) == "{\"alternateRagOdd\":true}", "three lines");
+		// Per paragraph, nothing carried, so nothing after changes.
+		const UtxModifierStack own = Scripted(host, {"alternate-rag"});
+		const UtxState kept = UtxFinishParagraph(own, lines, "{\"alternateRagOdd\":true}");
+		Ok(kept == "{\"alternateRagOdd\":true}", "per paragraph, the state before: " + kept);
 		// The next paragraph's first line, after an odd count, is flush right.
 		UtxSpan span;
 		span.x1 = 100;
 		UtxLineContext ctx;
 		ctx.span = span;
-		ctx.state = "{\"alternateRagLines\":3}";
+		ctx.state = "{\"alternateRagOdd\":true}";
 		const std::u16string text = u"ab cd";
 		ctx.text = &text;
 		Near(UtxEvaluateLine(stack, UtxMakeLine(Items(text), span, UtxWordSpacing()), ctx).solution.xs[0], 55);
