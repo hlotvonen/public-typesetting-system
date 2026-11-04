@@ -187,6 +187,13 @@ globalThis.untext = {
 		return number;
 	}
 
+	/** A finite number property, or NaN if it is missing or isn't one. */
+	double FiniteOf(JSContext* context, JSValueConst object, const char* name)
+	{
+		const double number = NumberOf(context, object, name, std::numeric_limits<double>::quiet_NaN());
+		return std::isfinite(number) ? number : std::numeric_limits<double>::quiet_NaN();
+	}
+
 	bool BoolOf(JSContext* context, JSValueConst object, const char* name)
 	{
 		Value value(context, GetProperty(context, object, name));
@@ -551,6 +558,14 @@ globalThis.untext = {
 		if (std::isfinite(line.ragZone))
 		{
 			SetNumber(context, object, "ragZone", line.ragZone);
+		}
+		if (std::isfinite(line.ragTarget))
+		{
+			SetNumber(context, object, "ragTarget", line.ragTarget);
+		}
+		if (line.ragLastLine)
+		{
+			SetProperty(context, object, "ragLastLine", JS_NewBool(context, true));
 		}
 		SetNumber(context, object, "lead", line.lead);
 		SetNumber(context, object, "baseline", line.baseline);
@@ -1307,14 +1322,11 @@ namespace
 			{
 				return;
 			}
-			// It may set the line's rag zone, for the solver's ragged cost.
-			Value ragZone(context, GetProperty(context, object.Get(), "ragZone"));
-			double zone = std::numeric_limits<double>::quiet_NaN();
-			if (JS_IsNumber(ragZone.Get()))
-			{
-				JS_ToFloat64(context, &zone, ragZone.Get());
-			}
-			line.ragZone = std::isfinite(zone) ? zone : std::numeric_limits<double>::quiet_NaN();
+			// It may set the line's rag zone and target, for the solver's ragged
+			// cost, and have it on a paragraph's last line too.
+			line.ragZone = FiniteOf(context, object.Get(), "ragZone");
+			line.ragTarget = FiniteOf(context, object.Get(), "ragTarget");
+			line.ragLastLine = BoolOf(context, object.Get(), "ragLastLine");
 			// Glue changes the line's expansions in place, or replaces them.
 			Value expansions(context, GetProperty(context, object.Get(), "expansions"));
 			if (!JS_IsArray(context, expansions.Get()))

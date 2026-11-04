@@ -16,13 +16,15 @@ import runIn from "./run-in.js";
 import cascade from "./cascade.js";
 import patternSize from "./pattern-size.js";
 import softJustify from "./soft-justify.js";
+import fuzzyD from "./fuzzy-d.js";
+import swissRag from "./swiss-rag.js";
 import supportedRag from "./supported-rag.js";
 import tailShift from "./tail-shift.js";
 
 // Grouped by what they do: alignment and justification; an axis down the
 // text; where lines start; where lines may break; sizes; baseline shifts.
 export default [
-  center, justify, semiJustify, softJustify, texJustify, sentenceJustify, alternateJustify, alternateRag,
+  center, justify, semiJustify, softJustify, fuzzyD, swissRag, texJustify, sentenceJustify, alternateJustify, alternateRag,
   spaceAxis, letterAxis, mesostic,
   continueX, runIn,
   shortWords, supportedRag,

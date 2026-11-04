@@ -742,17 +742,25 @@ namespace
 		return layout;
 	}
 
-	/** The cost of `unused` room in a ragged line, up to 10000: the usual,
-		plus, past a zone a modifier set, 100 · (past / zone)³. */
-	double RaggedCost(double unused, double width, double zone)
+	/** The cost of `unused` room in a ragged line: the usual, up to 10000, or
+		from a target a modifier set (100 at the room between it and a wider
+		zone); plus, past a zone a modifier set, 100 · (past / zone)³, or past
+		a zone of 0, 10000 and the usual cost of the room past it. What a zone
+		or target adds isn't capped, so the paragraph composer can still tell
+		a line just past its zone from one far past it. */
+	double RaggedCost(double unused, double width, double zone, double target)
 	{
-		double cost = 100.0 * std::pow(unused / (kUtxRagZone * width), 3.0);
+		const auto usual = [&](double room) { return 100.0 * std::pow(room / (kUtxRagZone * width), 3.0); };
+		const bool targeted = std::isfinite(target) && target > 0.0;
+		double cost = targeted
+			? 100.0 * std::pow(std::fabs(unused - target) / (zone > target ? zone - target : kUtxRagZone * width), 3.0)
+			: std::min(usual(unused), 10000.0);
 		const double past = std::isfinite(zone) ? unused - std::max(zone, 0.0) : 0.0;
 		if (past > kEpsilon)
 		{
-			cost += zone > kEpsilon ? 100.0 * std::pow(past / zone, 3.0) : 10000.0;
+			cost += zone > kEpsilon ? 100.0 * std::pow(past / zone, 3.0) : 10000.0 + usual(past);
 		}
-		return std::min(cost, 10000.0);
+		return cost;
 	}
 }
 
@@ -904,7 +912,7 @@ UtxSolution UtxSolve(const UtxSolverLine& line, const std::vector<UtxPinGroup>& 
 	{
 		glue += Badness(s);
 	}
-	const double ragged = isLastLine || width <= 0.0 ? 0.0 : RaggedCost(layout.unused, width, line.ragZone);
+	const double ragged = (isLastLine && !line.ragLastLine) || width <= 0.0 ? 0.0 : RaggedCost(layout.unused, width, line.ragZone, line.ragTarget);
 	const double droppedCost = kUtxDroppedPenalty * droppedGroups;
 	solution.cost.total = glue + ragged + droppedCost;
 	solution.cost.glue = glue;

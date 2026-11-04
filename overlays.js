@@ -9,6 +9,7 @@ export const OVERLAYS = [
   { id: "baselines", label: "Baselines", draw: drawBaselines, enabled: true },
   { id: "breaks", label: "Break candidates", draw: drawBreaks, enabled: false },
   { id: "slack", label: "Slack", draw: drawSlack, enabled: false },
+  { id: "zone", label: "Tolerance zone", draw: drawZones, enabled: false },
   { id: "meta", label: "Meta", draw: drawMeta, enabled: true },
   { id: "pins", label: "Pins", draw: drawPins, enabled: false },
 ];
@@ -83,6 +84,33 @@ function drawSlack(lines) {
     if (Math.abs(slack) < 0.01) return "";
     const x = Math.min(end, line.span.x1);
     return `<rect x="${n(x)}" y="${n(line.baseline - height)}" width="${n(Math.abs(slack))}" height="${n(height)}" fill="${slack > 0 ? "#f80" : "#e00"}" fill-opacity="0.35"/>`;
+  }).join("");
+}
+
+// Each line's tolerance zone, line.ragZone as a modifier's glue set it (Soft
+// justify, Fuzzy D), at its ragged side: split between the two sides as its
+// align says, as Soft justify places it, with a dashed mark where its
+// line.ragTarget, if any, puts the line's end. Not on a paragraph's last
+// line, which isn't stretched to it, unless line.ragLastLine.
+function drawZones(lines) {
+  return lines.map((line, k) => {
+    if (!Number.isFinite(line.ragZone) || !(line.ragZone > 0)) return "";
+    const last = k === lines.length - 1 || lines[k + 1].paragraph !== line.paragraph;
+    if (last && !line.ragLastLine) return "";
+    const { x0, x1 } = line.span;
+    const zone = Math.min(line.ragZone, x1 - x0);
+    const align = Math.min(Math.max(line.align ?? 0, 0), 1);
+    const top = line.baseline - line.ascent;
+    const band = (x, width) => width > 0.01
+      ? `<rect x="${n(x)}" y="${n(top)}" width="${n(width)}" height="${n(line.leading)}" fill="#0a6" fill-opacity="0.15" stroke="#0a6" stroke-width="0.25"/>`
+      : "";
+    const target = Number.isFinite(line.ragTarget) && line.ragTarget > 0.01
+      ? [x0 + line.ragTarget * align, x1 - line.ragTarget * (1 - align)]
+        .filter((x, side) => (side === 0 ? align : 1 - align) > 0)
+        .map((x) => `<line x1="${n(x)}" x2="${n(x)}" y1="${n(top)}" y2="${n(top + line.leading)}" stroke="#0a6" stroke-width="0.75" stroke-dasharray="1.5 1"/>`)
+        .join("")
+      : "";
+    return band(x0, zone * align) + band(x1 - zone * (1 - align), zone * (1 - align)) + target;
   }).join("");
 }
 

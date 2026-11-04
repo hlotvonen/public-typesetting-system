@@ -128,8 +128,8 @@ int main(int argc, char** argv)
 		const std::shared_ptr<UtxScriptHost> host = Host();
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 18 && ids[0] == "center" && ids[1] == "justify" && ids[2] == "semi-justify" && ids[3] == "soft-justify" &&
-		   ids[17] == "tail-shift", "ids");
+		Ok(ids.size() == 20 && ids[0] == "center" && ids[1] == "justify" && ids[2] == "semi-justify" && ids[3] == "soft-justify" &&
+		   ids[4] == "fuzzyD" && ids[5] == "swiss-rag" && ids[19] == "tail-shift", "ids");
 	});
 
 	Test("justify, semi justify and center set lines as the C++ ones do", []
@@ -414,8 +414,8 @@ int main(int argc, char** argv)
 		}
 		std::string json;
 		Ok(!host->Describe("nothing", json), "unknown");
-		Ok(infos.size() == 18 && infos[0].name == "Center" && infos[0].params.empty(), "center");
-		const UtxModifierInfo& mesostic = infos[10];
+		Ok(infos.size() == 20 && infos[0].name == "Center" && infos[0].params.empty(), "center");
+		const UtxModifierInfo& mesostic = infos[12];
 		Ok(mesostic.id == "mesostic" && mesostic.params.size() == 3, "mesostic's params");
 		Ok(mesostic.params[0].type == "text" && mesostic.params[0].defaultValue.string == "Call me Ishmael", "text");
 		Ok(mesostic.params[1].type == "select" && mesostic.params[1].options.size() == 2 &&
@@ -535,7 +535,7 @@ int main(int argc, char** argv)
 		Ok(host != nullptr, "load: " + error);
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 20 && ids[18] == "mine" && ids[19] == "zed", "the built-in ones, then the user's, by file name");
+		Ok(ids.size() == 22 && ids[20] == "mine" && ids[21] == "zed", "the built-in ones, then the user's, by file name");
 		const auto logged = [](const std::string& file, const std::string& why)
 		{
 			for (const std::string& message : messages)

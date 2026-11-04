@@ -56,6 +56,8 @@
     grid-template-areas: "label min desired max";
   }
   .justification > input { width: 100%; box-sizing: border-box; }
+
+  #toggleOverlays { position: fixed; top: 0.5rem; right: 0.5rem; font: inherit; }
 </style>
 </head>
 <body>
@@ -191,6 +193,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 </form>
 
 <div id="output"></div>
+<button type="button" id="toggleOverlays"></button>
 
 <script type="module">
   import { compose, createFrame, ellipse, OBJECT_CHARACTER, paramDefaults, rectangle } from "./engine.js";
@@ -217,6 +220,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     params: paramDefaults(modifier.params),
   }));
   const enabledOverlays = new Set(OVERLAYS.filter((o) => o.enabled).map((o) => o.id));
+  let overlaysHidden = false; // by the button top right
 
   // Redraws at most once per frame, with the latest values: input events can
   // come faster than a compose and redraw, and handling each one in turn
@@ -288,7 +292,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 
     try {
       const result = compose(story, frame, { shape, hyphenate, modifiers: registry });
-      output.innerHTML = render(result, story, frame, overlays(result, story, frame, enabledOverlays));
+      output.innerHTML = render(result, story, frame, overlays(result, story, frame, overlaysHidden ? new Set() : enabledOverlays));
     } catch (error) {
       output.textContent = error.message;
       console.error(error);
@@ -427,10 +431,30 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     checkbox.addEventListener("input", () => {
       if (checkbox.checked) enabledOverlays.add(overlay.id);
       else enabledOverlays.delete(overlay.id);
+      overlaysHidden = false;
+      showOverlaysToggle();
     });
     label.append(text, checkbox);
     return label;
   }));
+
+  // The button top right: hides the overlays checked, and shows them again;
+  // with none checked, checks them all.
+  function showOverlaysToggle() {
+    $("toggleOverlays").textContent = !overlaysHidden && enabledOverlays.size > 0 ? "Hide overlays" : "Show overlays";
+  }
+  $("toggleOverlays").addEventListener("click", () => {
+    if (enabledOverlays.size === 0) {
+      for (const overlay of OVERLAYS) enabledOverlays.add(overlay.id);
+      for (const checkbox of $("overlayToggles").querySelectorAll("input")) checkbox.checked = true;
+      overlaysHidden = false;
+    } else {
+      overlaysHidden = !overlaysHidden;
+    }
+    showOverlaysToggle();
+    scheduleUpdate();
+  });
+  showOverlaysToggle();
 
   // Fonts.
 

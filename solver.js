@@ -55,14 +55,20 @@ export const DROPPED_PENALTY = 1e6;
 // ends (TeX's ragged-right \rightskip) that can take this share of the span
 // at badness 100. A modifier may set line.ragZone, points of room the line
 // may leave at that cost: room past it costs more, steeply, 100 at one zone's
-// width past it, so lines end in the zone wherever they can.
+// width past it, so lines end in the zone wherever they can. It may also set
+// line.ragTarget, the room the line should leave: the cost is then for the
+// distance from it, either way, so a line fuller than its target costs as one
+// that ends as far short of it; and with a zone wider than the target, 100 at
+// the room between them, so a line misses its target only where that buys
+// something. A target of 0 is no target.
 export const RAG_ZONE = 0.25;
 
 // groups: the pins from each pins() call, in stack order. Required pins all
 // apply; each group's preferred pins are kept or dropped together. A line no
 // pin holds is placed by line.align: 0 at the span's start, 1 at its end.
 // options.isLastLine leaves out the ragged cost, as the last line of a
-// paragraph is expected to be short (TeX's \parfillskip).
+// paragraph is expected to be short (TeX's \parfillskip), unless a
+// modifier's glue set line.ragLastLine, to set it as the others.
 //
 // Returns { feasible, xs, widths, parts, kept, dropped, ratios, cost,
 // fitness }: xs are the item x positions, widths each expansion's width,
@@ -102,18 +108,25 @@ export function solve(line, groups, options = {}) {
 
   const width = model.span.x1 - model.span.x0;
   const glue = segments.reduce((sum, s) => sum + badness(s), 0);
-  const ragged = options.isLastLine || width <= 0 ? 0 : raggedCost(unused, width, line.ragZone);
+  const ragged = (options.isLastLine && !line.ragLastLine) || width <= 0 ? 0 : raggedCost(unused, width, line.ragZone, line.ragTarget);
   const droppedCost = DROPPED_PENALTY * droppedGroups;
   const cost = { total: glue + ragged + droppedCost, glue, ragged, dropped: droppedCost };
   return { feasible, xs, widths, parts, kept, dropped, ratios, cost, fitness: fitnessOf(segments) };
 }
 
-// The cost of `unused` room in a ragged line, up to 10000.
-function raggedCost(unused, width, zone) {
-  let cost = 100 * (unused / (RAG_ZONE * width)) ** 3;
+// The cost of `unused` room in a ragged line: up to 10000 as TeX's, but
+// what a zone or target adds isn't capped, so the paragraph composer can
+// still tell a line just past its zone from one far past it. Past a zone of
+// 0, 10000 and the usual cost of the room past it.
+function raggedCost(unused, width, zone, target) {
+  const usual = (room) => 100 * (room / (RAG_ZONE * width)) ** 3;
+  const targeted = Number.isFinite(target) && target > 0;
+  let cost = targeted
+    ? 100 * (Math.abs(unused - target) / (zone > target ? zone - target : RAG_ZONE * width)) ** 3
+    : Math.min(usual(unused), 10000);
   const past = Number.isFinite(zone) ? unused - Math.max(zone, 0) : 0;
-  if (past > EPSILON) cost += zone > EPSILON ? 100 * (past / zone) ** 3 : 10000;
-  return Math.min(cost, 10000);
+  if (past > EPSILON) cost += zone > EPSILON ? 100 * (past / zone) ** 3 : 10000 + usual(past);
+  return cost;
 }
 
 // TeX's fitness class, from the segment that went furthest.

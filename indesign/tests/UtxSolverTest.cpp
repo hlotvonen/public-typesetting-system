@@ -259,7 +259,8 @@ int main()
 	Test("cost: room a ragged line leaves past its ragZone costs more, steeply", []
 	{
 		// Natural 90 in 100: 10 unused. Within a zone of 20 it costs as usual;
-		// past a zone of 8 by 2, a quarter of the zone; past a zone of 1, capped.
+		// past a zone of 8 by 2, a quarter of the zone; past a zone of 1 by 9, not
+		// capped, so it costs more than past a zone of 2 by 8; past a zone of 0, 10000 more.
 		const auto zoned = [](double zone)
 		{
 			UtxSolverLine l = Line("abc def gh");
@@ -268,9 +269,33 @@ int main()
 		};
 		Near(UtxSolve(zoned(20), {}).cost.total, RaggedCost(10, 100));
 		Near(UtxSolve(zoned(8), {}).cost.total, RaggedCost(10, 100) + 100 * std::pow(2.0 / 8, 3));
-		Near(UtxSolve(zoned(1), {}).cost.total, 10000);
-		Near(UtxSolve(zoned(0), {}).cost.total, 10000);
+		Near(UtxSolve(zoned(1), {}).cost.total, RaggedCost(10, 100) + 100 * std::pow(9.0, 3));
+		Near(UtxSolve(zoned(2), {}).cost.total, RaggedCost(10, 100) + 100 * std::pow(4.0, 3));
+		Near(UtxSolve(zoned(0), {}).cost.total, 2 * RaggedCost(10, 100) + 10000);
 		Near(UtxSolve(zoned(1), {}, true).cost.total, 0);
+		// Unless ragLastLine: then a last line costs as the others.
+		UtxSolverLine last = zoned(2);
+		last.ragLastLine = true;
+		Near(UtxSolve(last, {}, true).cost.total, RaggedCost(10, 100) + 100 * std::pow(4.0, 3));
+	});
+
+	Test("cost: ragTarget measures the usual ragged cost from the room it asks for", []
+	{
+		// Natural 90 in 100: 10 unused. A target of 10 costs nothing; one of 30
+		// costs as 20 unused; past a zone of 25 the steep part is still from the zone.
+		const auto targeted = [](const char* text, double zone, double target)
+		{
+			UtxSolverLine l = Line(text);
+			l.ragZone = zone;
+			l.ragTarget = target;
+			return l;
+		};
+		const double none = std::numeric_limits<double>::quiet_NaN();
+		Near(UtxSolve(targeted("abc def gh", none, 10), {}).cost.total, 0);
+		Near(UtxSolve(targeted("abc def gh", none, 30), {}).cost.total, RaggedCost(20, 100));
+		Near(UtxSolve(targeted("abc def gh", 36, 30), {}).cost.total, 100 * std::pow(20.0 / 6, 3));
+		Near(UtxSolve(targeted("abc def gh", 36, 14), {}).cost.total, 100 * std::pow(4.0 / 22, 3));
+		Near(UtxSolve(targeted("ab cd", 50, 15), {}).cost.total, 100 * std::pow(40.0 / 35, 3) + 100 * std::pow(5.0 / 50, 3));
 	});
 
 	Test("cost: shrinking costs its badness", []

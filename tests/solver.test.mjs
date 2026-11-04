@@ -158,12 +158,27 @@ test("cost: a ragged line costs the badness of its unused width, except the last
 
 test("cost: room a ragged line leaves past line.ragZone costs more, steeply", () => {
   // Natural 90 in 100: 10 unused. Within a zone of 20 it costs as usual;
-  // past a zone of 8 by 2, a quarter of the zone; past a zone of 1, capped.
+  // past a zone of 8 by 2, a quarter of the zone; past a zone of 1 by 9, not
+  // capped, so it costs more than past a zone of 2 by 8; past a zone of 0, 10000 more.
   near(solve({ ...line("abc def gh"), ragZone: 20 }, []).cost.total, raggedCost(10, 100));
   near(solve({ ...line("abc def gh"), ragZone: 8 }, []).cost.total, raggedCost(10, 100) + 100 * (2 / 8) ** 3);
-  near(solve({ ...line("abc def gh"), ragZone: 1 }, []).cost.total, 10000);
-  near(solve({ ...line("abc def gh"), ragZone: 0 }, []).cost.total, 10000);
+  near(solve({ ...line("abc def gh"), ragZone: 1 }, []).cost.total, raggedCost(10, 100) + 100 * 9 ** 3);
+  near(solve({ ...line("abc def gh"), ragZone: 2 }, []).cost.total, raggedCost(10, 100) + 100 * 4 ** 3);
+  near(solve({ ...line("abc def gh"), ragZone: 0 }, []).cost.total, 2 * raggedCost(10, 100) + 10000);
   near(solve({ ...line("abc def gh"), ragZone: 2 }, [], { isLastLine: true }).cost.total, 0);
+  // Unless line.ragLastLine: then a last line costs as the others.
+  near(solve({ ...line("abc def gh"), ragZone: 2, ragLastLine: true }, [], { isLastLine: true }).cost.total, raggedCost(10, 100) + 100 * 4 ** 3);
+});
+
+test("cost: line.ragTarget measures the usual ragged cost from the room it asks for", () => {
+  // Natural 90 in 100: 10 unused. A target of 10 costs nothing; one of 30
+  // costs as 20 unused; within a zone of 36, 20 off the target costs 100 at
+  // the 6 between them, past it the steep part is still from the zone.
+  near(solve({ ...line("abc def gh"), ragTarget: 10 }, []).cost.total, 0);
+  near(solve({ ...line("abc def gh"), ragTarget: 30 }, []).cost.total, raggedCost(20, 100));
+  near(solve({ ...line("abc def gh"), ragZone: 36, ragTarget: 30 }, []).cost.total, 100 * (20 / 6) ** 3);
+  near(solve({ ...line("abc def gh"), ragZone: 36, ragTarget: 14 }, []).cost.total, 100 * (4 / 22) ** 3);
+  near(solve({ ...line("ab cd"), ragZone: 50, ragTarget: 15 }, []).cost.total, 100 * (40 / 35) ** 3 + 100 * (5 / 50) ** 3);
 });
 
 test("cost: shrinking costs its badness", () => {

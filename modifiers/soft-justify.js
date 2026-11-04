@@ -5,7 +5,9 @@ import { applyLimits } from "./util.js";
 // paragraph's justification settings (word spacing, letter spacing, glyph
 // scaling), toward the zone's edge: all the way if the settings allow it,
 // otherwise as far as they do. One too long for the span is shrunk to fit,
-// as far as the settings allow. The last line is never stretched.
+// as far as the settings allow. The last line is never stretched, unless
+// Last line too is on: then it's set as the others, its zone costing as
+// theirs do (line.ragLastLine).
 //
 // The zone is measured from the span's right edge for flush left text, and
 // split between the two sides as align says otherwise (Center, Alternate
@@ -18,24 +20,31 @@ import { applyLimits } from "./util.js";
 // hyphen or a tight line elsewhere, as it would if only the usual cost
 // applied: a line already stretched as far as it can costs little more for
 // ending further short. Within the zone, lines are chosen as in plain rag.
+//
+// Fuzzy D and Swiss rag after it in the stack take its zone as their own and
+// widen it, and it stretches a line toward the zone the line ends up with
+// (line.ragZone, as the last glue left it), so they agree.
 export default {
   id: "soft-justify",
   name: "Soft justify",
 
   params: {
     zone: { type: "number", default: 50, min: 0, max: 1000, step: 1, label: "Tolerance zone (pt)" },
+    lastLine: { type: "boolean", default: false, label: "Last line too" },
   },
 
   glue(line, ctx, params) {
-    for (const e of line.expansions) applyLimits(e, { stretch: !ctx.isLastLine });
+    for (const e of line.expansions) applyLimits(e, { stretch: !ctx.isLastLine || params.lastLine });
     line.ragZone = params.zone;
+    line.ragLastLine = Boolean(params.lastLine);
   },
 
   pins(line, ctx, params) {
-    if (ctx.isLastLine) return [];
+    if (ctx.isLastLine && !params.lastLine) return [];
     const { x0, x1 } = line.span;
     const width = x1 - x0;
-    const target = Math.max(width - params.zone, 0);
+    const zone = Number.isFinite(line.ragZone) ? line.ragZone : params.zone;
+    const target = Math.max(width - zone, 0);
     if (line.naturalWidth >= target) return [];
 
     // As far toward the zone's edge as the expansions can stretch.

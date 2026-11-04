@@ -36,7 +36,10 @@ const double kUtxDroppedPenalty = 1e6;
 /** Ragged lines cost the badness of an invisible stretch at their unpinned
 	ends that can take this share of the span at badness 100. A modifier may
 	set UtxSolverLine::ragZone, points of room the line may leave at that
-	cost: room past it costs more, steeply, 100 at one zone's width past it. */
+	cost: room past it costs more, steeply, 100 at one zone's width past it.
+	It may also set UtxSolverLine::ragTarget, the room the line should leave:
+	the cost is then for the distance from it, either way: 100 at the room
+	between it and a wider zone. */
 const double kUtxRagZone = 0.25;
 
 /** An item of a line, as the solver needs it. */
@@ -134,6 +137,12 @@ struct UtxSolverLine
 	/** Points of room it may leave unused at the usual ragged cost, as a
 		modifier's glue set line.ragZone; NaN if none did. */
 	double ragZone = std::numeric_limits<double>::quiet_NaN();
+	/** Points of room it should leave, as a modifier's glue set
+		line.ragTarget; NaN if none did. */
+	double ragTarget = std::numeric_limits<double>::quiet_NaN();
+	/** Whether a paragraph's last line has the ragged cost too, as a
+		modifier's glue set line.ragLastLine. */
+	bool ragLastLine = false;
 	/** Items at its start that a modifier set (LineStart), not the text's;
 		the solver doesn't read it. */
 	int lead = 0;
@@ -182,7 +191,7 @@ double UtxExpansionKey(const UtxExpansion& expansion);
 	@param groups IN the pins from each modifier, in stack order. Required
 		pins all apply; each group's preferred pins are kept or dropped
 		together.
-	@param isLastLine IN leaves out the ragged cost.
+	@param isLastLine IN leaves out the ragged cost, unless line.ragLastLine.
 	@return the positions and cost.
 */
 UtxSolution UtxSolve(const UtxSolverLine& line, const std::vector<UtxPinGroup>& groups, bool isLastLine = false);

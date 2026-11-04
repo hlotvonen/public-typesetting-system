@@ -50,7 +50,7 @@ export default {
 - A file with no default export isn't a modifier; it's for the others to import (shared helpers, a name, a table).
 - A file that can't load, whose default export isn't an object with an `id`, whose id is taken, or that has a hook Untext for InDesign doesn't call yet (`paragraphStart`, `fitsLine`) is left out, and the rest load. The demo says why under the file input; InDesign writes it to its log (below).
 
-The built-in ids: `center`, `justify`, `semi-justify`, `soft-justify`, `tex-justify`, `sentence-justify`, `alternate-justify`, `alternate-rag`; `space-axis`, `letter-axis`, `mesostic`; `continue-x`, `run-in`; `short-words`, `supported-rag`; `cascade`, `pattern-size`; `tail-shift`.
+The built-in ids: `center`, `justify`, `semi-justify`, `soft-justify`, `fuzzyD`, `swiss-rag`, `tex-justify`, `sentence-justify`, `alternate-justify`, `alternate-rag`; `space-axis`, `letter-axis`, `mesostic`; `continue-x`, `run-in`; `short-words`, `supported-rag`; `cascade`, `pattern-size`; `tail-shift`.
 
 ## Settings
 
@@ -116,7 +116,8 @@ When several modifiers have the same hook, each is called in stack order: `glue`
 | `span` | `{ x0, x1 }`: where the line goes, in the frame's coordinates |
 | `naturalWidth` | The line's width with every expansion at its natural width, trailing spaces left out |
 | `align` | The `align` result |
-| `ragZone` | Points of room a ragged line may leave unused at the usual cost. `glue` may set it; room past it then costs more, steeply: `100 · (past / ragZone)³`, so 100 at one zone's width past it, the line's ragged cost going up to 10000 in all. Soft justify sets its tolerance zone |
+| `ragZone` | Points of room a ragged line may leave unused at the usual cost. `glue` may set it; room past it then costs more, steeply: `100 · (past / ragZone)³`, so 100 at one zone's width past it, without limit, so a line far past its zone costs far more than one just past it. Soft justify sets its tolerance zone; a `glue` after another may read the zone it set and widen it, as Fuzzy D and Swiss rag, which have no zone setting of their own, do with Soft justify's |
+| `ragTarget` | Points of room a ragged line should leave. `glue` may set it; the cost is then for the line's distance from it, either way, so a line too full costs as one too short: 100 at the room between the target and `ragZone`, if that's wider, else at the usual quarter of the span. 0 is no target. Room past `ragZone` still costs its steep extra. Fuzzy D sets it by its form and ramp, Swiss rag from its pattern |
 | `baseline` | Its baseline |
 | `pins`, `cost`, `penalty`, `fitness` | Once worked out: the pins kept, how bad the line is, its break's penalty, and TeX's fitness class (0 tight, 1 decent, 2 loose, 3 very loose) |
 | `meta` | Notes for later hooks, such as `paragraphEnd`. The demo shows them over the line |
@@ -240,7 +241,7 @@ Or use it beside yours in the stack: put Justify first and your modifier after i
 
 - **Same input, same output.** Untext calls hooks many times, in any order, for lines it may not keep, and again when the text is set again. No randomness, no clocks, no counters or caches kept between calls in the file. What carries over goes through `lineState` and `state`.
 - **No browser or system.** Hooks run in plain JavaScript: no DOM, no `fetch`, no files, no timers.
-- **Change only what the hook is for.** `glue` may change expansions' `natural`, `shrink`, `stretch`, `more`, `priority`, `overstretch` and `kind`, and set `line.ragZone`; `placeLine` may write `line.meta` and items' `baselineShift`; `lineSpan` and `styleRuns` return new spans and runs. The other hooks only read what they're given and return something.
+- **Change only what the hook is for.** `glue` may change expansions' `natural`, `shrink`, `stretch`, `more`, `priority`, `overstretch` and `kind`, and set `line.ragZone` and `line.ragTarget`; `placeLine` may write `line.meta` and items' `baselineShift`; `lineSpan` and `styleRuns` return new spans and runs. The other hooks only read what they're given and return something.
 - **Be quick.** `glue`, `align`, `pins` and `breakPenalty` run for every line tried, several per line set, each time the text is set again (in InDesign, as you drag a frame). A loop over the line's expansions is fine; searching the whole paragraph's text on every call isn't. Don't work something out twice for one line: `align` runs before `pins`, and a line a pin holds doesn't use `align` at all. A `paragraphEnd` result that changes makes InDesign set the paragraphs after it again, so return only what later paragraphs need (`{}` when they need nothing).
 - **Errors.** In InDesign, a hook that throws is skipped (and logged once), and one that runs for more than a second is stopped. In the demo, the error shows in place of the text.
 
