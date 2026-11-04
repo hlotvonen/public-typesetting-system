@@ -7,6 +7,7 @@
 #include "VCPlugInHeaders.h"
 
 #include <algorithm>
+#include <cstdio>
 
 // Interface includes:
 #include "IBooleanControlData.h"
@@ -32,16 +33,18 @@
 
 // Project includes:
 #include "UtxID.h"
+#include "UtxLog.h"
 #include "UtxParagraphSettings.h"
 #include "UtxStackView.h"
 
 namespace
 {
-	/** Row heights, and the parts of a row: its checkbox (on, and its name),
-		then buttons to see its params, move it up and down, and remove it. */
+	/** Row heights, and the parts of a row: its checkbox (on), buttons to
+		see its params (shown only if it has some), move it up and down, and
+		remove it, and its name, which a click on sees its params too. */
 	const PMReal kRowHeight(22.0);
 	const PMReal kParamHeight(24.0);
-	enum RowControl { kRowCheck, kRowEdit, kRowUp, kRowDown, kRowRemove };
+	enum RowControl { kRowCheck, kRowEdit, kRowUp, kRowDown, kRowRemove, kRowName };
 	/** The parts of a param: its label, and a control for each type, of which one is shown. */
 	enum ParamPart { kParamLabel, kParamText, kParamCheck, kParamMenu, kParamParts };
 
@@ -88,6 +91,11 @@ namespace
 		}
 	}
 
+	const char* ResultName(UtxStackView::Result result)
+	{
+		return result == UtxStackView::kChanged ? "changed" : result == UtxStackView::kHandled ? "handled" : "not handled";
+	}
+
 	void SetLabel(IControlView* view, const std::string& utf8)
 	{
 		InterfacePtr<ITextControlData> text(view, UseDefaultIID());
@@ -101,6 +109,12 @@ namespace
 UtxStackView::UtxStackView(IPMUnknown* panel, IObserver* observer, const PMIID& observerIID)
 : fPanel(panel), fObserver(observer), fObserverIID(observerIID)
 {
+	UtxLog("Stack view %p: made, panel %p, observer %p\n", this, fPanel, fObserver);
+}
+
+UtxStackView::~UtxStackView()
+{
+	UtxLog("Stack view %p: deleted\n", this);
 }
 
 void UtxStackView::Attach()
@@ -109,14 +123,22 @@ void UtxStackView::Attach()
 	this->FillAddList();
 	this->MakeRowsAndParams();
 	this->Attach(this->Find(kUtxAddButtonWidgetID), IID_IBOOLEANCONTROLDATA);
+	int found = 0;
 	for (const std::pair<WidgetID, PMIID>& control : fAttached)
 	{
-		this->Attach(this->Find(control.first), control.second);
+		IControlView* view = this->Find(control.first);
+		found += view != nil ? 1 : 0;
+		this->Attach(view, control.second);
 	}
+	InterfacePtr<ISubject> add(this->Find(kUtxAddButtonWidgetID), UseDefaultIID());
+	UtxLog("Stack view %p: attached, Add button %s, %d of %d controls found, %d modifiers to add\n", this,
+		   add == nil ? "missing" : add->IsAttached(fObserver, IID_IBOOLEANCONTROLDATA, fObserverIID) ? "observed" : "not observed",
+		   found, static_cast<int>(fAttached.size()), static_cast<int>(fEditor.GetInfos().size()));
 }
 
 void UtxStackView::Detach()
 {
+	UtxLog("Stack view %p: detached, %d controls\n", this, static_cast<int>(fAttached.size()));
 	this->Detach(this->Find(kUtxAddButtonWidgetID), IID_IBOOLEANCONTROLDATA);
 	for (const std::pair<WidgetID, PMIID>& control : fAttached)
 	{
@@ -126,6 +148,7 @@ void UtxStackView::Detach()
 
 void UtxStackView::Show(const std::vector<UtxModifierUse>& stack)
 {
+	UtxLog("Stack view %p: shows %d modifiers\n", this, static_cast<int>(stack.size()));
 	fEditor.SetStack(stack);
 	this->Rebuild();
 }
@@ -152,28 +175,64 @@ UtxStackView::Result UtxStackView::Update(const ClassID& change, ISubject* subje
 {
 	InterfacePtr<IControlView> view(subject, UseDefaultIID());
 	const WidgetID id = view != nil ? view->GetWidgetID() : kInvalidWidgetID;
+	Result result = kNotHandled;
 	if (protocol == IID_IBOOLEANCONTROLDATA && change == kTrueStateMessage)
 	{
-		return this->Clicked(id);
+		result = this->Clicked(id);
 	}
-	if (protocol == IID_ITRISTATECONTROLDATA && (change == kTrueStateMessage || change == kFalseStateMessage))
+	else if (protocol == IID_ITRISTATECONTROLDATA && (change == kTrueStateMessage || change == kFalseStateMessage))
 	{
-		return this->Toggled(id, change == kTrueStateMessage);
+		result = this->Toggled(id, change == kTrueStateMessage);
 	}
-	if (protocol == IID_ITEXTCONTROLDATA && change == kUtxNudgeMessage && data != nil)
+	else if (protocol == IID_ITEXTCONTROLDATA && change == kUtxNudgeMessage && data != nil)
 	{
-		return this->Nudged(view, *static_cast<UtxNudge*>(data));
+		result = this->Nudged(view, *static_cast<UtxNudge*>(data));
 	}
-	if (protocol == IID_ITEXTCONTROLDATA && change == kTextChangeStateMessage)
+	else if (protocol == IID_ITEXTCONTROLDATA && change == kTextChangeStateMessage)
 	{
 		InterfacePtr<ITextControlData> text(view, UseDefaultIID());
-		return this->ParamChanged(id, text != nil ? text->GetString().GetUTF8String() : std::string());
+		result = this->ParamChanged(id, text != nil ? text->GetString().GetUTF8String() : std::string());
 	}
-	if (protocol == IID_ISTRINGLISTCONTROLDATA && change == kPopupChangeStateMessage)
+	else if (protocol == IID_ISTRINGLISTCONTROLDATA && change == kPopupChangeStateMessage)
 	{
-		return this->Chose(id, view);
+		result = this->Chose(id, view);
 	}
-	return kNotHandled;
+	// Selection and other messages to the panel's observer aren't from a control.
+	if (view != nil)
+	{
+		UtxLog("Stack view %p: %s, change 0x%X, protocol 0x%X: %s; %d modifiers, row %d selected\n", this,
+			   this->Describe(id).c_str(), static_cast<unsigned>(change.Get()), static_cast<unsigned>(protocol.Get()),
+			   ResultName(result), fEditor.Count(), fEditor.GetSelected());
+	}
+	return result;
+}
+
+/** A control's name in the log: the Add button, a row's or a param's part, or its widget ID. */
+std::string UtxStackView::Describe(const WidgetID& id) const
+{
+	static const char* const kRowNames[] = {"checkbox", "Edit", "up", "down", "remove", "name"};
+	static const char* const kParamNames[] = {"label", "field", "checkbox", "menu"};
+	char text[64];
+	int control = 0;
+	const int row = this->RowOf(id, &control);
+	const int n = static_cast<int>(id.Get()) - static_cast<int>(kUtxParamWidgetBase);
+	if (id == kUtxAddButtonWidgetID)
+	{
+		return "Add";
+	}
+	if (row >= 0)
+	{
+		std::snprintf(text, sizeof text, "row %d %s", row, control <= kRowName ? kRowNames[control] : "?");
+	}
+	else if (n >= 0 && n < kParamParts * kUtxMaxParams)
+	{
+		std::snprintf(text, sizeof text, "param %d %s", n / kParamParts, kParamNames[n % kParamParts]);
+	}
+	else
+	{
+		std::snprintf(text, sizeof text, "widget 0x%X", static_cast<unsigned>(id.Get()));
+	}
+	return text;
 }
 
 // ----- Widgets
@@ -204,15 +263,25 @@ void UtxStackView::Detach(IControlView* view, const PMIID& protocol)
 
 /** A control made from one of the plug-in's view resources, put in a
 	container at a frame given in the container's coordinates, hidden, and
-	to be observed with protocol, unless it is kInvalidInterfaceID. */
+	to be observed with protocol, unless it is kInvalidInterfaceID. One
+	there already, made by an earlier view of the panel, is kept and observed.
+	@param made IN-OUT counts the controls made. */
 IControlView* UtxStackView::Make(const WidgetID& containerID, RsrcID rsrcID, const WidgetID& id, const PMRect& frame,
-								 const PMIID& protocol)
+								 const PMIID& protocol, int& made)
 {
+	if (protocol != kInvalidInterfaceID)
+	{
+		fAttached.push_back(std::make_pair(id, protocol));
+	}
 	IControlView* container = this->Find(containerID);
 	InterfacePtr<IPanelControlData> panel(container, UseDefaultIID());
 	if (panel == nil)
 	{
 		return nil;
+	}
+	if (IControlView* there = panel->FindWidget(id))
+	{
+		return there;
 	}
 	InterfacePtr<IControlView> view(static_cast<IControlView*>(::CreateObject(::GetDataBase(container),
 		RsrcSpec(LocaleSetting::GetLocale(), kUtxPluginID, kViewRsrcType, rsrcID), IID_ICONTROLVIEW)));
@@ -224,37 +293,42 @@ IControlView* UtxStackView::Make(const WidgetID& containerID, RsrcID rsrcID, con
 	view->SetFrame(frame); // in the container's coordinates, as a child's frame is
 	view->HideView();
 	panel->AddWidget(view);
-	if (protocol != kInvalidInterfaceID)
-	{
-		fAttached.push_back(std::make_pair(id, protocol));
-	}
+	made++;
 	return view;
 }
 
 /** Makes every row's and param's controls, hidden, once: the panel keeps
 	them while it lives, and showing a stack shows and labels them. Controls
 	are never removed while the panel is open, as one can be in the middle of
-	its own click: a dialog's keyboard focus then goes to a deleted widget. */
+	its own click: a dialog's keyboard focus then goes to a deleted widget.
+	The list of controls to observe is made every time, as the panel's
+	controls may have been made by an earlier view of it. */
 void UtxStackView::MakeRowsAndParams()
 {
 	InterfacePtr<IPanelControlData> rows(this->Find(kUtxRowsWidgetID), UseDefaultIID());
-	if (rows == nil || rows->Length() > 0)
+	InterfacePtr<IPanelControlData> params(this->Find(kUtxParamsWidgetID), UseDefaultIID());
+	if (rows == nil || params == nil)
 	{
-		return; // made already
+		UtxLog("Stack view %p: no %s container\n", this, rows == nil ? "rows" : "params");
+		return;
 	}
+	const int before = rows->Length() + params->Length();
+	int made = 0;
 	fAttached.clear();
 	for (int row = 0; row < kUtxMaxRows; row++)
 	{
 		const PMReal y = row * kRowHeight;
-		this->Make(kUtxRowsWidgetID, kUtxRowCheckRsrcID, RowWidgetID(row, kRowCheck), PMRect(0, y + 2, 170, y + 20),
-				   IID_ITRISTATECONTROLDATA);
+		this->Make(kUtxRowsWidgetID, kUtxRowCheckRsrcID, RowWidgetID(row, kRowCheck), PMRect(0, y + 2, 18, y + 20),
+				   IID_ITRISTATECONTROLDATA, made);
+		this->Make(kUtxRowsWidgetID, kUtxNameRsrcID, RowWidgetID(row, kRowName), PMRect(20, y + 3, 170, y + 19),
+				   IID_IBOOLEANCONTROLDATA, made);
 		const struct { int control; int x0; int x1; const char* label; } buttons[] = {
 			{kRowEdit, 172, 214, "Edit"}, {kRowUp, 218, 244, "\xE2\x86\x91"},
 			{kRowDown, 246, 272, "\xE2\x86\x93"}, {kRowRemove, 274, 300, "\xC3\x97"}};
 		for (const auto& button : buttons)
 		{
 			IControlView* view = this->Make(kUtxRowsWidgetID, kUtxSmallButtonRsrcID, RowWidgetID(row, button.control),
-											PMRect(button.x0, y, button.x1, y + 20), IID_IBOOLEANCONTROLDATA);
+											PMRect(button.x0, y, button.x1, y + 20), IID_IBOOLEANCONTROLDATA, made);
 			SetLabel(view, button.label);
 		}
 	}
@@ -263,11 +337,13 @@ void UtxStackView::MakeRowsAndParams()
 		const PMReal y = p * kParamHeight;
 		const PMRect frame(155, y, 300, y + 20);
 		this->Make(kUtxParamsWidgetID, kUtxLabelRsrcID, ParamWidgetID(p, kParamLabel), PMRect(0, y + 3, 150, y + 19),
-				   kInvalidInterfaceID);
-		this->Make(kUtxParamsWidgetID, kUtxEditRsrcID, ParamWidgetID(p, kParamText), frame, IID_ITEXTCONTROLDATA);
-		this->Make(kUtxParamsWidgetID, kUtxRowCheckRsrcID, ParamWidgetID(p, kParamCheck), frame, IID_ITRISTATECONTROLDATA);
-		this->Make(kUtxParamsWidgetID, kUtxDropDownRsrcID, ParamWidgetID(p, kParamMenu), frame, IID_ISTRINGLISTCONTROLDATA);
+				   kInvalidInterfaceID, made);
+		this->Make(kUtxParamsWidgetID, kUtxEditRsrcID, ParamWidgetID(p, kParamText), frame, IID_ITEXTCONTROLDATA, made);
+		this->Make(kUtxParamsWidgetID, kUtxRowCheckRsrcID, ParamWidgetID(p, kParamCheck), frame, IID_ITRISTATECONTROLDATA, made);
+		this->Make(kUtxParamsWidgetID, kUtxDropDownRsrcID, ParamWidgetID(p, kParamMenu), frame, IID_ISTRINGLISTCONTROLDATA, made);
 	}
+	UtxLog("Stack view %p: %d controls there before, %d made, %d to observe\n", this, before, made,
+		   static_cast<int>(fAttached.size()));
 }
 
 void UtxStackView::FillAddList()
@@ -298,16 +374,17 @@ void UtxStackView::Rebuild()
 	for (int row = 0; row < kUtxMaxRows; row++)
 	{
 		const bool shown = row < count;
-		IControlView* check = this->Find(RowWidgetID(row, kRowCheck));
+		const UtxModifierInfo* info = shown ? fEditor.InfoOf(row) : nullptr;
 		if (shown)
 		{
 			// The row whose params are shown is marked with a triangle.
-			SetLabel(check, (row == fEditor.GetSelected() ? "\xE2\x96\xB8 " : "") + fEditor.NameOf(row));
-			SetChecked(check, fEditor.GetStack()[row].enabled);
+			SetLabel(this->Find(RowWidgetID(row, kRowName)), (row == fEditor.GetSelected() ? "\xE2\x96\xB8 " : "") + fEditor.NameOf(row));
+			SetChecked(this->Find(RowWidgetID(row, kRowCheck)), fEditor.GetStack()[row].enabled);
 		}
-		for (int control = kRowCheck; control <= kRowRemove; control++)
+		for (int control = kRowCheck; control <= kRowName; control++)
 		{
-			ShowView(this->Find(RowWidgetID(row, control)), shown);
+			// Edit only for a modifier with params to edit.
+			ShowView(this->Find(RowWidgetID(row, control)), shown && (control != kRowEdit || (info != nullptr && !info->params.empty())));
 		}
 	}
 	IControlView* add = this->Find(kUtxAddButtonWidgetID);
@@ -436,6 +513,7 @@ UtxStackView::Result UtxStackView::Clicked(const WidgetID& id)
 	}
 	switch (control)
 	{
+	case kRowName:
 	case kRowEdit:
 		fEditor.Select(row);
 		this->Rebuild();

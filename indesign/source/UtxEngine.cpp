@@ -666,6 +666,17 @@ UtxState UtxFinishLine(const UtxModifierStack& stack, const UtxEvaluation& evalu
 	return UtxMergeObjects(results);
 }
 
+void UtxPlaceLine(const UtxModifierStack& stack, UtxEvaluation& line)
+{
+	for (const std::shared_ptr<const UtxModifier>& modifier : stack)
+	{
+		if (modifier->HasPlaceLine())
+		{
+			modifier->PlaceLine(line, line.ctx);
+		}
+	}
+}
+
 UtxState UtxFinishParagraph(const UtxModifierStack& stack, std::vector<UtxEvaluation> lines, const UtxState& before)
 {
 	if (lines.empty())
@@ -674,13 +685,7 @@ UtxState UtxFinishParagraph(const UtxModifierStack& stack, std::vector<UtxEvalua
 	}
 	for (UtxEvaluation& line : lines)
 	{
-		for (const std::shared_ptr<const UtxModifier>& modifier : stack)
-		{
-			if (modifier->HasPlaceLine())
-			{
-				modifier->PlaceLine(line, line.ctx);
-			}
-		}
+		UtxPlaceLine(stack, line);
 	}
 	UtxLineContext ctx = lines.back().ctx;
 	ctx.evaluation = 0; // not the last line's

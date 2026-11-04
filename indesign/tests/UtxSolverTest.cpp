@@ -256,6 +256,23 @@ int main()
 		Near(UtxSolve(Line("ab cd"), {}, true).cost.total, 0);
 	});
 
+	Test("cost: room a ragged line leaves past its ragZone costs more, steeply", []
+	{
+		// Natural 90 in 100: 10 unused. Within a zone of 20 it costs as usual;
+		// past a zone of 8 by 2, a quarter of the zone; past a zone of 1, capped.
+		const auto zoned = [](double zone)
+		{
+			UtxSolverLine l = Line("abc def gh");
+			l.ragZone = zone;
+			return l;
+		};
+		Near(UtxSolve(zoned(20), {}).cost.total, RaggedCost(10, 100));
+		Near(UtxSolve(zoned(8), {}).cost.total, RaggedCost(10, 100) + 100 * std::pow(2.0 / 8, 3));
+		Near(UtxSolve(zoned(1), {}).cost.total, 10000);
+		Near(UtxSolve(zoned(0), {}).cost.total, 10000);
+		Near(UtxSolve(zoned(1), {}, true).cost.total, 0);
+	});
+
 	Test("cost: shrinking costs its badness", []
 	{
 		// 8 of 10 shrinkable points used: ratio 0.8.

@@ -239,11 +239,18 @@ public:
 	UtxStyleDialogObserver(IPMUnknown* boss)
 	: CObserver(boss, IID_IUTXSTYLEDIALOGOBSERVER), fView(boss, this, IID_IUTXSTYLEDIALOGOBSERVER)
 	{
+		UtxLog("Paragraph Style Options: observer %p made, boss %p\n", this, boss);
+	}
+
+	virtual ~UtxStyleDialogObserver()
+	{
+		UtxLog("Paragraph Style Options: observer %p deleted\n", this);
 	}
 
 	/** Finds the style the dialog edits, and shows its stack. */
 	void Begin(IActiveContext* context)
 	{
+		UtxLog("Paragraph Style Options: observer %p begins\n", this);
 		fView.Detach();
 		fView.Attach();
 		// The dialog may start its panels again; once edited, the style has
@@ -357,6 +364,7 @@ public:
 	{
 		if (fView.Update(change, subject, protocol, data) == UtxStackView::kChanged)
 		{
+			UtxLog("Paragraph Style Options: edited, %s\n", fInDialog ? "set in the dialog" : "written live");
 			fEdited = true;
 			if (fInDialog)
 			{
@@ -405,8 +413,7 @@ private:
 		const ErrorCode status = SetStack(style, json);
 		UtxLog("Paragraph Style Options: wrote the edit to \"%s\" live%s\n", style->GetName().GetUTF8String().c_str(),
 			   status == kSuccess ? "" : ": failed");
-		fView.SetText(kUtxMessageWidgetID, status == kSuccess ? "Kept when you click OK; Preview shows it."
-															 : "Couldn't be written: set in the style when you click OK.");
+		fView.SetText(kUtxMessageWidgetID, status == kSuccess ? "" : "Couldn't be written: set in the style when you click OK.");
 	}
 
 	/** Has the style checked for the stack, after the dialog. */

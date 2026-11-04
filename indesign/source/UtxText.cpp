@@ -479,27 +479,35 @@ void UtxText::Shape(IComposeScanner* composeScanner, const UtxTextServices& serv
 	if (kerningMethod != kInvalidClass && kerningMethod != kPairKerningOffBoss)
 	{
 		IPairKernDict* kernDictionary = services.kernDictionary(kerningMethod);
+		// The visible glyphs at their positions without kerning, at the drawing
+		// style's size. The kerning dictionary moves them; each pair's kern is
+		// then how much nearer the next glyph came. The form that gives kerns
+		// instead gives Metrics' summed along the run, not pair by pair, in
+		// InDesign 21.6 (Optical's are pair by pair), so positions it is.
 		std::vector<int32> visible;
-		std::vector<Text::GlyphID> glyphs;
+		std::vector<PMRealGlyphPoint> points;
+		PMReal x = 0.0;
 		for (int32 i = first; i < this->Count(); i++)
 		{
 			if (!fItems[i].component)
 			{
 				visible.push_back(i);
-				glyphs.push_back(fItems[i].glyph);
+				points.push_back(PMRealGlyphPoint(fItems[i].glyph, ::ToFloat(x)));
+				x += fItems[i].width / run.GetScale();
 			}
 		}
-		if (kernDictionary != nil && glyphs.size() > 1)
+		if (kernDictionary != nil && points.size() > 1)
 		{
-			std::vector<PMReal> xKerns(glyphs.size(), 0.0);
-			std::vector<PMReal> yKerns(glyphs.size(), 0.0);
-			if (kernDictionary->SingleStyleKerns(kFalse /*horizontal*/, run.GetDrawingStyle(), &glyphs[0],
-												 &xKerns[0], &yKerns[0], static_cast<int32>(glyphs.size())))
+			std::vector<PMRealGlyphPoint> kerned = points;
+			const bool16 done = kernDictionary->SingleStyleKerns(kFalse /*horizontal*/, run.GetDrawingStyle(), &kerned[0],
+																 static_cast<int32>(kerned.size()));
+			if (done)
 			{
-				// xKerns[j] is the kern between glyphs j and j + 1, at the drawing style's size.
-				for (size_t j = 0; j + 1 < glyphs.size(); j++)
+				for (size_t j = 0; j + 1 < kerned.size(); j++)
 				{
-					fItems[visible[j]].width += xKerns[j] * run.GetScale();
+					const float kern = (kerned[j + 1].GetXPosition() - kerned[j].GetXPosition()) -
+									   (points[j + 1].GetXPosition() - points[j].GetXPosition());
+					fItems[visible[j]].width += PMReal(kern) * run.GetScale();
 				}
 			}
 		}

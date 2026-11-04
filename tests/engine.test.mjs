@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { compose, createFrame, ellipse, rectangle, runsOf } from "../engine.js";
 import modifierList from "../modifiers/index.js";
 import { naturalCenters } from "../modifiers/util.js";
+import supportedRag from "../modifiers/supported-rag.js";
+import softJustify from "../modifiers/soft-justify.js";
 
 const font = { ascender: 0.8, descender: -0.2, upem: 1000 };
 
@@ -49,6 +51,41 @@ test("hyphenation breaks a word and adds a hyphen", () => {
   assert.equal(on[0].break, "hyphen");
   const off = setLines(text, { hyphenate });
   assert.deepEqual(off.map((l) => lineText(text, l)), ["aaaa", "bbbbbbbbbb"]);
+});
+
+test("a line may end after a dash between two words, before hyphenating", () => {
+  const text = "aaaa bbbb—cccccc";
+  const hyphenate = () => [12]; // cc-cccc
+  const lines = setLines(text, { hyphenate, hyphenation: { enabled: true } });
+  assert.deepEqual(lines.map((l) => lineText(text, l)), ["aaaa bbbb—", "cccccc"]);
+  assert.equal(lines[0].break, "dash");
+  // Not after a dash with a space beside it: that breaks at the space.
+  const spaced = "aaaa bbbb —cccccc";
+  assert.deepEqual(setLines(spaced).map((l) => lineText(spaced, l)), ["aaaa bbbb", "—cccccc"]);
+});
+
+test("supported rag moves a word on air down to the line below, on either composer", () => {
+  // Without it, "fff" ends the second line beyond the end of the last.
+  const text = "aaa bbb ccc dddd eee fff gg hhhh i";
+  const modifiers = { ...registry, [supportedRag.id]: supportedRag };
+  for (const composer of ["paragraph", "single-line"]) {
+    const set = (stack) => compose({ paragraphs: [{ text, style: { font, fontSize: 10, leading: 12, composer, modifiers: stack } }] },
+      createFrame(0, 0, 120, 1000), { shape: shapeWith(), modifiers }).lines.map((l) => lineText(text, l));
+    assert.deepEqual(set([]), ["aaa bbb ccc", "dddd eee fff", "gg hhhh i"]);
+    assert.deepEqual(set([{ id: "supported-rag", enabled: true, params: {} }]), ["aaa bbb ccc", "dddd eee", "fff gg hhhh i"]);
+  }
+});
+
+test("soft justify stretches a line that ends short of the zone to its edge, as far as the settings allow, and leaves the rest", () => {
+  // 100 wide, a 20 pt zone: "aaa bbb" (65) is stretched toward 80; "aaaa
+  // bbbb" (85) and "cccccccccc" (100) end in the zone; the last line stays.
+  const text = "aaa bbb cccccccccc aaaa bbbb cccccccccc";
+  const ends = (max) => compose({ paragraphs: [{ text, style: { font, fontSize: 10, leading: 12, wordSpacing: { min: 1, desired: 1, max },
+    modifiers: [{ id: "soft-justify", enabled: true, params: { zone: 20 } }] } }] },
+  createFrame(0, 0, 100, 1000), { shape: shapeWith(), modifiers: { [softJustify.id]: softJustify } }).lines
+    .map((l) => { const last = l.items.findLast((item) => !item.isSpace); return Math.round((last.x + last.width) * 100) / 100; });
+  assert.deepEqual(ends(10), [80, 100, 85, 100]);
+  assert.deepEqual(ends(2), [70, 100, 85, 100]); // one space of 5 may only double
 });
 
 test("hyphenation honors the minimum letters before and after", () => {

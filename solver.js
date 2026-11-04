@@ -53,7 +53,9 @@ export const DROPPED_PENALTY = 1e6;
 
 // Ragged lines cost the badness of an invisible stretch at their unpinned
 // ends (TeX's ragged-right \rightskip) that can take this share of the span
-// at badness 100.
+// at badness 100. A modifier may set line.ragZone, points of room the line
+// may leave at that cost: room past it costs more, steeply, 100 at one zone's
+// width past it, so lines end in the zone wherever they can.
 export const RAG_ZONE = 0.25;
 
 // groups: the pins from each pins() call, in stack order. Required pins all
@@ -100,12 +102,18 @@ export function solve(line, groups, options = {}) {
 
   const width = model.span.x1 - model.span.x0;
   const glue = segments.reduce((sum, s) => sum + badness(s), 0);
-  const ragged = options.isLastLine || width <= 0
-    ? 0
-    : Math.min(100 * (unused / (RAG_ZONE * width)) ** 3, 10000);
+  const ragged = options.isLastLine || width <= 0 ? 0 : raggedCost(unused, width, line.ragZone);
   const droppedCost = DROPPED_PENALTY * droppedGroups;
   const cost = { total: glue + ragged + droppedCost, glue, ragged, dropped: droppedCost };
   return { feasible, xs, widths, parts, kept, dropped, ratios, cost, fitness: fitnessOf(segments) };
+}
+
+// The cost of `unused` room in a ragged line, up to 10000.
+function raggedCost(unused, width, zone) {
+  let cost = 100 * (unused / (RAG_ZONE * width)) ** 3;
+  const past = Number.isFinite(zone) ? unused - Math.max(zone, 0) : 0;
+  if (past > EPSILON) cost += zone > EPSILON ? 100 * (past / zone) ** 3 : 10000;
+  return Math.min(cost, 10000);
 }
 
 // TeX's fitness class, from the segment that went furthest.

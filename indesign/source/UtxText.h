@@ -100,6 +100,8 @@ struct UtxItem
 		only a height, a custom positioned one neither. Otherwise nil. */
 	UIDRef inlineRef = UIDRef(nil, kInvalidUID);
 	PMReal inlineHeight = 0.0;
+	/** Its baseline shift, from a placeLine hook, in points, up positive: 0 until a line is set. */
+	PMReal shift = 0.0;
 
 	bool16 IsInline() const { return inlineRef.GetDataBase() != nil; }
 };

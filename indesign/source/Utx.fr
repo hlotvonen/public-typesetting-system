@@ -207,7 +207,20 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		}
 	},
 
-	/** The Untext panel menu's actions: Reload Modifiers.
+	/** A row's modifier name: a static text that, clicked, shows the
+		modifier's params, as the row's Edit button does.
+		@see UtxEditBox.cpp
+	*/
+	Class
+	{
+		kUtxNameWidgetBoss,
+		kStaticTextWidgetBoss,
+		{
+			IID_IEVENTHANDLER, kUtxNameEventHandlerImpl,
+		}
+	},
+
+	/** The Untext panel menu's actions: Reload Modifiers, Open Modifiers Folder.
 		@see UtxActionComponent.cpp
 	*/
 	Class
@@ -233,7 +246,7 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 	},
 }}};
 
-/*  The Untext panel's menu: Reload Modifiers.
+/*  The Untext panel's menu: Reload Modifiers, Open Modifiers Folder.
 */
 resource ActionDef (kSDKDefActionResourceID)
 {
@@ -246,6 +259,15 @@ resource ActionDef (kSDKDefActionResourceID)
 		kDisableIfLowMem,				// Enabling type (see ActionDefs.h).
 		kInvalidInterfaceID,			// Selection InterfaceID this action cares about or kInvalidInterfaceID.
 		kSDKDefVisibleInKBSCEditorFlag,	// Can be given a shortcut.
+
+		kUtxActionComponentBoss,
+		kUtxOpenModifierFolderActionID,
+		kUtxOpenModifierFolderKey,
+		kOtherActionArea,
+		kNormalAction,
+		kDisableIfLowMem,
+		kInvalidInterfaceID,
+		kSDKDefVisibleInKBSCEditorFlag,
 	}
 };
 
@@ -255,6 +277,11 @@ resource MenuDef (kSDKDefMenuResourceID)
 		kUtxReloadModifiersActionID,	// ActionID.
 		kUtxPanelPopupMenuNameKey,		// Menu path: the Untext panel's menu.
 		1.0,							// Menu position.
+		kSDKDefIsNotDynamicMenuFlag,
+
+		kUtxOpenModifierFolderActionID,
+		kUtxPanelPopupMenuNameKey,
+		2.0,
 		kSDKDefIsNotDynamicMenuFlag,
 	}
 };
@@ -486,6 +513,28 @@ resource LocaleIndex (kUtxEditRsrcID)
 	{
 		kWildFS, k_Wild, kUtxEditRsrcID + index_enUS
 	}
+};
+
+resource LocaleIndex (kUtxNameRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kUtxNameRsrcID + index_enUS
+	}
+};
+
+type UtxNameWidget (kViewRsrcType) : StaticTextWidget (ClassID = kUtxNameWidgetBoss)
+{
+};
+
+resource UtxNameWidget (kUtxNameRsrcID + index_enUS)
+{
+	kInvalidWidgetID, kSysStaticTextPMRsrcId, kBindNone,
+	Frame(0,0,150,16),
+	kTrue, kTrue,
+	kAlignLeft, kEllipsizeEnd, kTrue,
+	"",
+	0
 };
 
 type UtxEditBoxWidget (kViewRsrcType) : TextEditBoxWidget (ClassID = kUtxEditBoxWidgetBoss)

@@ -156,6 +156,11 @@ std::vector<std::string> UtxModifierIDs();
 */
 void UtxReloadModifiers();
 
+/** Opens the folder of the user's own modifier files in the Finder,
+	~/Library/Application Support/Untext/modifiers, made if it isn't there.
+	@return false if it couldn't be opened. */
+bool UtxOpenUserModifierFolder();
+
 /** @return the modifiers there are, as the panel shows them: id, name and
 	params, from the modifier files; or else the C++ ones, without params. */
 std::vector<UtxModifierInfo> UtxModifierInfos();

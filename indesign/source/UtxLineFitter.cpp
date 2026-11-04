@@ -169,7 +169,8 @@ namespace
 	}
 
 	/** Gives each item the advance the solver set it at: the distance to the
-		next item's x. The last keeps its own width. A lead's glyphs come
+		next item's x, and the baseline shift placeLine gave it. The last
+		keeps its own width. A lead's glyphs come
 		first, the last of them taking the lead's space too.
 		@param lead IN-OUT the lead's glyphs, given their advances.
 		@return the first item's x, the lead's if there is one, in the parcel's coordinates.
@@ -198,6 +199,12 @@ namespace
 		{
 			lead[k].width = solution.xs[k + 1] - solution.xs[k];
 		}
+		// Baseline shifts from placeLine, by the solver's item: the lead's, the items', the hyphen's.
+		const std::vector<double>& shifts = evaluation.shifts;
+		for (int32 i = 0; i < count && leadCount + i < static_cast<int32>(shifts.size()); i++)
+		{
+			text.GetItem(i).shift = shifts[leadCount + i];
+		}
 		// The last item keeps its own width, unless the hyphen follows it.
 		for (int32 i = 0; i + 1 < count + (hyphenated ? 1 : 0); i++)
 		{
@@ -225,7 +232,8 @@ namespace
 			return kFalse;
 		}
 		waxRun->SetXPosition(x);
-		waxRun->SetYPosition(drawingStyle->GetEffectiveBaseline());
+		// Up by its baseline shift (y grows down).
+		waxRun->SetYPosition(drawingStyle->GetEffectiveBaseline() - text.GetItem(from).shift);
 
 		InterfacePtr<IWaxRenderData> waxRenderData(waxRun, IID_IWAXRENDERDATA);
 		if (waxRenderData == nil)
@@ -320,7 +328,7 @@ namespace
 			return kFalse;
 		}
 		waxRun->SetXPosition(x);
-		waxRun->SetYPosition(drawingStyle->GetEffectiveBaseline());
+		waxRun->SetYPosition(drawingStyle->GetEffectiveBaseline() - item.shift);
 		drawingStyle->AddAdornments(waxRun);
 		inlineGraphic->SetGraphic(item.inlineRef);
 		waxGlyphs->AddGlyph(kInvalidGlyphID, ::ToFloat(item.width));
@@ -335,8 +343,10 @@ namespace
 		return std::abs(::ToDouble(item.scale - from.scale)) < 1e-4 || (UtxIsTrailingSpace(item.character) && item.scale == 1.0);
 	}
 
-	/** Adds the runs of one tile: a run wherever the drawing style or the
-		glyphs' scale changes.
+	/** Adds the runs of one tile: a run wherever the drawing style, the
+		glyphs' scale or their baseline shift changes. A lead's glyphs take
+		the shift of the character they're mapped to, a hyphen that of the
+		character before it.
 		@param x IN the tile's left edge, relative to the line's.
 		@param testRuns IN kTrue to draw the tile's first word for test T2.
 		@return kFalse if a run could not be made.
@@ -397,7 +407,8 @@ namespace
 			int32 end = from;
 			PMReal width = 0.0;
 			while (end < last && !text.GetItem(end).IsInline() && text.GetItem(end).run == text.GetItem(from).run &&
-				   (end < testEnd) == (from < testEnd) && SameScale(text.GetItem(end), text.GetItem(from)))
+				   (end < testEnd) == (from < testEnd) && SameScale(text.GetItem(end), text.GetItem(from)) &&
+				   text.GetItem(end).shift == text.GetItem(from).shift)
 			{
 				width += text.GetItem(end).width * testScale;
 				end++;
@@ -492,9 +503,11 @@ bool16 UtxLineFitter::RebuildLineToFit(IParagraphComposer::RebuildHelper* helper
 			const PMReal width = waxLine->GetTargetWidth(i);
 			const PMReal x = waxLine->GetXPosition(i);
 			std::vector<UtxLeadGlyph> lead;
-			const UtxEvaluation evaluation = UtxEvaluateTile(text, 0, span, UtxSpanOf(x, width), index + span >= paragraphEnd, settings, at,
-															 ::ToDouble(waxLine->GetCompositionYPosition()), &lead);
+			UtxEvaluation evaluation = UtxEvaluateTile(text, 0, span, UtxSpanOf(x, width), index + span >= paragraphEnd, settings, at,
+													   ::ToDouble(waxLine->GetCompositionYPosition()), &lead);
 			at = UtxNextLineStart(settings.stack, evaluation, at, UtxHyphenAt(text, span, settings));
+			// For its baseline shifts; after lineEnd, which reads the line as line breaking left it.
+			UtxPlaceLine(settings.stack, evaluation);
 			if (!settings.stack.empty() && UtxLogVerbose())
 			{
 				LogLine(index, i, width, evaluation, settings);

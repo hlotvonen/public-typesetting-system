@@ -128,7 +128,8 @@ int main(int argc, char** argv)
 		const std::shared_ptr<UtxScriptHost> host = Host();
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 15 && ids[0] == "center" && ids[1] == "justify" && ids[2] == "semi-justify", "ids");
+		Ok(ids.size() == 18 && ids[0] == "center" && ids[1] == "justify" && ids[2] == "semi-justify" && ids[3] == "soft-justify" &&
+		   ids[17] == "tail-shift", "ids");
 	});
 
 	Test("justify, semi justify and center set lines as the C++ ones do", []
@@ -413,8 +414,8 @@ int main(int argc, char** argv)
 		}
 		std::string json;
 		Ok(!host->Describe("nothing", json), "unknown");
-		Ok(infos.size() == 15 && infos[0].name == "Center" && infos[0].params.empty(), "center");
-		const UtxModifierInfo& mesostic = infos[9];
+		Ok(infos.size() == 18 && infos[0].name == "Center" && infos[0].params.empty(), "center");
+		const UtxModifierInfo& mesostic = infos[10];
 		Ok(mesostic.id == "mesostic" && mesostic.params.size() == 3, "mesostic's params");
 		Ok(mesostic.params[0].type == "text" && mesostic.params[0].defaultValue.string == "Call me Ishmael", "text");
 		Ok(mesostic.params[1].type == "select" && mesostic.params[1].options.size() == 2 &&
@@ -534,7 +535,7 @@ int main(int argc, char** argv)
 		Ok(host != nullptr, "load: " + error);
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 17 && ids[15] == "mine" && ids[16] == "zed", "the built-in ones, then the user's, by file name");
+		Ok(ids.size() == 20 && ids[18] == "mine" && ids[19] == "zed", "the built-in ones, then the user's, by file name");
 		const auto logged = [](const std::string& file, const std::string& why)
 		{
 			for (const std::string& message : messages)
@@ -610,6 +611,131 @@ int main(int argc, char** argv)
 		Near(stack[0]->BreakPenalty(candidate, ctx), 10000, "aaa bbb ccc");
 		ctx.startChar = 4;
 		Near(stack[0]->BreakPenalty(candidate, ctx), 0, "bbb ccc");
+	});
+
+	Test("placeLine's item.baselineShift is kept per item, and seen by the hooks after it", []
+	{
+		const std::string user = Folder({
+			{"tail.js", "import { lastVisible } from \"untext/util.js\";\n"
+						"export default { id: \"tail\", placeLine(line) {\n"
+						"  let left = 2;\n"
+						"  for (let i = lastVisible(line); i >= 0 && left > 0; i--) {\n"
+						"    if (line.items[i].isSpace) continue;\n"
+						"    line.items[i].baselineShift = 4; left--; } } };\n"},
+			{"more.js", "export default { id: \"more\", placeLine(line) { line.items[0].baselineShift = (line.items[0].baselineShift ?? 0) - 1.5;\n"
+						"  line.items[7].baselineShift += 1; } };\n"},
+			{"notes.js", "export default { id: \"notes\", placeLine(line) { line.meta.noted = true; } };\n"},
+		});
+		std::string error;
+		const std::shared_ptr<UtxScriptHost> host = UtxScriptHost::Load(directory, user, [](const std::string&) {}, error);
+		Ok(host != nullptr, "load: " + error);
+		if (host == nullptr) return;
+		// "aa bb cc ": the last two letters, then the first, which "more" also changes.
+		UtxModifierStack stack = Scripted(host, {"tail", "notes", "more"});
+		UtxEvaluation line = Set(stack, u"aa bb cc ");
+		UtxPlaceLine(stack, line);
+		Ok(line.shifts.size() == 9, "one per item");
+		if (line.shifts.size() != 9) return;
+		Near(line.shifts[0], -1.5, "set by the later hook");
+		Near(line.shifts[1], 0, "left as it is");
+		Near(line.shifts[6], 4, "the second to last letter");
+		Near(line.shifts[7], 5, "the last letter, added to");
+		Near(line.shifts[8], 0, "the trailing space");
+		Ok(line.meta == "{\"noted\":true}", "the meta still: " + line.meta);
+		// A hook that doesn't read the items leaves none.
+		stack = Scripted(host, {"notes"});
+		line = Set(stack, u"aa bb");
+		UtxPlaceLine(stack, line);
+		Ok(line.shifts.empty(), "no shifts");
+	});
+
+	Test("soft justify: a line short of the zone stretches toward its edge, and the zone reaches the solver", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		const UtxModifierStack stack = Scripted(host, {"soft-justify"}, "{\"zone\": 20}");
+		UtxWordSpacing loose;
+		loose.max = 10;
+		// "aaa bbb" (65) in 100, with a 20 pt zone: stretched to its edge, 80.
+		const UtxEvaluation stretched = Set(stack, u"aaa bbb", false, 100, loose);
+		Near(stretched.line.ragZone, 20, "glue's line.ragZone, read back");
+		Near(stretched.solution.xs[6] + 10, 80, "to the zone's edge");
+		Near(stretched.solution.cost.ragged, 100 * std::pow(20.0 / 25, 3), "20 unused, within the zone: the usual cost");
+		// "aaaa bbbb" (85) ends in the zone: left as it is.
+		const UtxEvaluation inZone = Set(stack, u"aaaa bbbb", false, 100, loose);
+		Ok(inZone.solution.kept.empty(), "no pins");
+		Near(inZone.solution.xs[8] + 10, 85, "natural");
+		// At 133% word spacing it gets only so far, and the room past the zone costs more.
+		const UtxEvaluation limited = Set(stack, u"aaa bbb", false, 100);
+		const double end = 65 + 5 * 0.33;
+		Near(limited.solution.xs[6] + 10, end, "as far as word spacing goes");
+		const double unused = 100 - end;
+		Near(limited.solution.cost.ragged, 100 * std::pow(unused / 25, 3) + 100 * std::pow((unused - 20) / 20, 3), "past the zone");
+		// The last line isn't stretched.
+		Ok(Set(stack, u"aaa bbb", true, 100, loose).solution.kept.empty(), "last line");
+	});
+
+	Test("supported rag: the line below has to reach under a line's last word", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		const UtxModifierStack stack = Scripted(host, {"supported-rag"});
+		Ok(UtxHasLineState(stack), "has line state");
+		const std::u16string text = u"aaa bbbbbb cc dd eeeeeeee";
+		UtxSpan span;
+		span.x1 = 100;
+		UtxLineContext ctx;
+		ctx.span = span;
+		ctx.text = &text;
+		ctx.measure = [](const std::u16string& part)
+		{
+			double width = 0.0;
+			for (char16_t c : part)
+			{
+				width += c == u' ' ? 5.0 : 10.0;
+			}
+			return width;
+		};
+		// The line "aaa bbbbbb ", its last word from 35 to 95.
+		std::vector<UtxSolverItem> items = Items(text);
+		items.resize(11);
+		const auto lineEnd = [&](int lineIndex)
+		{
+			UtxLineContext at = ctx;
+			at.lineIndex = lineIndex;
+			return UtxFinishLine(stack, UtxEvaluateLine(stack, UtxMakeLine(items, span, UtxWordSpacing()), at));
+		};
+		// After a later line: where the line below has to end, after "dd".
+		const UtxState reach = lineEnd(1);
+		Ok(reach == "{\"supportedRag\":16}", "reach: " + reach);
+		// After a first line: its last word's place, for the line below's own span.
+		const UtxState word = lineEnd(0);
+		Ok(word == "{\"supportedRag\":{\"word\":[35,95]}}", "word: " + word);
+		for (const UtxState& lineState : {reach, word})
+		{
+			UtxLineContext below = ctx;
+			below.lineIndex = 2;
+			below.startChar = 11;
+			below.lineState = lineState;
+			UtxBreakCandidate candidate;
+			candidate.charIndex = 14; // "cc "
+			Near(stack[0]->BreakPenalty(candidate, below), 10000, lineState + ": cc falls short");
+			candidate.charIndex = 17; // "cc dd "
+			Near(stack[0]->BreakPenalty(candidate, below), 0, lineState + ": cc dd reaches under");
+		}
+	});
+
+	Test("tail shift: a one-line paragraph's first and last letters, shifted apart, ramped", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		const UtxModifierStack stack = Scripted(host, {"tail-shift"});
+		UtxEvaluation line = Set(stack, u"aa bb cc", true);
+		UtxPlaceLine(stack, line);
+		Ok(line.shifts.size() == 8, "one per item");
+		if (line.shifts.size() != 8) return;
+		NearAll(line.shifts, {-4, -8.0 / 3, 0, -4.0 / 3, 4.0 / 3, 0, 8.0 / 3, 4});
+		Ok(line.meta.find("tailShift") != std::string::npos, "meta: " + line.meta);
 	});
 
 	return Finish();

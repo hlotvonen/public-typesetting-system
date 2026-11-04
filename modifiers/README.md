@@ -1,8 +1,8 @@
-# Writing a modifier
+# Untext — a custom (and customisable) paragraph composer for InDesign
 
-A modifier changes how Untext sets a paragraph's lines: how far word spaces may stretch, where lines sit, where they may break, how wide they are. It is one JavaScript file. Untext for InDesign and the web demo run the same files, and the built-in modifiers in this folder are written the same way, so any of them is an example to start from.
+Untext is an InDesign plugin (+ a text engine in JS) that adds a new custom (and customisable) paragraph composer, making possible all kinds of crazy unconventional text alignment methods that would not be possible with basic InDesign paragraph options. Paragraphs can have "modifiers" that change how the text is aligned; i.e. how inter-word spaces are stretched, how they break and how they're (un)aligned. A basic example: a modifier can make every second line of text ragged left, and every other ragged right. Modifiers can be stacked on top of each other, for example, you can additionally have a modifier that always moves short (1-3 charachers long) words to the next line. 
 
-You need nothing but the file. What it imports from Untext (`untext/util.js`, the built-in modifiers) comes with Untext. This guide comes with it too: Untext for InDesign puts a copy, `Writing a modifier.md`, in the folder your modifiers go in (below), and replaces it with each new version.
+In practise, a modifier is one javascript file that works for both InDesign and the browser. This is a guide for writing the modifiers. 
 
 ## Your first modifier
 
@@ -34,11 +34,11 @@ export default {
 };
 ```
 
-- `glue` lets every word space (and letter spacing and glyph scaling, if the paragraph's Justification settings allow them) shrink and stretch as far as those settings allow. `overstretch` lets word spaces stretch further when that's not enough, so every line is justified. Without it, a line that can't be justified within the settings stays ragged, as with Semi justify.
+- `glue` lets every word space, letter spacing and glyph scaling shrink and stretch according to the paragraph's Justification settings (uses the values from InDesign's paragraph options -> Justification). `overstretch` allows word spaces to stretch further (a justification "violation") to force justification. Without it, a line that can't be justified within the settings stays ragged, as with Semi justify.
 - `pins` holds the line's start at the left edge and its end at the right edge, so the spaces stretch to fill it: justified. Not on the last line, which gets no pins.
 - `align` places a line no pin holds: 0 is flush left, 0.5 centered, 1 flush right. Here that's the last line.
 
-**In InDesign:** put the file in `~/Library/Application Support/Untext/modifiers/` (in the Finder, Go › Go to Folder…). Untext makes that folder the first time InDesign starts with it. Restart InDesign, or choose **Reload Modifiers** from the Untext panel's menu, and "Last line right" is in the Add menu of the Untext panel (Window › Untext) and of Paragraph Style Options › Untext. After you change the file, Reload Modifiers again: text using it is set again with the change.
+**In InDesign:** put the file in `~/Library/Application Support/Untext/modifiers/`: **Open Modifiers Folder**, in the Untext panel's menu, opens it in the Finder. Untext makes that folder the first time InDesign starts with it. Restart InDesign, or choose **Reload Modifiers** from the Untext panel's menu, and "Last line right" is in the Add menu of the Untext panel (Window › Untext) and of Paragraph Style Options › Untext. After you change the file, Reload Modifiers again: text using it is set again with the change.
 
 **In the demo:** choose the file with **Your modifier files**, in the Modifier stack panel. It joins the stack, switched off; turn it on. Choosing the file again after a change loads it again.
 
@@ -50,7 +50,7 @@ export default {
 - A file with no default export isn't a modifier; it's for the others to import (shared helpers, a name, a table).
 - A file that can't load, whose default export isn't an object with an `id`, whose id is taken, or that has a hook Untext for InDesign doesn't call yet (`paragraphStart`, `fitsLine`) is left out, and the rest load. The demo says why under the file input; InDesign writes it to its log (below).
 
-The built-in ids: `center`, `justify`, `semi-justify`, `tex-justify`, `sentence-justify`, `alternate-justify`, `alternate-rag`; `space-axis`, `letter-axis`, `mesostic`; `continue-x`, `run-in`; `short-words`; `cascade`, `pattern-size`.
+The built-in ids: `center`, `justify`, `semi-justify`, `soft-justify`, `tex-justify`, `sentence-justify`, `alternate-justify`, `alternate-rag`; `space-axis`, `letter-axis`, `mesostic`; `continue-x`, `run-in`; `short-words`, `supported-rag`; `cascade`, `pattern-size`; `tail-shift`.
 
 ## Settings
 
@@ -101,7 +101,7 @@ Each hook is called with what it's about, then `ctx` (below), then `params`. Imp
 | `lineEnd(line, ctx, params)` | After a line is worked out | An object: the next line's `ctx.lineState` |
 | `firstBaseline(baseline, ctx, params)` | Once, before the paragraph's first line | The first line's baseline. In InDesign only a move down is followed |
 | `styleRuns(runs, ctx, params)` | Once, before the paragraph is measured | Runs of the text, `{ start, end, fontSize, leading }`, with sizes changed |
-| `placeLine(line, ctx, params)` | For each line kept, once the paragraph's lines are chosen | Nothing. May write `line.meta` |
+| `placeLine(line, ctx, params)` | For each line kept, once the paragraph's lines are chosen | Nothing. May write `line.meta` and items' `baselineShift` |
 | `paragraphEnd(lines, ctx, params)` | Once, after the paragraph's last line | An object: the next paragraph's `ctx.state` |
 | `paragraphStart(ctx, params)`, `fitsLine(line, ctx, params)` | Demo only, for now | |
 
@@ -111,11 +111,12 @@ When several modifiers have the same hook, each is called in stack order: `glue`
 
 | Field | |
 | --- | --- |
-| `items` | The glyphs and spaces on the line, in order: `{ char, width, isSpace, x }`. `char` is the index in `ctx.text`, -1 for a hyphen or `lineStart` text Untext added. `x` is set once the line is worked out (in `lineEnd`, `placeLine` and `paragraphEnd`) |
+| `items` | The glyphs and spaces on the line, in order: `{ char, width, isSpace, x }`. `char` is the index in `ctx.text`, -1 for a hyphen or `lineStart` text Untext added. `x` is set once the line is worked out (in `lineEnd`, `placeLine` and `paragraphEnd`). `placeLine` may set `baselineShift`: points to draw the item up (positive) or down, as InDesign's Baseline Shift. It moves only where the item is drawn: the line keeps its breaks, positions and height, so a big shift can reach into the next line |
 | `expansions` | What can shrink and stretch, below |
 | `span` | `{ x0, x1 }`: where the line goes, in the frame's coordinates |
 | `naturalWidth` | The line's width with every expansion at its natural width, trailing spaces left out |
 | `align` | The `align` result |
+| `ragZone` | Points of room a ragged line may leave unused at the usual cost. `glue` may set it; room past it then costs more, steeply: `100 · (past / ragZone)³`, so 100 at one zone's width past it, the line's ragged cost going up to 10000 in all. Soft justify sets its tolerance zone |
 | `baseline` | Its baseline |
 | `pins`, `cost`, `penalty`, `fitness` | Once worked out: the pins kept, how bad the line is, its break's penalty, and TeX's fitness class (0 tight, 1 decent, 2 loose, 3 very loose) |
 | `meta` | Notes for later hooks, such as `paragraphEnd`. The demo shows them over the line |
@@ -135,7 +136,7 @@ An **expansion** is a space that can change width:
 
 A **pin**: `{ at, x }`, with `at` one of `"start"`, `"end"`, `"expansion"` (with `expansion`, an index in `line.expansions`; its center is held) or `"item"` (with `item`, an index in `line.items`; its center). `required: true` makes the line not fit at all unless the pin is met, instead of dropping it.
 
-A **break candidate**, for `breakPenalty`: `{ kind, char, penalty }`, `penalty` being its own (a hyphen's, from the Hyphenation settings). `kind` is `"space"`, `"hyphen"` or `"end"` (the paragraph's end); in InDesign also `"line-end"` (a forced line break) and `"inside"` (inside a word, when nothing else fits). `char` is where the next line would start in `ctx.text`.
+A **break candidate**, for `breakPenalty`: `{ kind, char, penalty }`, `penalty` being its own (a hyphen's, from the Hyphenation settings). `kind` is `"space"`, `"hyphen"` or `"end"` (the paragraph's end); in the demo also `"dash"` (after a hyphen, en or em dash between two words); in InDesign also `"line-end"` (a forced line break) and `"inside"` (inside a word, when nothing else fits). `char` is where the next line would start in `ctx.text`.
 
 With `ctx.startChar`, where the line starts, a penalty of 10000 makes a limit:
 
@@ -239,7 +240,7 @@ Or use it beside yours in the stack: put Justify first and your modifier after i
 
 - **Same input, same output.** Untext calls hooks many times, in any order, for lines it may not keep, and again when the text is set again. No randomness, no clocks, no counters or caches kept between calls in the file. What carries over goes through `lineState` and `state`.
 - **No browser or system.** Hooks run in plain JavaScript: no DOM, no `fetch`, no files, no timers.
-- **Change only what the hook is for.** `glue` may change expansions' `natural`, `shrink`, `stretch`, `more`, `priority`, `overstretch` and `kind`; `placeLine` may write `line.meta`; `lineSpan` and `styleRuns` return new spans and runs. The other hooks only read what they're given and return something.
+- **Change only what the hook is for.** `glue` may change expansions' `natural`, `shrink`, `stretch`, `more`, `priority`, `overstretch` and `kind`, and set `line.ragZone`; `placeLine` may write `line.meta` and items' `baselineShift`; `lineSpan` and `styleRuns` return new spans and runs. The other hooks only read what they're given and return something.
 - **Be quick.** `glue`, `align`, `pins` and `breakPenalty` run for every line tried, several per line set, each time the text is set again (in InDesign, as you drag a frame). A loop over the line's expansions is fine; searching the whole paragraph's text on every call isn't. Don't work something out twice for one line: `align` runs before `pins`, and a line a pin holds doesn't use `align` at all. A `paragraphEnd` result that changes makes InDesign set the paragraphs after it again, so return only what later paragraphs need (`{}` when they need nothing).
 - **Errors.** In InDesign, a hook that throws is skipped (and logged once), and one that runs for more than a second is stopped. In the demo, the error shows in place of the text.
 
@@ -268,3 +269,4 @@ The same file runs in both. Untext for InDesign gives hooks a little less, for n
 - `paragraphStart` and `fitsLine` aren't called; a file with them is left out.
 - `styleRuns` changes the size text is set and drawn at, not its own attributes: the Character panel still shows its size.
 - A move of `firstBaseline` up, onto lines already used, is ignored.
+- A `baselineShift` on `lineStart` text is left out: that text moves with the line's first character. A hyphen Untext added moves with the character before it.

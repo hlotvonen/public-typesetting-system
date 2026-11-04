@@ -61,6 +61,12 @@
 <body>
 <form id="controls">
   <fieldset>
+    <legend>Share</legend>
+    <button type="button" id="copySettings">Copy text and settings as JSON</button>
+    <output id="copySettingsNote"></output>
+  </fieldset>
+
+  <fieldset>
     <legend>Text</legend>
     <textarea id="text" rows="14" spellcheck="false">Call me Ishmael. Some years ago, never mind how long precisely, having little or no money in my purse, and nothing particular to interest me on shore, I thought I would sail about a little and see the watery part of the world.
 It is a way I have of driving off the spleen and regulating the circulation. Whenever I find myself growing grim about the mouth; whenever it is a damp, drizzly November in my soul; then, I account it high time to get to sea as soon as I can.
@@ -480,6 +486,47 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     text.setRangeText(OBJECT_CHARACTER, text.selectionStart, text.selectionEnd, "end");
     text.focus();
     scheduleUpdate();
+  });
+
+  // The text and every setting, as JSON on the clipboard: each control by its
+  // id (numbers as numbers, checkboxes as true or false), the font in use, the
+  // modifier stack in order, and the overlays shown. A font or modifier file
+  // of your own is named, not included.
+  function settingsJSON() {
+    const controls = {};
+    for (const element of form.querySelectorAll("input[id], select[id], textarea[id]")) {
+      if (element.type === "file" || element.id === "text") continue;
+      controls[element.id] = element.type === "checkbox" ? element.checked
+        : element.type === "number" ? (Number.isFinite(element.valueAsNumber) ? element.valueAsNumber : null)
+        : element.value;
+    }
+    return JSON.stringify({
+      text: $("text").value,
+      font: $("fontName").value,
+      controls,
+      modifiers: stack.map(({ id, enabled, params }) => ({
+        id, enabled, params, ...(userFiles.has(id) ? { file: userFiles.get(id) } : {}),
+      })),
+      overlays: OVERLAYS.filter((o) => enabledOverlays.has(o.id)).map((o) => o.id),
+    }, null, 2);
+  }
+
+  $("copySettings").addEventListener("click", async () => {
+    const json = settingsJSON();
+    try {
+      await navigator.clipboard.writeText(json);
+      $("copySettingsNote").value = "Copied.";
+    } catch {
+      // No clipboard access (a page opened from a file, say): copy from a
+      // selected text area instead.
+      const area = Object.assign(document.createElement("textarea"), { value: json });
+      document.body.append(area);
+      area.select();
+      const copied = document.execCommand("copy");
+      area.remove();
+      $("copySettingsNote").value = copied ? "Copied." : "Couldn't copy; the JSON is in the console.";
+      if (!copied) console.log(json);
+    }
   });
 
   // Hyphenation patterns. Without them, text just isn't hyphenated.

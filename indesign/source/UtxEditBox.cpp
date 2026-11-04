@@ -1,6 +1,6 @@
 //========================================================================================
 //
-//  A param's field: Up and Down arrow keys step a number.
+//  A param's field: Up and Down arrow keys step a number. A row's name: a click edits it.
 //
 //========================================================================================
 
@@ -12,6 +12,7 @@
 #include "ITextControlData.h"
 
 // General includes:
+#include "CEventHandler.h"
 #include "CIDEditBoxEventHandler.h"
 #include "keyboarddefs.h"
 
@@ -53,5 +54,28 @@ public:
 };
 
 CREATE_PMINTERFACE(UtxEditBoxEventHandler, kUtxEditBoxEventHandlerImpl)
+
+/** A row's modifier name in the Untext panel and Paragraph Style Options:
+	a click tells its observers (UtxStackView) as a button's would, and they
+	show the modifier's params, as for its Edit button.
+*/
+class UtxNameEventHandler : public CEventHandler
+{
+public:
+	UtxNameEventHandler(IPMUnknown* boss) : CEventHandler(boss) {}
+
+	virtual bool16 LButtonDn(IEvent* event)
+	{
+		InterfacePtr<ISubject> subject(this, UseDefaultIID());
+		if (subject == nil)
+		{
+			return kFalse;
+		}
+		subject->Change(kTrueStateMessage, IID_IBOOLEANCONTROLDATA);
+		return kTrue;
+	}
+};
+
+CREATE_PMINTERFACE(UtxNameEventHandler, kUtxNameEventHandlerImpl)
 
 // End, UtxEditBox.cpp.

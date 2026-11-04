@@ -28,7 +28,7 @@ struct UtxNudge
 };
 
 /** Shows a stack in a panel and turns its controls' changes into edits:
-	a row per modifier (a checkbox with its name, Edit, ↑, ↓, ×), the
+	a row per modifier (a checkbox, its name, Edit, ↑, ↓, ×), the
 	edited row's params, and an Add menu and button. The panel has the
 	widgets kUtxRowsWidgetID and kUtxParamsWidgetID, which the rows and
 	params are made in at runtime, and kUtxAddListWidgetID,
@@ -44,6 +44,7 @@ public:
 			interface on the panel's boss, which outlives the view.
 	*/
 	UtxStackView(IPMUnknown* panel, IObserver* observer, const PMIID& observerIID);
+	~UtxStackView();
 
 	/** Lists the modifiers there are, makes the rows' and params' controls the first time, and observes them. */
 	void Attach();
@@ -81,7 +82,8 @@ private:
 	void Attach(IControlView* view, const PMIID& protocol);
 	void Detach(IControlView* view, const PMIID& protocol);
 	IControlView* Make(const WidgetID& containerID, RsrcID rsrcID, const WidgetID& id, const PMRect& frame,
-					   const PMIID& protocol);
+					   const PMIID& protocol, int& made);
+	std::string Describe(const WidgetID& id) const;
 	void MakeRowsAndParams();
 	void FillAddList();
 	void Rebuild();

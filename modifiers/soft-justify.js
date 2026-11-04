@@ -1,0 +1,52 @@
+import { applyLimits } from "./util.js";
+
+// Ragged, with a tolerance zone at the ragged side. A line that ends in the
+// zone stays as it is. One that ends short of it is stretched, within the
+// paragraph's justification settings (word spacing, letter spacing, glyph
+// scaling), toward the zone's edge: all the way if the settings allow it,
+// otherwise as far as they do. One too long for the span is shrunk to fit,
+// as far as the settings allow. The last line is never stretched.
+//
+// The zone is measured from the span's right edge for flush left text, and
+// split between the two sides as align says otherwise (Center, Alternate
+// rag): a line is stretched to the span's width less the zone, then placed
+// by align.
+//
+// The zone is also the line's rag zone: room the line leaves within it costs
+// what it does in any ragged line, and room past it costs more, steeply. So
+// the paragraph composer doesn't end a line far short of the zone to save a
+// hyphen or a tight line elsewhere, as it would if only the usual cost
+// applied: a line already stretched as far as it can costs little more for
+// ending further short. Within the zone, lines are chosen as in plain rag.
+export default {
+  id: "soft-justify",
+  name: "Soft justify",
+
+  params: {
+    zone: { type: "number", default: 50, min: 0, max: 1000, step: 1, label: "Tolerance zone (pt)" },
+  },
+
+  glue(line, ctx, params) {
+    for (const e of line.expansions) applyLimits(e, { stretch: !ctx.isLastLine });
+    line.ragZone = params.zone;
+  },
+
+  pins(line, ctx, params) {
+    if (ctx.isLastLine) return [];
+    const { x0, x1 } = line.span;
+    const width = x1 - x0;
+    const target = Math.max(width - params.zone, 0);
+    if (line.naturalWidth >= target) return [];
+
+    // As far toward the zone's edge as the expansions can stretch.
+    let stretch = 0;
+    for (const e of line.expansions) {
+      stretch += e.stretch;
+      for (const part of e.more ?? []) stretch += part.stretch;
+    }
+    const length = Math.min(target, line.naturalWidth + stretch);
+    if (length - line.naturalWidth < 1e-6) return [];
+    const start = x0 + Math.min(Math.max(line.align ?? 0, 0), 1) * (width - length);
+    return [{ at: "start", x: start }, { at: "end", x: start + length }];
+  },
+};

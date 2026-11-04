@@ -24,6 +24,7 @@
 
 // Project includes:
 #include "UtxID.h"
+#include "UtxLog.h"
 #include "UtxModifierUse.h"
 #include "UtxParagraphSettings.h"
 #include "UtxStackView.h"
@@ -40,10 +41,17 @@ class UtxPanelObserver : public ActiveSelectionObserver
 public:
 	UtxPanelObserver(IPMUnknown* boss) : ActiveSelectionObserver(boss), fView(boss, this, IID_IOBSERVER)
 	{
+		UtxLog("Untext panel: observer %p made, boss %p\n", this, boss);
+	}
+
+	virtual ~UtxPanelObserver()
+	{
+		UtxLog("Untext panel: observer %p deleted\n", this);
 	}
 
 	virtual void AutoAttach()
 	{
+		UtxLog("Untext panel: observer %p attached\n", this);
 		ActiveSelectionObserver::AutoAttach();
 		fView.Attach();
 		this->Load();
@@ -51,6 +59,7 @@ public:
 
 	virtual void AutoDetach()
 	{
+		UtxLog("Untext panel: observer %p detached\n", this);
 		fView.Detach();
 		fShown = kNothingShown;
 		ActiveSelectionObserver::AutoDetach();
@@ -127,7 +136,7 @@ private:
 		}
 		std::vector<UtxModifierUse> stack;
 		std::string error;
-		std::string message = "Edits apply as you make them, overriding the style.";
+		std::string message;
 		if (suite->CountAttributes(kUtxModifiersAttrBoss) > 1)
 		{
 			message = "Different modifiers: an edit gives them all these.";
@@ -171,6 +180,7 @@ private:
 		InterfacePtr<ITextAttributeSuite> suite(this->QuerySuite());
 		if (suite == nil || !suite->CanApplyAttributes())
 		{
+			UtxLog("Untext panel: nothing selected to apply to\n");
 			fView.SetText(kUtxMessageWidgetID, "Select text to apply modifiers to.");
 			return;
 		}
@@ -178,10 +188,12 @@ private:
 		std::string error;
 		if (!stack.empty() && !UtxCheckModifierStack(stack, error))
 		{
+			UtxLog("Untext panel: not applied: %s\n", error.c_str());
 			fView.SetText(kUtxMessageWidgetID, "Not applied: " + error);
 			return;
 		}
 		const std::string json = stack.empty() ? std::string() : UtxStackText(stack);
+		UtxLog("Untext panel: applies %s\n", json.empty() ? "no modifiers" : json.c_str());
 		WideString value;
 		StringUtils::ConvertUTF8ToWideString(json, value);
 		InterfacePtr<ITextAttrWideString> attribute(static_cast<ITextAttrWideString*>(
@@ -195,6 +207,7 @@ private:
 		fShown = UtxNormalStack(json);
 		if (suite->ApplyAttribute(attribute) != kSuccess)
 		{
+			UtxLog("Untext panel: couldn't apply\n");
 			fView.SetText(kUtxMessageWidgetID, "Couldn't be applied.");
 		}
 	}

@@ -20,5 +20,6 @@ REGISTER_PMINTERFACE(UtxStyleDialogWatcher,			kUtxStyleDialogWatcherImpl)
 REGISTER_PMINTERFACE(UtxStartup,					kUtxStartupImpl)
 REGISTER_PMINTERFACE(UtxActionComponent,			kUtxActionComponentImpl)
 REGISTER_PMINTERFACE(UtxEditBoxEventHandler,		kUtxEditBoxEventHandlerImpl)
+REGISTER_PMINTERFACE(UtxNameEventHandler,			kUtxNameEventHandlerImpl)
 
 // End, UtxFactoryList.h.

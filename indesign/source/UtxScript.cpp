@@ -389,9 +389,10 @@ globalThis.untext = {
 		return items;
 	}
 
-	JSValue ItemsToJS(JSContext* context, const double* values, size_t count)
+	/** @param share IN false for a placed line's, which placeLine may give baseline shifts. */
+	JSValue ItemsToJS(JSContext* context, const double* values, size_t count, bool share = true)
 	{
-		bool atZero = true;
+		bool atZero = share;
 		for (size_t k = 0; atZero && k < count; k++)
 		{
 			atZero = values[k * kItemValues + 3] == 0.0;
@@ -423,13 +424,14 @@ globalThis.untext = {
 	}
 
 	/** line.items: made when a hook first reads it, as most never do, from
-		the items in the getter's data. It is then an ordinary property. */
+		the items in the getter's data, and whether they may be shared. It is
+		then an ordinary property. */
 	JSValue ItemsGetter(JSContext* context, JSValueConst thisValue, int argc, JSValueConst* argv, int magic, JSValue* data)
 	{
 		size_t size = 0;
 		const uint8_t* bytes = JS_GetArrayBuffer(context, &size, data[0]);
 		const size_t count = bytes != nullptr ? size / (kItemValues * sizeof(double)) : 0;
-		JSValue items = ItemsToJS(context, reinterpret_cast<const double*>(bytes), count);
+		JSValue items = ItemsToJS(context, reinterpret_cast<const double*>(bytes), count, JS_ToBool(context, data[1]) > 0);
 		if (JS_IsObject(thisValue))
 		{
 			SetProperty(context, thisValue, "items", JS_DupValue(context, items));
@@ -522,15 +524,34 @@ globalThis.untext = {
 	{
 		JSValue object = JS_NewObject(context);
 		const std::vector<double> values = ItemValues(line.items, solved);
-		JSValue buffer = JS_NewArrayBufferCopy(context, reinterpret_cast<const uint8_t*>(values.data()), values.size() * sizeof(double));
-		JSValue getter = JS_NewCFunctionData(context, ItemsGetter, 0, 0, 1, &buffer);
-		JS_FreeValue(context, buffer);
+		JSValue data[2] = {
+			JS_NewArrayBufferCopy(context, reinterpret_cast<const uint8_t*>(values.data()), values.size() * sizeof(double)),
+			JS_NewBool(context, solved == nullptr)};
+		JSValue getter = JS_NewCFunctionData(context, ItemsGetter, 0, 0, 2, data);
+		JS_FreeValue(context, data[0]);
 		JS_DefinePropertyGetSet(context, object, AtomOf(context, "items"), getter, JS_DupValue(context, ItemsSetterOf(context)),
 								JS_PROP_CONFIGURABLE | JS_PROP_ENUMERABLE);
+		if (solved != nullptr && !solved->shifts.empty())
+		{
+			// The shifts an earlier placeLine gave, as engine.js's hooks share the line.
+			Value items(context, GetProperty(context, object, "items"));
+			for (size_t k = 0; k < solved->shifts.size(); k++)
+			{
+				Value item(context, JS_GetPropertyUint32(context, items.Get(), static_cast<uint32_t>(k)));
+				if (solved->shifts[k] != 0.0 && JS_IsObject(item.Get()))
+				{
+					SetNumber(context, item.Get(), "baselineShift", solved->shifts[k]);
+				}
+			}
+		}
 		SetProperty(context, object, "expansions", ExpansionsToJS(context, line.expansions));
 		SetProperty(context, object, "span", SpanToJS(context, line.span));
 		SetNumber(context, object, "naturalWidth", line.naturalWidth);
 		SetNumber(context, object, "align", line.align);
+		if (std::isfinite(line.ragZone))
+		{
+			SetNumber(context, object, "ragZone", line.ragZone);
+		}
 		SetNumber(context, object, "lead", line.lead);
 		SetNumber(context, object, "baseline", line.baseline);
 		JSValue pins = JS_NewArray(context);
@@ -557,6 +578,40 @@ globalThis.untext = {
 		}
 		SetProperty(context, object, "meta", JS_IsUndefined(meta) ? JS_NewObject(context) : meta);
 		return object;
+	}
+
+	/** Each item's baselineShift, as placeLine left them: empty if none has
+		one, or no hook read the items, so none could set one. */
+	std::vector<double> ShiftsOf(JSContext* context, JSValueConst line, size_t count)
+	{
+		JSPropertyDescriptor descriptor;
+		if (JS_GetOwnProperty(context, &descriptor, line, AtomOf(context, "items")) <= 0)
+		{
+			return {};
+		}
+		const bool made = (descriptor.flags & JS_PROP_GETSET) == 0;
+		JS_FreeValue(context, descriptor.getter);
+		JS_FreeValue(context, descriptor.setter);
+		JS_FreeValue(context, descriptor.value);
+		if (!made)
+		{
+			return {};
+		}
+		Value items(context, GetProperty(context, line, "items"));
+		const size_t length = std::min(count, static_cast<size_t>(std::max(0, LengthOf(context, items.Get()))));
+		std::vector<double> shifts(count, 0.0);
+		bool any = false;
+		for (size_t k = 0; k < length; k++)
+		{
+			Value item(context, JS_GetPropertyUint32(context, items.Get(), static_cast<uint32_t>(k)));
+			const double shift = JS_IsObject(item.Get()) ? NumberOf(context, item.Get(), "baselineShift", 0.0) : 0.0;
+			if (std::isfinite(shift) && shift != 0.0)
+			{
+				shifts[k] = shift;
+				any = true;
+			}
+		}
+		return any ? shifts : std::vector<double>();
 	}
 
 	/** UTF-8 from QuickJS as UTF-16. */
@@ -1252,6 +1307,14 @@ namespace
 			{
 				return;
 			}
+			// It may set the line's rag zone, for the solver's ragged cost.
+			Value ragZone(context, GetProperty(context, object.Get(), "ragZone"));
+			double zone = std::numeric_limits<double>::quiet_NaN();
+			if (JS_IsNumber(ragZone.Get()))
+			{
+				JS_ToFloat64(context, &zone, ragZone.Get());
+			}
+			line.ragZone = std::isfinite(zone) ? zone : std::numeric_limits<double>::quiet_NaN();
 			// Glue changes the line's expansions in place, or replaces them.
 			Value expansions(context, GetProperty(context, object.Get(), "expansions"));
 			if (!JS_IsArray(context, expansions.Get()))
@@ -1505,10 +1568,11 @@ namespace
 			{
 				return;
 			}
-			// Only the meta is kept: positions come from the solver alone, so a
-			// rebuilt line is the line that was chosen.
+			// Only the meta and baseline shifts are kept: positions come from
+			// the solver alone, so a rebuilt line is the line that was chosen.
 			Value meta(context, GetProperty(context, object.Get(), "meta"));
 			line.meta = fState->StateOf(meta.Get());
+			line.shifts = ShiftsOf(context, object.Get(), line.line.items.size());
 		}
 
 		bool HasParagraphEnd() const override { return fParagraphEnd; }

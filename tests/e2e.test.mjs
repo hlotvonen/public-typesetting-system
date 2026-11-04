@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { compose, createFrame, ellipse, rectangle } from "../engine.js";
 import { loadFont, shape } from "../shaper.js";
+import { render } from "../render.js";
 import { createHyphenator } from "../hyphenator.js";
 import modifierList from "../modifiers/index.js";
 
@@ -100,6 +101,28 @@ for (const composer of ["single-line", "paragraph"]) {
     });
   }
 }
+
+test("an item's baselineShift, set in placeLine, moves it up or down where it's drawn, and only there", () => {
+  const shift = {
+    id: "shift",
+    placeLine(line, ctx) {
+      if (ctx.lineIndex !== 0) return;
+      line.items[0].baselineShift = 4;
+      line.items[1].baselineShift = -2;
+    },
+  };
+  const style = { font: garamond, fontSize: 12, leading: 15, composer: "single-line", modifiers: [M("justify")] };
+  const story = { paragraphs: [{ text: "Call me Ishmael. Some years ago, never mind how long.", style }] };
+  const frame = createFrame(24, 24, 200, 400);
+  const plain = compose(story, frame, { shape, hyphenate, modifiers: registry });
+  const shifted = compose({ paragraphs: [{ ...story.paragraphs[0], style: { ...style, modifiers: [M("justify"), M("shift")] } }] },
+    frame, { shape, hyphenate, modifiers: { ...registry, shift } });
+  assert.deepEqual(shifted.lines.map(describe), plain.lines.map(describe));
+  const ys = (result) => [...render(result, story, frame).matchAll(/translate\([\d.-]+ ([\d.-]+)\)/g)].slice(0, 3).map((m) => Math.round(Number(m[1]) * 100) / 100);
+  const baseline = Math.round(shifted.lines[0].baseline * 100) / 100;
+  assert.deepEqual(ys(plain), [baseline, baseline, baseline]);
+  assert.deepEqual(ys(shifted), [baseline - 4, baseline + 2, baseline].map((y) => Math.round(y * 100) / 100));
+});
 
 after(() => {
   if (!update) return;

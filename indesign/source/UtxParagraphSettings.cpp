@@ -13,8 +13,10 @@
 #include <sys/stat.h>
 #include <mutex>
 #include <set>
+#include <spawn.h>
 #include <sstream>
 #include <string>
+#include <sys/wait.h>
 
 // Interface includes:
 #include "IAttrReport.h"
@@ -722,6 +724,26 @@ void UtxRestyle(IComposeScanner* composeScanner, UtxParagraphSettings& settings)
 
 /*
 */
+extern char** environ;
+
+bool UtxOpenUserModifierFolder()
+{
+	const std::string folder = UserModifierFolder(ModifierFolder());
+	if (folder.empty())
+	{
+		return false;
+	}
+	// open returns as soon as the Finder has the folder.
+	char* const arguments[] = {const_cast<char*>("/usr/bin/open"), const_cast<char*>(folder.c_str()), nullptr};
+	pid_t pid = 0;
+	if (::posix_spawn(&pid, arguments[0], nullptr, nullptr, arguments, environ) != 0)
+	{
+		return false;
+	}
+	int status = 0;
+	return ::waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
 void UtxReloadModifiers()
 {
 	// Loaded before the old host is let go, and without holding the lock the

@@ -297,6 +297,10 @@ namespace
 		{
 			return item.width * settings.wordSpacing.desired;
 		}
+		if (item.IsInline())
+		{
+			return item.width; // no glyph scaling or letter spacing
+		}
 		return item.width * settings.glyphScaling.desired + settings.letterSpacing.desired * text.GetRun(item.run).GetSpaceWidth();
 	}
 

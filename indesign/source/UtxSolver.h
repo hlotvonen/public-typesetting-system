@@ -34,7 +34,9 @@ const double kUtxInfinity = std::numeric_limits<double>::infinity();
 const double kUtxDroppedPenalty = 1e6;
 
 /** Ragged lines cost the badness of an invisible stretch at their unpinned
-	ends that can take this share of the span at badness 100. */
+	ends that can take this share of the span at badness 100. A modifier may
+	set UtxSolverLine::ragZone, points of room the line may leave at that
+	cost: room past it costs more, steeply, 100 at one zone's width past it. */
 const double kUtxRagZone = 0.25;
 
 /** An item of a line, as the solver needs it. */
@@ -129,6 +131,9 @@ struct UtxSolverLine
 	double naturalWidth = 0.0;
 	/** Where a line no pin holds goes: 0 at the span's start, 1 at its end. */
 	double align = 0.0;
+	/** Points of room it may leave unused at the usual ragged cost, as a
+		modifier's glue set line.ragZone; NaN if none did. */
+	double ragZone = std::numeric_limits<double>::quiet_NaN();
 	/** Items at its start that a modifier set (LineStart), not the text's;
 		the solver doesn't read it. */
 	int lead = 0;

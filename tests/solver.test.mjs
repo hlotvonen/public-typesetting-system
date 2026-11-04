@@ -156,6 +156,16 @@ test("cost: a ragged line costs the badness of its unused width, except the last
   near(solve(line("ab cd"), [], { isLastLine: true }).cost.total, 0);
 });
 
+test("cost: room a ragged line leaves past line.ragZone costs more, steeply", () => {
+  // Natural 90 in 100: 10 unused. Within a zone of 20 it costs as usual;
+  // past a zone of 8 by 2, a quarter of the zone; past a zone of 1, capped.
+  near(solve({ ...line("abc def gh"), ragZone: 20 }, []).cost.total, raggedCost(10, 100));
+  near(solve({ ...line("abc def gh"), ragZone: 8 }, []).cost.total, raggedCost(10, 100) + 100 * (2 / 8) ** 3);
+  near(solve({ ...line("abc def gh"), ragZone: 1 }, []).cost.total, 10000);
+  near(solve({ ...line("abc def gh"), ragZone: 0 }, []).cost.total, 10000);
+  near(solve({ ...line("abc def gh"), ragZone: 2 }, [], { isLastLine: true }).cost.total, 0);
+});
+
 test("cost: shrinking costs its badness", () => {
   // 8 of 10 shrinkable points used: ratio 0.8.
   const s = solve(glue(line("abc de fg", 0, 72), { shrink: 1 }), []);

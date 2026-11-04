@@ -14,7 +14,10 @@ export function render(result, story, frame, overlayMarkup = "") {
 
   // Glyph items are drawn from their font's outline; box items (inline
   // images, drop caps) as an outline of their box until they get content.
-  const drawItem = (item, baseline) => {
+  // A placeLine hook's item.baselineShift moves it up (positive) or down,
+  // without changing the line.
+  const drawItem = (item, lineBaseline) => {
+    const baseline = lineBaseline - (item.baselineShift ?? 0);
     if (item.kind === "box") {
       // An anchored object: its frame, crossed, as InDesign draws an empty graphic frame.
       const [x0, y0] = [item.x, baseline - item.ascent];

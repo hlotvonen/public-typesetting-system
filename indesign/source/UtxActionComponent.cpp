@@ -27,7 +27,8 @@
 	new ones too (~/Library/Application Support/Untext/modifiers), has every
 	open document's text composed again with them, and shows them in the
 	Untext panel's Add menu. Paragraph Style Options reads them each time
-	it opens.
+	it opens. Open Modifiers Folder: opens the folder of the user's
+	modifier files in the Finder.
 */
 class UtxActionComponent : public CActionComponent
 {
@@ -39,6 +40,10 @@ public:
 		if (actionID == kUtxReloadModifiersActionID)
 		{
 			this->Reload();
+		}
+		else if (actionID == kUtxOpenModifierFolderActionID && !UtxOpenUserModifierFolder())
+		{
+			UtxLog("Open Modifiers Folder: couldn't open it\n");
 		}
 	}
 

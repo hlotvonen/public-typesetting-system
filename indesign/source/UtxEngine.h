@@ -231,7 +231,8 @@ public:
 	virtual bool HasPlaceLine() const { return false; }
 
 	/** After the paragraph's lines are chosen, before ParagraphEnd: may write
-		the line's meta, which ParagraphEnd reads. */
+		the line's meta, which ParagraphEnd reads, and its items' baseline
+		shifts. Also run on each line as it is drawn (UtxLineFitter). */
 	virtual void PlaceLine(UtxEvaluation& line, const UtxLineContext& ctx) const {}
 
 	/** @return true if it has ParagraphEnd, so it reads ctx.state too. */
@@ -318,6 +319,9 @@ struct UtxEvaluation
 	UtxLineContext ctx;
 	/** Free-form notes from PlaceLine, as JSON object text: plan.md's line.meta. */
 	UtxState meta;
+	/** Each item's baseline shift from PlaceLine, in points, up positive;
+		empty if none has one. Drawn only: the line keeps its height. */
+	std::vector<double> shifts;
 };
 
 /** Glue, align, pins and solve for one tentative line, and its break's
@@ -338,6 +342,9 @@ UtxState UtxFinishLine(const UtxModifierStack& stack, const UtxEvaluation& evalu
 /** @return true if a modifier in the stack has LineEnd: then setting a line
 	needs the lines before it in its paragraph. */
 bool UtxHasLineState(const UtxModifierStack& stack);
+
+/** Runs the modifiers' PlaceLine on one chosen line, in order: its meta and shifts. */
+void UtxPlaceLine(const UtxModifierStack& stack, UtxEvaluation& line);
 
 /** Runs the modifiers' PlaceLine on each of a paragraph's lines, then their
 	ParagraphEnd after its last line, with ctx as engine.js gives it: the

@@ -741,6 +741,19 @@ namespace
 		}
 		return layout;
 	}
+
+	/** The cost of `unused` room in a ragged line, up to 10000: the usual,
+		plus, past a zone a modifier set, 100 · (past / zone)³. */
+	double RaggedCost(double unused, double width, double zone)
+	{
+		double cost = 100.0 * std::pow(unused / (kUtxRagZone * width), 3.0);
+		const double past = std::isfinite(zone) ? unused - std::max(zone, 0.0) : 0.0;
+		if (past > kEpsilon)
+		{
+			cost += zone > kEpsilon ? 100.0 * std::pow(past / zone, 3.0) : 10000.0;
+		}
+		return std::min(cost, 10000.0);
+	}
 }
 
 bool UtxPin::SamePoint(const UtxPin& other) const
@@ -891,9 +904,7 @@ UtxSolution UtxSolve(const UtxSolverLine& line, const std::vector<UtxPinGroup>& 
 	{
 		glue += Badness(s);
 	}
-	const double ragged = isLastLine || width <= 0.0
-		? 0.0
-		: std::min(100.0 * std::pow(layout.unused / (kUtxRagZone * width), 3.0), 10000.0);
+	const double ragged = isLastLine || width <= 0.0 ? 0.0 : RaggedCost(layout.unused, width, line.ragZone);
 	const double droppedCost = kUtxDroppedPenalty * droppedGroups;
 	solution.cost.total = glue + ragged + droppedCost;
 	solution.cost.glue = glue;

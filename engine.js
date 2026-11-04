@@ -783,8 +783,9 @@ function usesGlyphExpansions({ glyphScaling: { min, desired, max }, widthAxis })
   return min !== 1 || desired !== 1 || max !== 1 || widthAxis !== null;
 }
 
-// Where lines may end, in order: after each space, at each hyphenation point
-// the paragraph's settings allow, and at the paragraph end. Each candidate is
+// Where lines may end, in order: after each space, after a dash between two
+// words ("precisely—having", "well-known"), at each hyphenation point the
+// paragraph's settings allow, and at the paragraph end. Each candidate is
 // { end, kind, char, penalty, pre }: the line takes the items before end, then
 // pre (the hyphen); char is where the next line starts in the text.
 function breakCandidates(paragraph, items, runs, style, shapeText, hyphenate) {
@@ -797,14 +798,21 @@ function breakCandidates(paragraph, items, runs, style, shapeText, hyphenate) {
     }
   });
 
+  // A break inside a word needs an item to start exactly there; a point
+  // inside a ligature isn't one.
+  const itemAt = new Map();
+  items.forEach((item, j) => {
+    if (j > 0 && item.char !== items[j - 1].char && !items[j - 1].isSpace) itemAt.set(item.char, j);
+  });
+
+  for (const match of text.matchAll(/(?<=[\p{L}\p{N}])[-‐–—](?=[\p{L}\p{N}])/gu)) {
+    const k = match.index + 1;
+    const j = itemAt.get(k);
+    if (j !== undefined) candidates.push({ end: j, kind: "dash", char: k, penalty: 0, pre: [] });
+  }
+
   const settings = style.hyphenation;
   if (settings.enabled && hyphenate) {
-    // A hyphen break needs an item to start exactly there; a point inside a
-    // ligature isn't one.
-    const itemAt = new Map();
-    items.forEach((item, j) => {
-      if (j > 0 && item.char !== items[j - 1].char && !items[j - 1].isSpace) itemAt.set(item.char, j);
-    });
     // The hyphen is shaped on its own, in the run of the letter before it, so
     // it isn't kerned to that letter.
     const hyphens = new Map();

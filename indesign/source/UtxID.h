@@ -40,6 +40,7 @@ DECLARE_PMID(kClassIDSpace, kUtxStyleDialogPanelBoss, kUtxPrefix + 6)
 DECLARE_PMID(kClassIDSpace, kUtxStartupBoss, kUtxPrefix + 7)
 DECLARE_PMID(kClassIDSpace, kUtxActionComponentBoss, kUtxPrefix + 8)
 DECLARE_PMID(kClassIDSpace, kUtxEditBoxWidgetBoss, kUtxPrefix + 9)
+DECLARE_PMID(kClassIDSpace, kUtxNameWidgetBoss, kUtxPrefix + 10)
 
 // InterfaceIDs:
 DECLARE_PMID(kInterfaceIDSpace, IID_IUTXSTYLEDIALOGOBSERVER, kUtxPrefix + 0)
@@ -62,6 +63,7 @@ DECLARE_PMID(kImplementationIDSpace, kUtxStyleDialogWatcherImpl,			kUtxPrefix + 
 DECLARE_PMID(kImplementationIDSpace, kUtxStartupImpl,						kUtxPrefix + 12)
 DECLARE_PMID(kImplementationIDSpace, kUtxActionComponentImpl,				kUtxPrefix + 13)
 DECLARE_PMID(kImplementationIDSpace, kUtxEditBoxEventHandlerImpl,			kUtxPrefix + 14)
+DECLARE_PMID(kImplementationIDSpace, kUtxNameEventHandlerImpl,				kUtxPrefix + 15)
 
 // Messages: an arrow key in a param's field, sent to its observers with a
 // UtxNudge (UtxStackView.h).
@@ -70,6 +72,7 @@ DECLARE_PMID(kMessageIDSpace, kUtxNudgeMessage, kUtxPrefix + 0)
 // ActionIDs:
 DECLARE_PMID(kActionIDSpace, kUtxPanelWidgetActionID,		kUtxPrefix + 0)
 DECLARE_PMID(kActionIDSpace, kUtxReloadModifiersActionID,	kUtxPrefix + 1)
+DECLARE_PMID(kActionIDSpace, kUtxOpenModifierFolderActionID,	kUtxPrefix + 2)
 
 // WidgetIDs:
 DECLARE_PMID(kWidgetIDSpace, kUtxPanelWidgetID,				kUtxPrefix + 0)
@@ -93,7 +96,7 @@ DECLARE_PMID(kWidgetIDSpace, kUtxStyleDialogPanelWidgetID,	kUtxPrefix + 14)
 // label kUtxParamWidgetBase + 4 * p, and its controls, one shown at a time,
 // + 1 (a text field), + 2 (a checkbox) and + 3 (a menu).
 #define kUtxRowWidgetBase		(kUtxPrefix + 64)
-#define kUtxRowControls			5
+#define kUtxRowControls			6
 #define kUtxMaxRows				8
 #define kUtxParamWidgetBase		(kUtxPrefix + 160)
 #define kUtxMaxParams			5
@@ -104,6 +107,7 @@ DECLARE_PMID(kWidgetIDSpace, kUtxStyleDialogPanelWidgetID,	kUtxPrefix + 14)
 #define kUtxLabelRsrcID			(kSDKDefPanelResourceID + 103)
 #define kUtxEditRsrcID			(kSDKDefPanelResourceID + 104)
 #define kUtxDropDownRsrcID		(kSDKDefPanelResourceID + 105)
+#define kUtxNameRsrcID			(kSDKDefPanelResourceID + 106)
 
 // The Untext panel of Paragraph Style Options: its view, and the IDList and
 // IDListPair that put it in that dialog.
@@ -118,6 +122,7 @@ DECLARE_PMID(kWidgetIDSpace, kUtxStyleDialogPanelWidgetID,	kUtxPrefix + 14)
 #define kUtxPanelPopupMenuNameKey			kUtxStringPrefix "kUtxPanelPopupMenuNameKey"
 #define kUtxAddKey							kUtxStringPrefix "kUtxAddKey"
 #define kUtxReloadModifiersKey				kUtxStringPrefix "kUtxReloadModifiersKey"
+#define kUtxOpenModifierFolderKey			kUtxStringPrefix "kUtxOpenModifierFolderKey"
 
 // Data format version numbers for the PluginVersion resource
 #define kUtxCurrentMajorFormatNumber	RezLong(1)
