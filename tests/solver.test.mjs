@@ -55,6 +55,13 @@ test("a preferred group that can't be met is dropped whole", () => {
   nearAll(s.xs, [0, 10, 20, 25, 35]);
 });
 
+test("dropping a group costs a million, or the highest of its pins' dropCost", () => {
+  const dropped = (pins) => solve(glue(line("ab cd"), { stretch: 1 }), [pins]).cost.dropped;
+  near(dropped([start(0), end(100)]), DROPPED_PENALTY);
+  near(dropped([{ ...start(0), dropCost: 0 }, { ...end(100), dropCost: 50 }]), 50);
+  near(dropped([{ ...start(0), dropCost: 0 }, { ...end(100), dropCost: 0 }]), 0);
+});
+
 test("two groups pinning the same point keep it once", () => {
   const s = solve(glue(line("ab cd"), { stretch: Infinity }), [[start(0), end(100)], [start(0)]]);
   assert.equal(s.kept.length, 2);

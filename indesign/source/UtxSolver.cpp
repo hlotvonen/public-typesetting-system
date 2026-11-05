@@ -748,6 +748,21 @@ namespace
 		a zone of 0, 10000 and the usual cost of the room past it. What a zone
 		or target adds isn't capped, so the paragraph composer can still tell
 		a line just past its zone from one far past it. */
+	/** What dropping a group's preferred pins costs: the highest of their
+		dropCosts, kUtxDroppedPenalty for a pin without one. */
+	double DropCostOf(const UtxPinGroup& group)
+	{
+		double cost = 0.0;
+		for (const UtxPin& pin : group)
+		{
+			if (!pin.required)
+			{
+				cost = std::max(cost, std::isfinite(pin.dropCost) ? std::max(pin.dropCost, 0.0) : kUtxDroppedPenalty);
+			}
+		}
+		return cost;
+	}
+
 	double RaggedCost(double unused, double width, double zone, double target)
 	{
 		const auto usual = [&](double room) { return 100.0 * std::pow(room / (kUtxRagZone * width), 3.0); };
@@ -837,7 +852,7 @@ UtxSolution UtxSolve(const UtxSolverLine& line, const std::vector<UtxPinGroup>& 
 	}
 	std::vector<PinPoint> kept = PointsOf(model, required);
 	std::vector<PinPoint> dropped;
-	int droppedGroups = 0;
+	double droppedCost = 0.0;
 	const bool feasible = Check(model, kept);
 	if (feasible)
 	{
@@ -861,7 +876,7 @@ UtxSolution UtxSolve(const UtxSolverLine& line, const std::vector<UtxPinGroup>& 
 			if (!Check(model, trial))
 			{
 				dropped.insert(dropped.end(), preferred.begin(), preferred.end());
-				droppedGroups++;
+				droppedCost += DropCostOf(group);
 				continue;
 			}
 			const std::vector<PinPoint> before = kept;
@@ -913,7 +928,6 @@ UtxSolution UtxSolve(const UtxSolverLine& line, const std::vector<UtxPinGroup>& 
 		glue += Badness(s);
 	}
 	const double ragged = (isLastLine && !line.ragLastLine) || width <= 0.0 ? 0.0 : RaggedCost(layout.unused, width, line.ragZone, line.ragTarget);
-	const double droppedCost = kUtxDroppedPenalty * droppedGroups;
 	solution.cost.total = glue + ragged + droppedCost;
 	solution.cost.glue = glue;
 	solution.cost.ragged = ragged;

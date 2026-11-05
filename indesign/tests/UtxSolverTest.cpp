@@ -145,6 +145,22 @@ int main()
 		NearAll(s.xs, {0, 10, 20, 25, 35});
 	});
 
+	Test("dropping a group costs a million, or the highest of its pins' dropCost", []
+	{
+		auto dropped = [](UtxPin a, UtxPin b)
+		{
+			return UtxSolve(Glue(Line("ab cd"), 0, 1), {{a, b}}).cost.dropped;
+		};
+		Near(dropped(Start(0), End(100)), kUtxDroppedPenalty);
+		UtxPin free = Start(0);
+		free.dropCost = 0;
+		UtxPin some = End(100);
+		some.dropCost = 50;
+		Near(dropped(free, some), 50);
+		some.dropCost = 0;
+		Near(dropped(free, some), 0);
+	});
+
 	Test("two groups pinning the same point keep it once", [&]
 	{
 		const UtxSolution s = UtxSolve(Glue(Line("ab cd"), 0, inf), {{Start(0), End(100)}, {Start(0)}});

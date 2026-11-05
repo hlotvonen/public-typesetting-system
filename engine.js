@@ -956,7 +956,13 @@ function evaluateLine(stack, line, ctx) {
     }
   }
   const groups = [];
-  callEach(stack, "pins", (hook, params) => groups.push(hook(line, ctx, params) ?? []));
+  // Each modifier's pins are a group, kept or dropped together, but for those
+  // marked alone: each of those is its own group, after the modifier's.
+  callEach(stack, "pins", (hook, params) => {
+    const pins = hook(line, ctx, params) ?? [];
+    groups.push(pins.filter((pin) => !pin.alone));
+    for (const pin of pins) if (pin.alone) groups.push([pin]);
+  });
   const solution = solve(line, groups, { isLastLine: ctx.isLastLine });
   const fits = solution.feasible && stack.every(({ modifier, params }) =>
     !modifier.fitsLine || modifier.fitsLine(line, ctx, params));

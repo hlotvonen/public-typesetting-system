@@ -155,6 +155,19 @@ test("fuzzy D's forms and ramp: the zone from the first line to the one before t
   assert.deepEqual(zones("d", 25), [30, 16, 6, 6, 6, 6, 16, 30]); // a D: the ramps a quarter of the lines in
 });
 
+test("soft justify with space axis: each end held if it fits, on its own", () => {
+  // "a bbb cc" (70) in 100, its second space at the axis, 50: soft justify's
+  // ends at 10 and 90, but "a bbb" can't shrink to 40 before the axis. The end
+  // still can be met, and is; the start is dropped, at no cost.
+  const [line] = compose({ paragraphs: [{ text: "a bbb cc", style: { font, fontSize: 10, leading: 12, wordSpacing: { min: 1, desired: 1, max: 10 },
+    modifiers: [{ id: "soft-justify", enabled: true, params: { zone: 20, lastLine: true } }, { id: "space-axis", enabled: true, params: {} }] } }] },
+  createFrame(0, 0, 100, 1000), { shape: shapeWith(), modifiers: { ...registry, [softJustify.id]: softJustify } }).lines;
+  const last = line.items.findLast((item) => !item.isSpace);
+  assert.equal(Math.round(last.x + last.width), 90);
+  assert.equal(line.meta.dropped, "start");
+  assert.ok(line.cost < 1e6, `cost ${line.cost}`);
+});
+
 test("hyphenation honors the minimum letters before and after", () => {
   const text = "aaaa bbbbbbbbbb";
   const hyphenate = () => [10];

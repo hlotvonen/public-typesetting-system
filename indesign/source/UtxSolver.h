@@ -30,7 +30,8 @@
 /** No limit to a shrink or stretch. */
 const double kUtxInfinity = std::numeric_limits<double>::infinity();
 
-/** Cost of each preferred group that had to be dropped. */
+/** Cost of each preferred group that had to be dropped, unless its pins
+	have a dropCost. */
 const double kUtxDroppedPenalty = 1e6;
 
 /** Ragged lines cost the badness of an invisible stretch at their unpinned
@@ -109,12 +110,15 @@ struct UtxPin
 	int index = 0;
 	double x = 0.0;
 	bool required = false;
+	/** What dropping its group costs, the highest in the group: NaN for
+		kUtxDroppedPenalty, 0 for a pin held only if it fits. */
+	double dropCost = std::numeric_limits<double>::quiet_NaN();
 
 	/** @return kTrue if both pin the same point, wherever to. */
 	bool SamePoint(const UtxPin& other) const;
 };
 
-/** The pins from one modifier, kept or dropped together. */
+/** Pins kept or dropped together: one modifier's, or one it marked alone. */
 typedef std::vector<UtxPin> UtxPinGroup;
 
 /** The span a line goes in. */

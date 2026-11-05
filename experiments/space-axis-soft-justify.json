@@ -1,0 +1,67 @@
+{
+  "text": "Advanced Typesetting Tools is a collaborative research and development project between academics, researchers and graphic designers Fraser Muggeridge (Leeds Beckett University) and Heikki Lotvonen (Aalto University, Helsinki). The project aims to research, develop and release a new range of plug in software tools that extend the possibilities of digital typesetting and enable graphic designers, typographers and typesetters to create new and unconventional arrangements of text previously not possible. \nThe project responds to the limitations of existing typesetting software, particularly Adobe InDesign (the leading page layout software), whose underlying formatting conventions continue to be based on a restricted set of options: ranged left, centred, ranged right and justified. Borrowed from historical practical and technological conventions, they have become established as industry standards and determine the limited parameters within which designers work today.\nAdvanced Typesetting Tools seeks to challenge these through the development of plug-ins that can be ‘plugged in’ to InDesign to introduce new typographic functions and offer new possibilities of typesetting. Rather than automating established practices, the project will investigate how software itself can be developed to support new forms of typographic expression.\nThe tools will serve two interconnected purposes. First, to provide a practical resource for graphic designers and typesetters, enabling previously difficult or time-consuming typographic arrangements accessible through an efficient digital workflow. Secondly, to encourage a dialogue and framework for academic research, examining the relationship between software, typographic conventions and the possibilities within contemporary graphic design practice.",
+  "font": "EBGaramond.ttf",
+  "controls": {
+    "bundledFont": "fonts/EBGaramond.ttf",
+    "frameWidth": 320,
+    "frameHeight": 1000,
+    "fontSize": 12,
+    "leading": 15,
+    "autoLeading": false,
+    "indentLeft": 0,
+    "indentRight": 0,
+    "indentFirstLine": 0,
+    "wordSpaceMin": 80,
+    "wordSpaceDesired": 100,
+    "wordSpaceMax": 125,
+    "letterSpaceMin": -2,
+    "letterSpaceDesired": 0,
+    "letterSpaceMax": 2,
+    "glyphScaleMin": 98,
+    "glyphScaleDesired": 100,
+    "glyphScaleMax": 101,
+    "widthAxis": false,
+    "wdthMin": null,
+    "wdthDesired": null,
+    "wdthMax": null,
+    "composer": "paragraph",
+    "tolerance": 200,
+    "hyphenate": false,
+    "hyphenMinWord": 5,
+    "hyphenMinBefore": 3,
+    "hyphenMinAfter": 3,
+    "hyphenLimit": 2,
+    "hyphenPenalty": 200,
+    "hyphenCapitalized": true,
+    "objectWidth": 29,
+    "objectHeight": 33,
+    "wrapShape": "none",
+    "wrapX": 110,
+    "wrapY": 40,
+    "wrapWidth": 100,
+    "wrapHeight": 110,
+    "wrapOffset": 6,
+    "wrapSide": "both"
+  },
+  "modifiers": [
+    {
+      "id": "soft-justify",
+      "enabled": true,
+      "params": {
+        "zone": 16,
+        "lastLine": false
+      }
+    },
+    {
+      "id": "space-axis",
+      "enabled": true,
+      "params": {
+        "position": 50
+      }
+    }
+  ],
+  "overlays": [
+    "frame",
+    "zone"
+  ]
+}

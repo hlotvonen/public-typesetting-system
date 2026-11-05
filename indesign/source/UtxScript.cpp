@@ -1375,7 +1375,10 @@ namespace
 			JSContext* context = fState->context;
 			Value object(context, fState->LineValue(line, ctx));
 			Value result(context, fState->Call(fObject, fID, "pins", object.Get(), ctx, fParams));
+			// Its pins are one group, but for those marked alone: each of those
+			// is its own group, after it.
 			UtxPinGroup pins;
+			std::vector<UtxPinGroup> alone;
 			if (JS_IsArray(context, result.Get()))
 			{
 				const int count = LengthOf(context, result.Get());
@@ -1400,11 +1403,20 @@ namespace
 					}
 					value.x = NumberOf(context, pin.Get(), "x", 0.0);
 					value.required = BoolOf(context, pin.Get(), "required");
-					pins.push_back(value);
+					value.dropCost = FiniteOf(context, pin.Get(), "dropCost");
+					if (BoolOf(context, pin.Get(), "alone"))
+					{
+						alone.push_back({ value });
+					}
+					else
+					{
+						pins.push_back(value);
+					}
 				}
 			}
 			// A hook that returns nothing, or throws, adds an empty group.
 			groups.push_back(pins);
+			groups.insert(groups.end(), alone.begin(), alone.end());
 		}
 
 		double BreakPenalty(const UtxBreakCandidate& candidate, const UtxLineContext& ctx) const override

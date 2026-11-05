@@ -1,4 +1,4 @@
-import softJustify from "./soft-justify.js";
+import softJustify, { IF_IT_FITS } from "./soft-justify.js";
 
 // Swiss rag (Flattersatz): a ragged edge with a rhythm. The pattern gives how
 // far short of the edge each line aims to end, its target, in points,
@@ -49,7 +49,7 @@ export default {
       }
       if (line.naturalWidth > length + 1e-6 && line.naturalWidth - shrink <= length) {
         const start = x0 + Math.min(Math.max(line.align ?? 0, 0), 1) * target;
-        return [{ at: "start", x: start }, { at: "end", x: start + length }];
+        return [{ at: "start", x: start, ...IF_IT_FITS }, { at: "end", x: start + length, ...IF_IT_FITS }];
       }
     }
     const zone = Number.isFinite(line.ragZone) ? line.ragZone : target + ALONE;

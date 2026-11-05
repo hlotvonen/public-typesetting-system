@@ -48,7 +48,9 @@ export function expansionKey(e) {
 // Cost of each preferred group that had to be dropped: more than any line
 // that keeps its pins (a badness of a million is spaces stretched about 20
 // times their stretch), so pins are only given up when nothing else is
-// possible: a one-word line can't be justified.
+// possible: a one-word line can't be justified. A pin's dropCost, if any,
+// is its group's cost instead (the highest in the group): 0 for pins that
+// hold only if they fit, the line then costing as one without them.
 export const DROPPED_PENALTY = 1e6;
 
 // Ragged lines cost the badness of an invisible stretch at their unpinned
@@ -83,7 +85,7 @@ export function solve(line, groups, options = {}) {
   const all = groups.flat();
   let kept = points(all.filter((pin) => pin.required));
   const dropped = [];
-  let droppedGroups = 0;
+  let droppedCost = 0;
   const feasible = check(model, kept);
   if (feasible) {
     for (const group of groups) {
@@ -91,7 +93,7 @@ export function solve(line, groups, options = {}) {
       if (preferred.length === 0) continue;
       if (!check(model, [...kept, ...preferred])) {
         dropped.push(...preferred);
-        droppedGroups++;
+        droppedCost += dropCostOf(group);
         continue;
       }
       const isNew = (pin) => !kept.some((k) => k.id === pin.id && Math.abs(k.x - pin.x) <= EPSILON);
@@ -109,9 +111,18 @@ export function solve(line, groups, options = {}) {
   const width = model.span.x1 - model.span.x0;
   const glue = segments.reduce((sum, s) => sum + badness(s), 0);
   const ragged = (options.isLastLine && !line.ragLastLine) || width <= 0 ? 0 : raggedCost(unused, width, line.ragZone, line.ragTarget);
-  const droppedCost = DROPPED_PENALTY * droppedGroups;
   const cost = { total: glue + ragged + droppedCost, glue, ragged, dropped: droppedCost };
   return { feasible, xs, widths, parts, kept, dropped, ratios, cost, fitness: fitnessOf(segments) };
+}
+
+// What dropping a group's preferred pins costs: the highest of their
+// dropCosts, DROPPED_PENALTY for a pin without one.
+function dropCostOf(group) {
+  let cost = 0;
+  for (const pin of group) {
+    if (!pin.required) cost = Math.max(cost, Number.isFinite(pin.dropCost) ? Math.max(pin.dropCost, 0) : DROPPED_PENALTY);
+  }
+  return cost;
 }
 
 // The cost of `unused` room in a ragged line: up to 10000 as TeX's, but

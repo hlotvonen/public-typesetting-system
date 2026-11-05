@@ -675,6 +675,24 @@ int main(int argc, char** argv)
 		Ok(Set(stack, u"aaa bbb", true, 100, loose).solution.kept.empty(), "last line");
 	});
 
+	Test("soft justify with space axis: each end held if it fits, on its own", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		UtxModifierStack stack = Scripted(host, {"soft-justify"}, "{\"zone\": 20, \"lastLine\": true}");
+		const UtxModifierStack axis = Scripted(host, {"space-axis"});
+		stack.insert(stack.end(), axis.begin(), axis.end());
+		UtxWordSpacing loose;
+		loose.max = 10;
+		// "a bbb cc" (70) in 100, its second space at the axis, 50: soft justify's
+		// ends at 10 and 90, but "a bbb" can't shrink to 40 before the axis. The
+		// end still can be met, and is; the start is dropped, at no cost.
+		const UtxEvaluation set = Set(stack, u"a bbb cc", true, 100, loose);
+		Near(set.solution.xs[7] + 10, 90, "the end");
+		Ok(set.solution.dropped.size() == 1 && set.solution.dropped[0].at == UtxPin::kStart, "the start dropped");
+		Near(set.solution.cost.dropped, 0, "no cost");
+	});
+
 	Test("supported rag: the line below has to reach under a line's last word", []
 	{
 		const std::shared_ptr<UtxScriptHost> host = Host();
