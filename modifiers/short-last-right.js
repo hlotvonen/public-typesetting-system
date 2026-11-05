@@ -1,0 +1,22 @@
+// A paragraph's last line flush right if it's short, less than Shorter than
+// of the span's width (half, at 50%), and flush left otherwise. Other lines
+// are left to the rest of the stack.
+//
+// Put it above other modifiers that align lines, such as Center: the first
+// align in the stack wins. The line's width is at natural spacing, as align
+// comes before the line is worked out. Only for a last line no pin holds:
+// with Last line too on in Semi or Soft justify, theirs hold it.
+export default {
+  id: "short-last-right",
+  name: "Short last line right",
+
+  params: {
+    shorter: { type: "number", default: 50, min: 0, max: 100, step: 5, label: "Shorter than (% of width)" },
+  },
+
+  align(line, ctx, params) {
+    if (!ctx.isLastLine) return undefined;
+    const width = line.span.x1 - line.span.x0;
+    return line.naturalWidth < (params.shorter / 100) * width ? 1 : 0;
+  },
+};

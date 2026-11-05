@@ -20,11 +20,12 @@ import fuzzyD from "./fuzzy-d.js";
 import swissRag from "./swiss-rag.js";
 import supportedRag from "./supported-rag.js";
 import tailShift from "./tail-shift.js";
+import shortLastRight from "./short-last-right.js";
 
 // Grouped by what they do: alignment and justification; an axis down the
 // text; where lines start; where lines may break; sizes; baseline shifts.
 export default [
-  center, justify, semiJustify, softJustify, fuzzyD, swissRag, texJustify, sentenceJustify, alternateJustify, alternateRag,
+  center, justify, semiJustify, softJustify, fuzzyD, swissRag, texJustify, sentenceJustify, alternateJustify, alternateRag, shortLastRight,
   spaceAxis, letterAxis, mesostic,
   continueX, runIn,
   shortWords, supportedRag,

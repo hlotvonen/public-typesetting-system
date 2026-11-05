@@ -25,6 +25,7 @@ export function storyOf(settings, font, registry) {
     hyphenation: {
       enabled: Boolean(c.hyphenate), minWord: c.hyphenMinWord, minBefore: c.hyphenMinBefore, minAfter: c.hyphenMinAfter,
       limit: c.hyphenLimit, penalty: c.hyphenPenalty, capitalized: Boolean(c.hyphenCapitalized),
+      lastWord: c.hyphenLastWord ?? true,
     },
     modifiers: settings.modifiers.filter((use) => registry[use.id]).map((use) => ({ ...use, params: { ...use.params } })),
   };

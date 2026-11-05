@@ -66,6 +66,7 @@
     <legend>Share</legend>
     <button type="button" id="copySettings">Copy text and settings as JSON</button>
     <output id="copySettingsNote"></output>
+    <button type="button" id="resetSettings">Reset all settings</button>
   </fieldset>
 
   <fieldset>
@@ -176,6 +177,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <label class="field"><span>Hyphen limit (0: none)</span><input type="number" id="hyphenLimit" value="3" min="0" step="1"></label>
     <label class="field"><span>Penalty</span><input type="number" id="hyphenPenalty" value="50" min="0" step="10"></label>
     <label class="field"><span>Hyphenate capitalized words</span><input type="checkbox" id="hyphenCapitalized" checked></label>
+    <label class="field"><span>Hyphenate last word</span><input type="checkbox" id="hyphenLastWord" checked></label>
   </fieldset>
 
   <fieldset>
@@ -231,6 +233,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     pending = true;
     requestAnimationFrame(() => {
       pending = false;
+      saveSettings();
       update();
     });
   }
@@ -281,6 +284,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       hyphenation: {
         enabled: $("hyphenate").checked, minWord, minBefore, minAfter, limit, penalty,
         capitalized: $("hyphenCapitalized").checked,
+        lastWord: $("hyphenLastWord").checked,
       },
       modifiers: stack.map((use) => ({ ...use, params: { ...use.params } })),
     };
@@ -568,9 +572,77 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     }
   }
 
+  // The settings are kept in localStorage, as "Copy text and settings as
+  // JSON" has them, and set again when the page opens. A font or modifier
+  // file of the user's own isn't kept: the bundled font chosen is used, and
+  // the file's modifier is left out until the file is chosen again.
+  const STORAGE_KEY = "untext-demo-settings";
+  let resetting = false;
+
+  function saveSettings() {
+    if (resetting) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, settingsJSON());
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  function savedSettings() {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY));
+    } catch {
+      return null;
+    }
+  }
+
+  function applyControls(controls) {
+    for (const [id, value] of Object.entries(controls ?? {})) {
+      const element = $(id);
+      if (!element || element.type === "file") continue;
+      if (element.type === "checkbox") element.checked = Boolean(value);
+      else element.value = value ?? "";
+    }
+  }
+
+  function restoreSettings(saved) {
+    if (typeof saved.text === "string") $("text").value = saved.text;
+    applyControls(saved.controls);
+    if (Array.isArray(saved.modifiers)) {
+      const kept = saved.modifiers.filter((use) => registry[use.id]).map((use) => ({
+        id: use.id,
+        enabled: Boolean(use.enabled),
+        params: { ...paramDefaults(registry[use.id].params), ...use.params },
+      }));
+      // Built-in modifiers newer than the saved settings join at the end, off.
+      const added = stack.filter((use) => !kept.some((k) => k.id === use.id)).map((use) => ({ ...use, enabled: false }));
+      stack = [...kept, ...added];
+    }
+    if (Array.isArray(saved.overlays)) {
+      enabledOverlays.clear();
+      for (const id of saved.overlays) enabledOverlays.add(id);
+      $("overlayToggles").querySelectorAll("input").forEach((checkbox, k) => { checkbox.checked = enabledOverlays.has(OVERLAYS[k].id); });
+      showOverlaysToggle();
+    }
+  }
+
+  $("resetSettings").addEventListener("click", () => {
+    resetting = true;
+    localStorage.removeItem(STORAGE_KEY);
+    location.reload();
+  });
+
+  const saved = savedSettings();
+  if (saved) restoreSettings(saved);
   buildStack();
   loadHyphenator();
   await useBundledFont($("bundledFont").value);
+  // Loading the font set the width axis controls to its range: the saved
+  // values go back over it.
+  if (saved) {
+    applyControls(saved.controls);
+    scheduleUpdate();
+  }
 </script>
 </body>
 </html>

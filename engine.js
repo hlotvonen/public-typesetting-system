@@ -40,9 +40,10 @@ export const PRIORITY = { space: 0, letter: 1, width: 2, scale: 3 };
 // Hyphenation settings, like InDesign's: words of at least minWord letters,
 // at least minBefore letters before the hyphen and minAfter after it, at most
 // limit hyphenated lines in a row (0: no limit). penalty is the cost of
-// breaking at a hyphen, TeX's \hyphenpenalty.
+// breaking at a hyphen, TeX's \hyphenpenalty. lastWord false keeps a
+// paragraph's last word whole, as InDesign's Hyphenate Last Word unticked.
 export const DEFAULT_HYPHENATION = {
-  enabled: false, minWord: 5, minBefore: 2, minAfter: 2, limit: 3, penalty: 50, capitalized: true,
+  enabled: false, minWord: 5, minBefore: 2, minAfter: 2, limit: 3, penalty: 50, capitalized: true, lastWord: true,
 };
 
 // The paragraph composer's demerits, TeX's: \linepenalty, \adjdemerits,
@@ -820,9 +821,16 @@ function breakCandidates(paragraph, items, runs, style, shapeText, hyphenate) {
       if (!hyphens.has(run)) hyphens.set(run, { ...shapeText("-", run)[0], char: -1 });
       return hyphens.get(run);
     };
+    // Where the last word starts, if it may not hyphenate.
+    let lastWord = text.length;
+    if (!settings.lastWord) {
+      const letter = /\p{L}/u;
+      while (lastWord > 0 && !letter.test(text[lastWord - 1])) lastWord--;
+      while (lastWord > 0 && letter.test(text[lastWord - 1])) lastWord--;
+    }
     for (const k of hyphenate(text)) {
       const j = itemAt.get(k);
-      if (j === undefined || !hyphenAllowed(text, k, settings)) continue;
+      if (j === undefined || k > lastWord || !hyphenAllowed(text, k, settings)) continue;
       const run = runs.find((r) => r.start < k && k <= r.end);
       candidates.push({ end: j, kind: "hyphen", char: k, penalty: settings.penalty, pre: [hyphenIn(run)] });
     }

@@ -175,6 +175,26 @@ test("hyphenation honors the minimum letters before and after", () => {
   assert.deepEqual(lines.map((l) => lineText(text, l)), ["aaaa", "bbbbbbbbbb"]);
 });
 
+test("short last line right: a last line shorter than half the width flush right, else left", () => {
+  const ends = (text) => compose({ paragraphs: [{ text, style: { font, fontSize: 10, leading: 12,
+    modifiers: [{ id: "short-last-right", enabled: true, params: {} }, { id: "center", enabled: true, params: {} }] } }] },
+  createFrame(0, 0, 100, 1000), { shape: shapeWith(), modifiers: registry }).lines.map((line) => {
+    const items = line.items.filter((item) => !item.isSpace);
+    return [items[0].x, items.at(-1).x + items.at(-1).width].map(Math.round);
+  });
+  // "aaaa bbbb" (85) centered by Center, below it in the stack; then the last line.
+  assert.deepEqual(ends("aaaa bbbb cccc dd"), [[8, 93], [0, 65]]); // 65: flush left
+  assert.deepEqual(ends("aaaa bbbb cc"), [[8, 93], [80, 100]]); // 20: flush right
+});
+
+test("hyphenation: the last word kept whole unless lastWord", () => {
+  // Punctuation after the last word doesn't make it any less the last.
+  const text = "aaaa bbbbbbbbbb.";
+  const set = (lastWord) => setLines(text, { hyphenate: () => [10], hyphenation: { enabled: true, lastWord } }).map((l) => lineText(text, l));
+  assert.ok(set(true).some((line) => line.endsWith("-")), `hyphenated: ${set(true)}`);
+  assert.deepEqual(set(false), ["aaaa", "bbbbbbbbbb."]);
+});
+
 test("no hyphen break inside a ligature", () => {
   const text = "aaaa bbbbbbbbbb";
   const lines = setLines(text, { hyphenate: () => [10], hyphenation: { enabled: true }, shape: shapeWith(new Set([10])) });

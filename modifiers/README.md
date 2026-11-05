@@ -50,7 +50,7 @@ export default {
 - A file with no default export isn't a modifier; it's for the others to import (shared helpers, a name, a table).
 - A file that can't load, whose default export isn't an object with an `id`, whose id is taken, or that has a hook Untext for InDesign doesn't call yet (`paragraphStart`, `fitsLine`) is left out, and the rest load. The demo says why under the file input; InDesign writes it to its log (below).
 
-The built-in ids: `center`, `justify`, `semi-justify`, `soft-justify`, `fuzzyD`, `swiss-rag`, `tex-justify`, `sentence-justify`, `alternate-justify`, `alternate-rag`; `space-axis`, `letter-axis`, `mesostic`; `continue-x`, `run-in`; `short-words`, `supported-rag`; `cascade`, `pattern-size`; `tail-shift`.
+The built-in ids: `center`, `justify`, `semi-justify`, `soft-justify`, `fuzzyD`, `swiss-rag`, `tex-justify`, `sentence-justify`, `alternate-justify`, `alternate-rag`, `short-last-right`; `space-axis`, `letter-axis`, `mesostic`; `continue-x`, `run-in`; `short-words`, `supported-rag`; `cascade`, `pattern-size`; `tail-shift`.
 
 ## Settings
 
