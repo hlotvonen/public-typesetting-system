@@ -854,8 +854,11 @@ bool16 UtxGetParagraphStack(IComposeScanner* composeScanner, TextIndex index, Te
 		}
 	}
 
-	IDrawingStyle* drawingStyle = composeScanner->GetCompleteStyleAt(index);
-	IDrawingStyle* startStyle = composeScanner->GetCompleteStyleAt(paragraphStart);
+	// The compose scanner's styles aren't AddRef'd, and asking it for one may
+	// release one it gave before: a reference each, or the first may be gone
+	// by the time it's read (a crash, rebuilding a line while composing).
+	InterfacePtr<IDrawingStyle> drawingStyle(composeScanner->GetCompleteStyleAt(index), UseDefaultIID());
+	InterfacePtr<IDrawingStyle> startStyle(composeScanner->GetCompleteStyleAt(paragraphStart), UseDefaultIID());
 	if (startStyle != nil)
 	{
 		settings.style.fontSize = ::ToDouble(startStyle->GetPointSize());
