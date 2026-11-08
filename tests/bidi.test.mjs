@@ -143,3 +143,64 @@ test("lineStart text at a line's end takes the paragraph's level: in Arabic endi
   const latin = line.items.filter((item) => item.char >= 6 && !item.isSpace);
   near(Math.min(...latin.map((item) => item.x)), right(mark) + 7, "a fixed space from the Latin");
 });
+
+test("pins hold in lines with both directions: such lines are solved in the order they read (B.4)", () => {
+  // Space axis pins a word space, Letter axis and Mesostic a letter, to an
+  // axis; in a run reversed on the page, the pinned item used to move.
+  const texts = [
+    "aa bb سسس صصصصص ضض cc dd ee",
+    "سس aa bbbbb c dddd سس صص ضض طط",
+    "The word «سلام صصصصص» means peace, 1948 and 2026.",
+    "سس 1 22 333 سس aa b cccc صص",
+  ];
+  const stacks = [
+    [["space-axis"]],
+    [["justify"], ["space-axis", { position: 30 }]],
+    [["letter-axis", { letter: "س" }]],
+    [["letter-axis", { letter: "b" }]],
+    [["mesostic", { string: "سbص" }]],
+  ];
+  const center = (item) => item.x + (item.drawnWidth ?? item.width) / 2;
+  let reordered = 0;
+  for (const text of texts) for (const direction of ["ltr", "rtl"]) for (const width of [90, 140, 400]) for (const stack of stacks) {
+    const paragraphs = [{ text, style: { font, fontSize: 10, leading: 12, direction, modifiers: stack.map(([id, params = {}]) => ({ id, enabled: true, params })) } }];
+    for (const line of compose({ paragraphs }, createFrame(0, 0, width, 1000), { shape: shapeWith(), bidi, modifiers: registry }).lines) {
+      if (line.meta.reordered) reordered++;
+      for (const pin of line.pins) {
+        const what = `${JSON.stringify(text)} ${direction} ${width} ${stack.map(([id]) => id)}: ${pin.at} pin`;
+        if (pin.at === "item") near(center(line.items[pin.item]), pin.x, what);
+        if (pin.at === "expansion") {
+          const e = line.expansions[pin.expansion];
+          // The word space is the gap between the letters either side of
+          // its spaces, on the page; the pin is where its two halves meet,
+          // each stretched with its side, so somewhere in that gap.
+          const inside = line.items.slice(e.after + 1, e.after + 1 + e.count);
+          const from = Math.min(...inside.map((item) => item.x));
+          const others = line.items.filter((item) => !item.isSpace);
+          const left = Math.max(...others.filter((item) => item.x < from).map(right));
+          const rightEdge = Math.min(...others.filter((item) => item.x >= from).map((item) => item.x));
+          assert.ok(pin.x >= left - 1e-6 && pin.x <= rightEdge + 1e-6, `${what}: ${pin.x} not in ${left}–${rightEdge}`);
+        }
+      }
+    }
+  }
+  assert.ok(reordered > 50, `${reordered} reordered lines`);
+});
+
+test("kashida in a right-to-left quote in English: each tatweel fills its gap, between the two letters", () => {
+  const text = "aa bb «سلام محمد كتاب» cc dd ee «بيت سلام» ff gg hh ii";
+  for (const width of [80, 120, 160]) {
+    const paragraphs = [{ text, style: { font, fontSize: 10, leading: 12, direction: "ltr", kashida: { enabled: true, max: 1 }, modifiers: [{ id: "justify", enabled: true, params: {} }] } }];
+    // Glyph ids are code points here, so the tatweel has one.
+    const shape = (segment) => shapeWith()(segment).map((item, k) => ({ ...item, gid: segment.text.codePointAt(k) }));
+    const lines = compose({ paragraphs }, createFrame(0, 0, width, 1000), { shape, bidi, modifiers: registry }).lines;
+    const tatweels = lines.flatMap((line) => line.items.filter((item) => item.kashida).map((item) => [line, item]));
+    assert.ok(tatweels.length > 0, `${width}: some kashida`);
+    for (const [line, tatweel] of tatweels) {
+      const letters = line.items.filter((item) => !item.kashida && !item.isSpace);
+      assert.ok(letters.some((item) => Math.abs(right(item) - tatweel.x) < 1e-6), `${width}: a letter ends where the tatweel starts`);
+      assert.ok(letters.some((item) => Math.abs(item.x - right(tatweel)) < 1e-6), `${width}: a letter starts where it ends`);
+      assert.ok(letters.every((item) => right(item) <= tatweel.x + 1e-6 || item.x >= right(tatweel) - 1e-6), `${width}: nothing under it`);
+    }
+  }
+});

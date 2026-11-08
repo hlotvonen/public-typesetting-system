@@ -195,6 +195,12 @@ export function compose(story, frame, options) {
     // evaluated (alternate-rag, fuzzy-d and those that ask for the first line
     // do), since lines then differ by them.
     const evaluated = { at: -1, lines: new Map(), off: false };
+    // A line's visual order and levels, when its text runs both ways.
+    const visualOf = bidiLevels ? (line) => {
+      const level = lineLevels(line, info, bidiLevels.level, bidi.trailing);
+      const order = visualOrder(level, bidiLevels.level);
+      return order && { order, level };
+    } : null;
     const deepCopies = stack.some(({ modifier }) => modifier.lineEnd);
 
     callEach(stack, "paragraphStart", (hook, params) => hook(paragraphCtx, params));
@@ -286,7 +292,7 @@ export function compose(story, frame, options) {
           watch(line, "baseline", slot.baseline, reads);
           watch(ctx, "lineIndex", lineIndex, reads);
         }
-        const { solution, fits } = evaluateLine(stack, line, ctx);
+        const { solution, fits } = evaluateLine(stack, line, ctx, visualOf);
         let penalty = candidate.penalty;
         callEach(stack, "breakPenalty", (hook, params) => {
           penalty += hook(candidate, ctx, params) ?? 0;
@@ -389,23 +395,18 @@ function textInfo(text, direction, bidi) {
 // end take the paragraph's level. Each item gets its level. A line with a
 // reversal gets meta.reordered: a pin on an item in a reversed run stays
 // where it was solved, while its item moves.
-function reorderLine(line, { text, levels }, base, trailing) {
+function reorderLine(line, info, base, trailing) {
   const { items } = line;
-  // lineStart text takes the paragraph's level, at either end.
-  let visibleEnd = items.length;
-  while (visibleEnd > 0 && items[visibleEnd - 1].isSpace) visibleEnd--;
-  const added = (k) => k < line.lead || (k >= visibleEnd - (line.tail ?? 0) && k < visibleEnd);
-  const level = items.map((item, k) => (item.char >= 0 ? levels[item.char] : added(k) ? base : null));
-  // An added hyphen takes the level of the letter before it.
-  level.forEach((value, k) => { if (value === null) level[k] = k > 0 ? level[k - 1] : base; });
-  for (let k = items.length - 1; k >= 0; k--) {
-    const item = items[k];
-    if (!(item.isSpace || (item.char >= 0 && trailing(text[item.char])))) break;
-    level[k] = base;
-  }
+  const level = lineLevels(line, info, base, trailing);
   items.forEach((item, k) => { item.level = level[k]; });
 
   const highest = Math.max(base, ...level);
+  if (line.solvedVisually) {
+    // Solved in visual order (solveVisually): already where they go.
+    delete line.solvedVisually;
+    if (highest > base) line.meta.reordered = true;
+    return;
+  }
   for (let at = highest; at > base; at--) {
     for (let k = 0; k < items.length; k++) {
       if (level[k] < at) continue;
@@ -419,6 +420,87 @@ function reorderLine(line, { text, levels }, base, trailing) {
 }
 
 // Items reflected within their extent.
+// Each of a line's items' embedding level: its character's; lineStart text
+// the paragraph's, at either end; an added hyphen or tatweel the letter's
+// before it; and, rule L1, spaces at the line's end the paragraph's.
+function lineLevels(line, { text, levels }, base, trailing) {
+  const { items } = line;
+  let visibleEnd = items.length;
+  while (visibleEnd > 0 && items[visibleEnd - 1].isSpace) visibleEnd--;
+  const added = (k) => k < line.lead || (k >= visibleEnd - (line.tail ?? 0) && k < visibleEnd);
+  const level = items.map((item, k) => (item.char >= 0 ? levels[item.char] : added(k) ? base : null));
+  level.forEach((value, k) => { if (value === null) level[k] = k > 0 ? level[k - 1] : base; });
+  for (let k = items.length - 1; k >= 0; k--) {
+    const item = items[k];
+    if (!(item.isSpace || (item.char >= 0 && trailing(text[item.char])))) break;
+    level[k] = base;
+  }
+  return level;
+}
+
+// The order a line's items read in on the page (in its frame, mirrored for
+// a right-to-left paragraph), rule L2: from the highest level down to one
+// above the paragraph's, each run at that level or higher reversed. Null if
+// nothing is.
+function visualOrder(level, base) {
+  const highest = Math.max(base, ...level);
+  if (highest === base) return null;
+  const order = level.map((_, k) => k);
+  for (let at = highest; at > base; at--) {
+    for (let v = 0; v < order.length; v++) {
+      if (level[order[v]] < at) continue;
+      let end = v;
+      while (end + 1 < order.length && level[order[end + 1]] >= at) end++;
+      for (let a = v, b = end; a < b; a++, b--) [order[a], order[b]] = [order[b], order[a]];
+      v = end;
+    }
+  }
+  return order;
+}
+
+// Solves a line in the order its items read on the page, so pins hold where
+// the items end up: its items, expansions and item pins in that order,
+// positions back to each item. An expansion holding items goes where they
+// are; one between two items still side by side, between them; one between
+// two that aren't, at a run's edge, beside the item with the lower level, on
+// the run's side. Null if an expansion's items aren't side by side on the
+// page, for solve() to solve it in logical order, reordered after.
+function solveVisually(line, groups, options, { order, level }) {
+  const at = new Array(order.length);
+  order.forEach((k, v) => { at[k] = v; });
+  const expansions = [];
+  for (const e of line.expansions) {
+    let after;
+    if (e.count > 0) {
+      const vs = [];
+      for (let j = 1; j <= e.count; j++) vs.push(at[e.after + j]);
+      const first = Math.min(...vs);
+      if (Math.max(...vs) - first + 1 !== e.count) return null;
+      after = first - 1;
+    } else if (e.after < 0) {
+      after = -1;
+    } else if (e.after + 1 >= order.length) {
+      after = at[e.after];
+    } else {
+      const [k, next] = [e.after, e.after + 1];
+      if (Math.abs(at[k] - at[next]) === 1) {
+        after = Math.min(at[k], at[next]);
+      } else {
+        const [low, high] = level[k] <= level[next] ? [k, next] : [next, k];
+        after = at[high] > at[low] ? at[low] : at[low] - 1;
+      }
+    }
+    expansions.push({ ...e, after });
+  }
+  const visualPins = groups.map((group) => group.map((pin) => (pin.at === "item" ? { ...pin, item: at[pin.item], logical: pin.item } : pin)));
+  const solution = solve({ ...line, items: order.map((k) => line.items[k]), expansions }, visualPins, options);
+  const back = ({ logical, ...pin }) => (pin.at === "item" ? { ...pin, item: logical } : pin);
+  return {
+    ...solution, xs: line.items.map((_, k) => solution.xs[at[k]]),
+    kept: solution.kept.map(back), dropped: solution.dropped.map(back), visual: true,
+  };
+}
+
 function reflect(items) {
   const width = (item) => item.drawnWidth ?? item.width;
   const a = Math.min(...items.map((item) => item.x));
@@ -1242,7 +1324,9 @@ function insertKashidas(line, tatweelOf) {
     if (!tatweel) continue; // the font has none: the gap stays
     line.items.splice(after + 1, 0, {
       ...tatweel, char: -1, kashida: true, script: before.script, leading: before.leading,
-      x: line.items[after + 1].x - width, drawnWidth: width, scaleX: width / tatweel.width,
+      // In the gap, before whichever of the two is further right: the next
+      // item, or this one in a run that was reversed.
+      x: Math.max(before.x, line.items[after + 1].x) - width, drawnWidth: width, scaleX: width / tatweel.width,
     });
     for (const e of line.expansions) if (e.after > after) e.after++;
   }
@@ -1301,7 +1385,7 @@ function settle(object, key, reads) {
 
 // Glue, align, pins and solve for one tentative line. It fits if the solver
 // can set it and every fitsLine agrees.
-function evaluateLine(stack, line, ctx) {
+function evaluateLine(stack, line, ctx, visualOf) {
   callEach(stack, "glue", (hook, params) => hook(line, ctx, params));
   line.naturalWidth = naturalWidth(line.items, line.expansions); // glue may change natural
   line.align = 0;
@@ -1320,7 +1404,9 @@ function evaluateLine(stack, line, ctx) {
     groups.push(pins.filter((pin) => !pin.alone));
     for (const pin of pins) if (pin.alone) groups.push([pin]);
   });
-  const solution = solve(line, groups, { isLastLine: ctx.isLastLine });
+  const options = { isLastLine: ctx.isLastLine };
+  const visual = visualOf?.(line);
+  const solution = (visual && solveVisually(line, groups, options, visual)) || solve(line, groups, options);
   const fits = solution.feasible && stack.every(({ modifier, params }) =>
     !modifier.fitsLine || modifier.fitsLine(line, ctx, params));
   return { solution, fits };
@@ -1330,6 +1416,7 @@ function evaluateLine(stack, line, ctx) {
 // applies this to every tentative line it may choose, so it's kept small.
 function applySolution(line, solution, penalty) {
   line.items.forEach((item, k) => { item.x = solution.xs[k]; });
+  if (solution.visual) line.solvedVisually = true;
   line.pins = solution.kept.map(({ id, key, pos, ...pin }) => pin);
   line.cost = solution.cost.total;
   line.penalty = penalty;
