@@ -1,7 +1,11 @@
-// Module resolve hook: the jsDelivr harfbuzzjs URL → the installed package.
-const CDN = /^https:\/\/cdn\.jsdelivr\.net\/npm\/harfbuzzjs@[^/]+\/dist\/index\.mjs$/;
+// Module resolve hook: the jsDelivr URLs of harfbuzzjs and bidi-js → the
+// installed packages.
+const CDN = [
+  [/^https:\/\/cdn\.jsdelivr\.net\/npm\/harfbuzzjs@[^/]+\/dist\/index\.mjs$/, "harfbuzzjs"],
+  [/^https:\/\/cdn\.jsdelivr\.net\/npm\/bidi-js@[^/]+\/dist\/bidi\.mjs$/, "bidi-js/dist/bidi.mjs"],
+];
 
 export async function resolve(specifier, context, next) {
-  if (CDN.test(specifier)) return next("harfbuzzjs", context);
-  return next(specifier, context);
+  const local = CDN.find(([url]) => url.test(specifier));
+  return next(local ? local[1] : specifier, context);
 }

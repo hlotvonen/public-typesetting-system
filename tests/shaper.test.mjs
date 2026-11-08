@@ -59,3 +59,9 @@ test("left-to-right text shapes as before, the script and direction now given", 
   const guessed = shape({ text: "Call me", style });
   assert.deepEqual(given.map((item) => [item.gid, item.char, item.width]), guessed.map((item) => [item.gid, item.char, item.width]));
 });
+
+test("brackets are mirrored in right-to-left text: an opening one is drawn as a closing one", () => {
+  const ltr = (text) => shape({ text, style, direction: "ltr" })[0].gid;
+  assert.equal(arabic("(")[0].gid, ltr(")"));
+  assert.equal(arabic("»")[0].gid, ltr("«"));
+});

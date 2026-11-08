@@ -1674,5 +1674,63 @@
   "4 182-246 space ink 24.00–224.00 y 324.83 span 24.00–224.00 pins start@224.00 end@24.00",
   "4 246-311 space ink 24.00–224.00 y 342.83 span 24.00–224.00 pins start@224.00 end@24.00",
   "4 311-357 end ink 80.73–224.00 y 360.83 span 24.00–224.00"
+ ],
+ "bidi, single-line: arabic with numbers": [
+  "0 0-55 dash ink 27.34–224.00 y 36.83 span 24.00–224.00",
+  "0 55-106 end ink 28.09–224.00 y 54.83 span 24.00–224.00"
+ ],
+ "bidi, single-line: arabic with numbers + justify": [
+  "0 0-42 space ink 24.00–174.00 y 36.83 span 24.00–174.00 pins start@174.00 end@24.00",
+  "0 42-75 space ink 24.00–174.00 y 54.83 span 24.00–174.00 pins start@174.00 end@24.00",
+  "0 75-106 end ink 54.49–174.00 y 72.83 span 24.00–174.00"
+ ],
+ "bidi, single-line: mixed, fallback": [
+  "0 0-42 space ink 24.00–207.02 y 36.08 span 24.00–224.00",
+  "0 42-83 space ink 24.00–219.22 y 54.08 span 24.00–224.00",
+  "0 83-136 space ink 24.00–219.10 y 72.08 span 24.00–224.00",
+  "0 136-182 space ink 24.00–223.49 y 90.08 span 24.00–224.00",
+  "0 182-224 space ink 24.00–206.86 y 108.08 span 24.00–224.00",
+  "0 224-236 end ink 24.00–77.36 y 126.08 span 24.00–224.00",
+  "1 0-55 dash ink 27.34–224.00 y 144.08 span 24.00–224.00",
+  "1 55-106 end ink 28.09–224.00 y 162.08 span 24.00–224.00"
+ ],
+ "bidi, single-line: mixed, fallback + justify": [
+  "0 0-42 space ink 24.00–224.00 y 36.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 42-83 space ink 24.00–224.00 y 54.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 83-136 space ink 24.00–224.00 y 72.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 136-182 space ink 24.00–224.00 y 90.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 182-228 space ink 24.00–224.00 y 108.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 228-236 end ink 24.00–57.77 y 126.08 span 24.00–224.00",
+  "1 0-55 dash ink 24.00–224.00 y 144.08 span 24.00–224.00 pins start@224.00 end@24.00",
+  "1 55-106 end ink 28.09–224.00 y 162.08 span 24.00–224.00"
+ ],
+ "bidi, paragraph: arabic with numbers": [
+  "0 0-55 dash ink 27.34–224.00 y 36.83 span 24.00–224.00",
+  "0 55-106 end ink 28.09–224.00 y 54.83 span 24.00–224.00"
+ ],
+ "bidi, paragraph: arabic with numbers + justify": [
+  "0 0-42 space ink 24.00–174.00 y 36.83 span 24.00–174.00 pins start@174.00 end@24.00",
+  "0 42-75 space ink 24.00–174.00 y 54.83 span 24.00–174.00 pins start@174.00 end@24.00",
+  "0 75-106 end ink 54.49–174.00 y 72.83 span 24.00–174.00"
+ ],
+ "bidi, paragraph: mixed, fallback": [
+  "0 0-42 space ink 24.00–207.02 y 36.08 span 24.00–224.00",
+  "0 42-83 space ink 24.00–219.22 y 54.08 span 24.00–224.00",
+  "0 83-136 space ink 24.00–219.10 y 72.08 span 24.00–224.00",
+  "0 136-182 space ink 24.00–223.49 y 90.08 span 24.00–224.00",
+  "0 182-224 space ink 24.00–206.86 y 108.08 span 24.00–224.00",
+  "0 224-236 end ink 24.00–77.36 y 126.08 span 24.00–224.00",
+  "1 0-55 dash ink 27.34–224.00 y 144.08 span 24.00–224.00",
+  "1 55-106 end ink 28.09–224.00 y 162.08 span 24.00–224.00"
+ ],
+ "bidi, paragraph: mixed, fallback + justify": [
+  "0 0-42 space ink 24.00–224.00 y 36.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 42-83 space ink 24.00–224.00 y 54.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 83-136 space ink 24.00–224.00 y 72.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 136-182 space ink 24.00–224.00 y 90.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 182-228 space ink 24.00–224.00 y 108.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 228-236 end ink 24.00–57.77 y 126.08 span 24.00–224.00",
+  "1 0-55 dash ink 24.00–224.00 y 144.08 span 24.00–224.00 pins start@224.00 end@24.00",
+  "1 55-106 end ink 28.09–224.00 y 162.08 span 24.00–224.00"
  ]
 }

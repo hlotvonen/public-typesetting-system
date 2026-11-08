@@ -2,12 +2,17 @@
 //
 // A Font here is the engine's font: ascender and descender in em, its
 // variation axes, plus what the shaper and renderer need. The engine reads
-// only ascender, descender and axes.
+// only ascender, descender, axes and covers(text), whether the font has a
+// glyph for each of the text's characters, for fallback fonts.
 
 import * as hb from "https://cdn.jsdelivr.net/npm/harfbuzzjs@1.6.3/dist/index.mjs";
 
 // Breaking spaces. No-break and figure spaces are not break candidates.
 const SPACE = /[ \u2000-\u2006\u2008-\u200A\u205F\u3000]/;
+
+// Characters a font needn't have to set text: spaces, controls and format
+// characters (joiners, bidi controls), and the anchored object character.
+const NO_GLYPH_NEEDED = /[\p{Z}\p{Cc}\p{Cf}\uFFFC]/u;
 
 export function loadFont(data, name) {
   const face = new hb.Face(new hb.Blob(data));
@@ -39,9 +44,19 @@ export function loadFont(data, name) {
     return instances.get(key);
   };
 
+  const covered = new Map();
   return {
     name,
     upem,
+    covers(text) {
+      for (const char of text) {
+        if (NO_GLYPH_NEEDED.test(char)) continue;
+        const code = char.codePointAt(0);
+        if (!covered.has(code)) covered.set(code, Boolean(hbFont.nominalGlyph(code)));
+        if (!covered.get(code)) return false;
+      }
+      return true;
+    },
     ascender: ascender / upem,
     descender: descender / upem,
     axes,

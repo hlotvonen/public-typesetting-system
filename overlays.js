@@ -66,9 +66,11 @@ function along(line, distance) {
   return line.direction === "rtl" ? line.span.x1 - distance : line.span.x0 + distance;
 }
 
-// The x of an item's end, in the line's direction.
+// The x of an item's end, in its own direction: its bidi level's, if the
+// engine reordered the line, else the line's.
 function endOf(line, item) {
-  return line.direction === "rtl" ? item.x : item.x + item.width;
+  const rtl = item.level !== undefined ? item.level % 2 === 1 : line.direction === "rtl";
+  return rtl ? item.x : item.x + item.width;
 }
 
 // A tick after every space on the line; the line's own break highlighted.

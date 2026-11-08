@@ -2,13 +2,14 @@
 // index.html builds it from its controls. For setting shared settings again
 // outside the demo: compare.html, scripts.
 //
-// font: the loaded font (shaper.js loadFont). Modifiers the stack names but
-// the registry lacks, such as a user's own files, are left out.
+// font: the loaded font (shaper.js loadFont); fallbackFonts: fonts for text
+// it has no glyphs for. Modifiers the stack names but the registry lacks,
+// such as a user's own files, are left out.
 
 import { createFrame, ellipse, OBJECT_CHARACTER, rectangle } from "./engine.js";
 import { MARGIN } from "./render.js";
 
-export function storyOf(settings, font, registry) {
+export function storyOf(settings, font, registry, fallbackFonts = []) {
   const c = settings.controls;
   const triple = (prefix, scale = 100) => ({ min: c[prefix + "Min"] / scale, desired: c[prefix + "Desired"] / scale, max: c[prefix + "Max"] / scale });
   const style = {
@@ -16,6 +17,7 @@ export function storyOf(settings, font, registry) {
     fontSize: c.fontSize,
     leading: c.autoLeading ? "auto" : c.leading,
     direction: c.direction || "ltr",
+    fallbackFonts,
     ...(c.language?.trim() ? { language: c.language.trim() } : {}),
     wordSpacing: triple("wordSpace"),
     letterSpacing: triple("letterSpace"),

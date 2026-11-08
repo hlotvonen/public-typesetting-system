@@ -65,6 +65,7 @@
   import { render, MARGIN } from "./render.js";
   import { overlays, OVERLAYS } from "./overlays.js";
   import { storyOf, fontPathOf } from "./settings.js";
+  import { bidi } from "./bidi.js";
   import builtIn from "./modifiers/index.js";
   import experiments from "./experiments/index.js";
 
@@ -164,7 +165,7 @@
         const modifiers = { ...registry, ...variant.registry };
         const { story, frame } = storyOf(used, font, modifiers);
         const start = performance.now();
-        const result = compose(story, frame, { shape, hyphenate, modifiers });
+        const result = compose(story, frame, { shape, hyphenate, bidi, modifiers });
         const ms = performance.now() - start;
         const list = document.createElement("dl");
         list.append(...measures(result.lines, story, ms).map(([term, value]) => {

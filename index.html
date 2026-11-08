@@ -215,6 +215,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   import { overlays, OVERLAYS } from "./overlays.js";
   import modifiers from "./modifiers/index.js";
   import { SAMPLES } from "./samples.js";
+  import { bidi } from "./bidi.js";
   import { loadModifierFiles } from "./modifier-files.js";
 
   const PATTERNS = "hyphenation/hyph-en-us.pat.txt";
@@ -226,6 +227,9 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   const output = $("output");
 
   let font = null;
+  // The bundled fonts, for text the chosen font has no glyphs for.
+  const FALLBACKS = ["fonts/EBGaramond.ttf", "fonts/NotoNaskhArabic-wght.ttf"];
+  let fallbackFonts = [];
   let hyphenate = null;
   let stack = modifiers.map((modifier) => ({
     id: modifier.id,
@@ -290,6 +294,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     const style = {
       font, fontSize, leading,
       direction: $("direction").value,
+      fallbackFonts,
       ...($("language").value.trim() ? { language: $("language").value.trim() } : {}),
       wordSpacing, letterSpacing, glyphScaling, widthAxis,
       indents: { left, right, firstLine },
@@ -309,7 +314,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     const frame = createFrame(MARGIN, MARGIN, width, height, wrapOptions());
 
     try {
-      const result = compose(story, frame, { shape, hyphenate, modifiers: registry });
+      const result = compose(story, frame, { shape, hyphenate, bidi, modifiers: registry });
       output.innerHTML = render(result, story, frame, overlays(result, story, frame, overlaysHidden ? new Set() : enabledOverlays));
     } catch (error) {
       output.textContent = error.message;
@@ -668,6 +673,9 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   buildStack();
   loadHyphenator();
   await useBundledFont($("bundledFont").value);
+  Promise.all(FALLBACKS.map(async (url) => loadFont(await (await fetch(url)).arrayBuffer(), url.split("/").pop())))
+    .then((fonts) => { fallbackFonts = fonts; scheduleUpdate(); })
+    .catch((error) => console.warn("No fallback fonts:", error));
   // Loading the font set the width axis controls to its range: the saved
   // values go back over it.
   if (saved) {

@@ -8,9 +8,14 @@
 // line.
 //
 // options = {
-//   shape(paragraph) → Item[],
+//   shape(segment) → Item[],     // shaper.js
 //   hyphenate(text) → number[],  // optional: indices k where text may break
 //                                // between text[k - 1] and text[k]
+//   bidi: { levels, trailing },  // optional, bidi.js: mixed directions in a
+//                                // paragraph; without it, text in a
+//                                // right-to-left script is set right to left
+//                                // and everything else in the paragraph's
+//                                // direction, with no reordering
 //   modifiers: { [id]: Modifier },
 // }
 
@@ -74,7 +79,7 @@ export const AUTO_LEADING = 1.2;
 const EPSILON = 1e-6;
 
 export function compose(story, frame, options) {
-  const { shape, hyphenate, modifiers = {} } = options;
+  const { shape, hyphenate, bidi = null, modifiers = {} } = options;
   const lines = [];
   let state = Object.freeze({});
   // Where the next paragraph goes: after the row and span of the last line
@@ -90,7 +95,12 @@ export function compose(story, frame, options) {
   let cursorRtl = false;
 
   story.paragraphs.forEach((paragraph, paragraphIndex) => {
-    const direction = paragraphDirection(paragraph);
+    // Bidi levels, each UTF-16 unit's (null without options.bidi), and the
+    // paragraph's own level, which decides its direction.
+    const asked = paragraph.style.direction ?? "ltr";
+    const bidiLevels = bidi ? bidi.levels(paragraph.text, asked) : null;
+    const direction = bidiLevels ? (bidiLevels.level % 2 ? "rtl" : "ltr")
+      : asked === "auto" ? directionOf(paragraph.text) : asked;
     const rtl = direction === "rtl";
     const paragraphFrame = rtl ? mirrored : frame;
     if (rtl !== cursorRtl) {
@@ -117,8 +127,8 @@ export function compose(story, frame, options) {
     // Text shaped on its own, in the paragraph's style, or in a run's.
     const styleRun = { font: style.font, fontSize: style.fontSize, leading: leadingOf(style.leading, style.fontSize) };
     const shapeText = (text, run = styleRun) => shapeSpan(
-      text, 0, text.length, scriptRuns(text), { ...paragraph.style, font: run.font, fontSize: run.fontSize }, style, shape,
-      run.font === style.font,
+      textInfo(text, direction, bidi), 0, text.length, { ...paragraph.style, font: run.font, fontSize: run.fontSize }, style,
+      shape, run.font === style.font,
     ).map((item) => ({ ...item, leading: run.leading }));
     // The width of some text in the paragraph's style, for hooks that need to
     // know whether something fits.
@@ -130,17 +140,20 @@ export function compose(story, frame, options) {
     const nextText = story.paragraphs[paragraphIndex + 1]?.text ?? null;
     const base = { paragraphIndex, text: paragraph.text, nextText, style, frame: paragraphFrame, state, measure };
 
-    // Modifiers may restyle the paragraph's runs before it's shaped. Each gets
-    // the runs before it, covering the text, as copies.
-    let given = coverRuns(paragraph.text, paragraph.runs, style);
+    // The paragraph's text with its script runs and bidi levels.
+    const info = { text: paragraph.text, scripts: scriptRuns(paragraph.text), levels: bidiLevels?.levels ?? null, direction };
+
+    // Text the font can't set goes in the first fallback font that can. Then
+    // modifiers may restyle the runs before they're shaped. Each gets the
+    // runs before it, covering the text, as copies.
+    let givenRuns = withFallbacks(info, coverRuns(paragraph.text, paragraph.runs, style), style.fallbackFonts ?? []);
     callEach(stack, "styleRuns", (hook, params) => {
-      given = coverRuns(paragraph.text, hook(given.map((run) => ({ ...run })), base, params) ?? given, style);
+      givenRuns = coverRuns(paragraph.text, hook(givenRuns.map((run) => ({ ...run })), base, params) ?? givenRuns, style);
     });
-    const runs = given.map(resolveRun);
-    const scripts = scriptRuns(paragraph.text);
-    const items = shapeRuns(paragraph, runs, scripts, style, shape, given);
+    const runs = givenRuns.map(resolveRun);
+    const items = shapeRuns(paragraph, info, runs, style, shape, givenRuns);
     const spaceWidth = spaceWidthsOf(usesLetterSpacing(style), runs, shapeText);
-    const candidates = breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyphenate);
+    const candidates = breakCandidates(paragraph, items, runs, info.scripts, style, shapeText, hyphenate);
     const widths = naturalWidths(items, style, spaceWidth);
     // An empty line's height is the paragraph end's run's.
     const endRun = runs[runs.length - 1];
@@ -283,6 +296,7 @@ export function compose(story, frame, options) {
     state = Object.freeze(Object.assign({}, ...results));
     for (const line of paragraphLines) {
       line.direction = direction;
+      if (bidiLevels) reorderLine(line, info, bidiLevels.level, bidi.trailing);
       if (rtl) flipLine(line, axis);
     }
   });
@@ -290,11 +304,79 @@ export function compose(story, frame, options) {
   return { lines, items: [] };
 }
 
-// The paragraph's direction: its style's, "ltr" by default; "auto" takes its
-// text's.
-function paragraphDirection(paragraph) {
-  const direction = paragraph.style.direction ?? "ltr";
-  return direction === "auto" ? directionOf(paragraph.text) : direction;
+// Some text with its script runs and bidi levels, in a paragraph of the
+// given direction: what shapeSpan takes.
+function textInfo(text, direction, bidi) {
+  return { text, scripts: scriptRuns(text), levels: bidi ? bidi.levels(text, direction).levels : null, direction };
+}
+
+// Rule L2 of UAX #9 on a line set in logical order, from its start: from its
+// highest level down to one above the paragraph's, every run of items at
+// that level or higher is reversed where it lies. On positions that's a
+// reflection within the run's extent, which keeps the glue inside it. The
+// paragraph's own level needs no reversal here: a right-to-left paragraph is
+// flipped as a whole after this. Before that, rule L1: spaces at the line's
+// end take the paragraph's level. Each item gets its level. A line with a
+// reversal gets meta.reordered: a pin on an item in a reversed run stays
+// where it was solved, while its item moves.
+function reorderLine(line, { text, levels }, base, trailing) {
+  const { items } = line;
+  const level = items.map((item, k) => (item.char >= 0 ? levels[item.char] : k < line.lead ? base : null));
+  // An added hyphen takes the level of the letter before it.
+  level.forEach((value, k) => { if (value === null) level[k] = k > 0 ? level[k - 1] : base; });
+  for (let k = items.length - 1; k >= 0; k--) {
+    const item = items[k];
+    if (!(item.isSpace || (item.char >= 0 && trailing(text[item.char])))) break;
+    level[k] = base;
+  }
+  items.forEach((item, k) => { item.level = level[k]; });
+
+  const highest = Math.max(base, ...level);
+  for (let at = highest; at > base; at--) {
+    for (let k = 0; k < items.length; k++) {
+      if (level[k] < at) continue;
+      let end = k;
+      while (end + 1 < items.length && level[end + 1] >= at) end++;
+      reflect(items.slice(k, end + 1));
+      k = end;
+    }
+  }
+  if (highest > base) line.meta.reordered = true;
+}
+
+// Items reflected within their extent.
+function reflect(items) {
+  const width = (item) => item.drawnWidth ?? item.width;
+  const a = Math.min(...items.map((item) => item.x));
+  const b = Math.max(...items.map((item) => item.x + width(item)));
+  for (const item of items) item.x = a + b - item.x - width(item);
+}
+
+// Runs (covering the text, from coverRuns) split where their font lacks a
+// script run's characters, those given the first of fonts that has them all.
+// A font without covers() is taken to have every character. Neighbours left
+// with the same attributes are joined again.
+function withFallbacks({ text, scripts }, runs, fonts) {
+  if (fonts.length === 0) return runs;
+  const out = [];
+  for (const run of runs) {
+    for (const script of scripts) {
+      const start = Math.max(run.start, script.start);
+      const end = Math.min(run.end, script.end);
+      if (start >= end) continue;
+      const piece = text.slice(start, end);
+      const has = (font) => !font.covers || font.covers(piece);
+      const font = has(run.font) ? run.font : fonts.find(has) ?? run.font;
+      const last = out[out.length - 1];
+      if (last && last.end === start && last.font === font && last.fontSize === run.fontSize && last.leading === run.leading) {
+        last.end = end;
+      } else {
+        out.push({ ...run, start, end, font });
+      }
+    }
+  }
+  if (out.length === 0) return runs; // an empty paragraph keeps its one empty run
+  return out;
 }
 
 // The frame flipped around axis, its centre: what was its right edge is its
@@ -784,25 +866,37 @@ export function leadingOf(leading, fontSize) {
 // An anchored object's character, as InDesign's: the object is set where it is.
 export const OBJECT_CHARACTER = "\uFFFC";
 
-// text[start, end) in one run's font and size (runStyle): a segment for each
-// script run, shaped in its script and direction, with the text around it as
-// context, so letters join across the segment's ends. Items are in logical
-// order, char an index into text, each with its script.
-function shapeSpan(text, start, end, scripts, runStyle, style, shape, withAxis) {
+// text[start, end) in one run's font and size (runStyle), from info (see
+// textInfo): a segment for each script run and bidi level, shaped in its
+// script and direction, with the text around it as context, so letters join
+// across the segment's ends. Items are in logical order, char an index into
+// text, each with its script.
+function shapeSpan({ text, scripts, levels, direction }, start, end, runStyle, style, shape, withAxis) {
   const items = [];
-  for (const run of scripts) {
-    const from = Math.max(run.start, start);
-    const to = Math.min(run.end, end);
-    if (from >= to) continue;
+  const shapeSegment = (from, to, script) => {
+    // With levels, a segment's direction is its level's; without, its
+    // script's, or for text in no script the paragraph's.
+    const rtl = levels ? levels[from] % 2 === 1 : isRtlScript(script) || (script === "Zyyy" && direction === "rtl");
     const segment = {
       text: text.slice(from, to),
       style: runStyle,
-      direction: isRtlScript(run.script) ? "rtl" : run.script === "Zyyy" ? style.direction : "ltr",
-      script: run.script,
+      direction: rtl ? "rtl" : "ltr",
+      script,
       language: style.language,
       context: { text, start: from },
     };
-    for (const item of shapeAt(segment, style, shape, withAxis)) items.push({ ...item, char: item.char + from, script: run.script });
+    for (const item of shapeAt(segment, style, shape, withAxis)) items.push({ ...item, char: item.char + from, script });
+  };
+  for (const run of scripts) {
+    let from = Math.max(run.start, start);
+    const to = Math.min(run.end, end);
+    // A segment per script run, and per level within it.
+    for (let k = from + 1; levels && k < to; k++) {
+      if (levels[k] === levels[k - 1]) continue;
+      shapeSegment(from, k, run.script);
+      from = k;
+    }
+    if (from < to) shapeSegment(from, to, run.script);
   }
   return items;
 }
@@ -813,13 +907,13 @@ function shapeSpan(text, start, end, scripts, runStyle, style, shape, withAxis) 
 // character is a box item, from paragraph.objects; the text on each side of
 // it is shaped on its own. given: the runs before their leading was resolved,
 // for whether it's auto.
-function shapeRuns(paragraph, runs, scripts, style, shape, given) {
+function shapeRuns(paragraph, info, runs, style, shape, given) {
   return runs.flatMap((run, r) => {
     if (run.end === run.start) return [];
     const runStyle = { ...paragraph.style, font: run.font, fontSize: run.fontSize };
     const items = [];
     const shapeText = (start, end) => {
-      for (const item of shapeSpan(paragraph.text, start, end, scripts, runStyle, style, shape, run.font === style.font)) {
+      for (const item of shapeSpan(info, start, end, runStyle, style, shape, run.font === style.font)) {
         items.push({ ...item, leading: run.leading });
       }
     };

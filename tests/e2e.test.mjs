@@ -14,7 +14,8 @@ import { loadFont, shape } from "../shaper.js";
 import { render } from "../render.js";
 import { createHyphenator } from "../hyphenator.js";
 import modifierList from "../modifiers/index.js";
-import { SAMPLES } from "../samples.js";
+import { ARABIC_WITH_NUMBERS, SAMPLES } from "../samples.js";
+import { bidi } from "../bidi.js";
 
 const root = new URL("../", import.meta.url);
 const read = (path) => fs.readFileSync(new URL(path, root));
@@ -77,7 +78,7 @@ for (const composer of ["single-line", "paragraph"]) {
       const paragraphStyle = { font: garamond, fontSize: 12, leading: 15, composer, modifiers, ...style };
       const objectsIn = (t) => (size ? [...t.matchAll(/\uFFFC/g)].map((m) => ({ char: m.index, ...size })) : []);
       const story = { paragraphs: text.split("\n").map((t) => ({ text: t, style: paragraphStyle, objects: objectsIn(t) })) };
-      const { lines } = compose(story, createFrame(24, 24, width, 400, frameOptions), { shape, hyphenate, modifiers: registry });
+      const { lines } = compose(story, createFrame(24, 24, width, 400, frameOptions), { shape, hyphenate, bidi, modifiers: registry });
       checkLines(key, lines);
       const snapshot = lines.map(describe);
       written[key] = snapshot;
@@ -117,7 +118,7 @@ for (const composer of ["single-line", "paragraph"]) {
       const { width = 200, frame: frameOptions, ...style } = options;
       const paragraphStyle = { font: naskh, fontSize: 12, leading: 18, direction: "rtl", language: "ar", composer, modifiers, ...style };
       const story = { paragraphs: SAMPLES.arabic.text.split("\n").map((t) => ({ text: t, style: paragraphStyle })) };
-      const { lines } = compose(story, createFrame(24, 24, width, 600, frameOptions), { shape, hyphenate, modifiers: registry });
+      const { lines } = compose(story, createFrame(24, 24, width, 600, frameOptions), { shape, hyphenate, bidi, modifiers: registry });
       assert.ok(lines.every((line) => line.direction === "rtl" && line.break !== "hyphen"));
       assert.ok(lines.every((line) => line.expansions.every((e) => e.kind !== "letter")));
       checkLines(key, lines);
@@ -128,10 +129,63 @@ for (const composer of ["single-line", "paragraph"]) {
   }
 }
 
+// Mixed directions (bidi), with real fonts: Arabic with numbers and
+// brackets, right to left in Noto Naskh; English quoting Arabic, each
+// paragraph in its own direction, in EB Garamond with Noto Naskh for what it
+// lacks.
+const MIXED_TEXT = SAMPLES.mixed.text;
+const bidiCases = {
+  "arabic with numbers": [[], { font: naskh, direction: "rtl", text: ARABIC_WITH_NUMBERS }],
+  "arabic with numbers + justify": [[M("justify")], { font: naskh, direction: "rtl", text: ARABIC_WITH_NUMBERS, width: 150 }],
+  "mixed, fallback": [[], { font: garamond, fallbackFonts: [naskh], direction: "auto", text: MIXED_TEXT }],
+  "mixed, fallback + justify": [[M("justify")], { font: garamond, fallbackFonts: [naskh], direction: "auto", text: MIXED_TEXT }],
+};
+
+for (const composer of ["single-line", "paragraph"]) {
+  for (const [name, [modifiers, { text, width = 200, ...style }]] of Object.entries(bidiCases)) {
+    const key = `bidi, ${composer}: ${name}`;
+    test(key, () => {
+      const paragraphStyle = { fontSize: 12, leading: 18, composer, modifiers, ...style };
+      const story = { paragraphs: text.split("\n").map((t) => ({ text: t, style: paragraphStyle })) };
+      const { lines } = compose(story, createFrame(24, 24, width, 600), { shape, hyphenate, bidi, modifiers: registry });
+      checkLines(key, lines);
+      // Numbers read left to right, wherever they are.
+      for (const line of lines) {
+        const { text: t } = story.paragraphs[line.paragraph];
+        for (const match of t.matchAll(/\d+/g)) {
+          const xs = line.items.filter((item) => item.char >= match.index && item.char < match.index + match[0].length).map((item) => item.x);
+          assert.deepEqual(xs, [...xs].sort((a, b) => a - b), `${key}: ${match[0]} left to right`);
+        }
+      }
+      const snapshot = lines.map(describe);
+      written[key] = snapshot;
+      if (!update && stored[key]) assert.deepEqual(snapshot, stored[key], `${key}: lines differ from the snapshot`);
+    });
+  }
+}
+
+test("mixed: the paragraphs' directions, Arabic in the fallback font, the English kept in EB Garamond", () => {
+  const style = { font: garamond, fallbackFonts: [naskh], fontSize: 12, leading: 18, direction: "auto" };
+  const story = { paragraphs: MIXED_TEXT.split("\n").map((t) => ({ text: t, style })) };
+  const { lines } = compose(story, createFrame(24, 24, 200, 600), { shape, hyphenate, bidi, modifiers: registry });
+  const directions = story.paragraphs.map((_, p) => lines.find((line) => line.paragraph === p).direction);
+  assert.deepEqual(directions, ["ltr", "rtl"]);
+  const items = lines.filter((line) => line.paragraph === 0).flatMap((line) => line.items);
+  const fontOf = (pattern) => new Set(items.filter((item) => pattern.test(MIXED_TEXT[item.char] ?? "")).map((item) => item.font.name));
+  assert.deepEqual([...fontOf(/\p{Script=Arabic}/u)], ["Noto Naskh Arabic"]);
+  assert.deepEqual([...fontOf(/[A-Za-z]/)], ["EB Garamond"]);
+  assert.ok(lines.some((line) => line.meta.reordered));
+});
+
 // No line leaves its span and no glyphs overlap. A right-to-left line is
-// checked mirrored around its span, where it runs from x0 like any other.
+// checked mirrored around its span, where it runs from x0 like any other; a
+// line bidi reordered, by its items left to right as set.
 function checkLines(key, lines) {
   for (const line of lines) {
+    if (line.meta.reordered) {
+      checkReordered(key, line);
+      continue;
+    }
     const rtl = line.direction === "rtl";
     const width = (item) => item.drawnWidth ?? item.width;
     const start = (item) => (rtl ? line.span.x0 + line.span.x1 - item.x - width(item) : item.x);
@@ -153,6 +207,20 @@ function checkLines(key, lines) {
   }
 }
 
+function checkReordered(key, line) {
+  const width = (item) => item.drawnWidth ?? item.width;
+  // Left to right. Marks (no width) sit on their base, so they're left out.
+  const items = line.items.filter((item) => !item.isSpace && width(item) > 0).sort((a, b) => a.x - b.x);
+  if (items.length === 0 || line.meta.overflow) return;
+  assert.ok(items[0].x >= line.span.x0 - 0.01, `${key}: line ${line.start} starts before its span`);
+  assert.ok(Math.max(...items.map((item) => item.x + width(item))) <= line.span.x1 + 0.01, `${key}: line ${line.start} ends after its span`);
+  items.forEach((item, k) => {
+    if (k === 0) return;
+    const before = items[k - 1];
+    assert.ok(item.x >= before.x + width(before) - 0.01, `${key}: items overlap in line ${line.start}`);
+  });
+}
+
 test("an item's baselineShift, set in placeLine, moves it up or down where it's drawn, and only there", () => {
   const shift = {
     id: "shift",
@@ -165,9 +233,9 @@ test("an item's baselineShift, set in placeLine, moves it up or down where it's 
   const style = { font: garamond, fontSize: 12, leading: 15, composer: "single-line", modifiers: [M("justify")] };
   const story = { paragraphs: [{ text: "Call me Ishmael. Some years ago, never mind how long.", style }] };
   const frame = createFrame(24, 24, 200, 400);
-  const plain = compose(story, frame, { shape, hyphenate, modifiers: registry });
+  const plain = compose(story, frame, { shape, hyphenate, bidi, modifiers: registry });
   const shifted = compose({ paragraphs: [{ ...story.paragraphs[0], style: { ...style, modifiers: [M("justify"), M("shift")] } }] },
-    frame, { shape, hyphenate, modifiers: { ...registry, shift } });
+    frame, { shape, hyphenate, bidi, modifiers: { ...registry, shift } });
   assert.deepEqual(shifted.lines.map(describe), plain.lines.map(describe));
   const ys = (result) => [...render(result, story, frame).matchAll(/translate\([\d.-]+ ([\d.-]+)\)/g)].slice(0, 3).map((m) => Math.round(Number(m[1]) * 100) / 100);
   const baseline = Math.round(shifted.lines[0].baseline * 100) / 100;
@@ -187,8 +255,10 @@ function describe(line) {
   const r = (value) => (Math.round(value * 100) / 100).toFixed(2);
   const visible = line.items.filter((item) => !item.isSpace);
   const right = (item) => item.x + (item.drawnWidth ?? item.width);
-  // From left to right: a right-to-left line's last letter is at its left.
+  // From left to right: a right-to-left line's last letter is at its left,
+  // and a reordered line's ends are wherever its letters went.
   const ink = !visible.length ? "empty"
+    : line.meta.reordered ? `${r(Math.min(...visible.map((item) => item.x)))}–${r(Math.max(...visible.map(right)))}`
     : line.direction === "rtl" ? `${r(visible.at(-1).x)}–${r(right(line.items[0]))}`
     : `${r(line.items[0].x)}–${r(right(visible.at(-1)))}`;
   const pins = line.pins.map((pin) => `${pin.at}@${r(pin.x)}`).join(" ");

@@ -14,7 +14,13 @@ const ARABIC = "لمّا كان الاعتراف بالكرامة المتأصل
 // numbers, a parenthesis, a hyphen and a slash, for bidi (plan-scripts.md, B).
 export const ARABIC_WITH_NUMBERS = "اعتُمد بموجب قرار الجمعية العامة 217 ألف (د-3) المؤرخ في 10 كانون الأول / ديسمبر 1948.";
 
+// English quoting Arabic, then Arabic with numbers: each paragraph in its own
+// direction, the Arabic in a fallback font where the font has none.
+const MIXED = "Article 1 of the Universal Declaration of Human Rights, adopted in 1948, begins in Arabic «يولد جميع الناس أحرارًا متساوين في الكرامة والحقوق» and in English “All human beings are born free and equal in dignity and rights.”\n"
+  + ARABIC_WITH_NUMBERS;
+
 export const SAMPLES = {
   english: { label: "English", text: ENGLISH, font: "fonts/EBGaramond.ttf", direction: "ltr", language: "en" },
   arabic: { label: "Arabic", text: ARABIC, font: "fonts/NotoNaskhArabic-wght.ttf", direction: "rtl", language: "ar" },
+  mixed: { label: "Mixed", text: MIXED, font: "fonts/EBGaramond.ttf", direction: "auto", language: "" },
 };
