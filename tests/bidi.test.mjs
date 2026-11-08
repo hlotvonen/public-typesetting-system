@@ -131,3 +131,15 @@ test("fallback fonts: a script run the font lacks goes to the first fallback tha
   const lines = compose({ paragraphs }, createFrame(0, 0, 400, 100), { shape: shapeWith(fontOf), bidi, modifiers: { back } }).lines;
   assert.ok(lines[0].items.every((item) => item.font === latin));
 });
+
+test("lineStart text at a line's end takes the paragraph's level: in Arabic ending in Latin, it ends the line on the left", () => {
+  const tail = { id: "tail", lineStart: () => ({ text: "x", space: 7, at: "end" }) };
+  const paragraphs = [{ text: "سس سس aa bb", style: { font, fontSize: 10, leading: 12, direction: "rtl", modifiers: [{ id: "tail", enabled: true, params: {} }] } }];
+  const [line] = compose({ paragraphs }, createFrame(0, 0, 400, 100), { shape: shapeWith(), bidi, modifiers: { tail } }).lines;
+  const mark = line.items.find((item) => item.char === -1);
+  assert.equal(mark.level, 1);
+  const visible = line.items.filter((item) => !item.isSpace);
+  near(mark.x, Math.min(...visible.map((item) => item.x)), "leftmost");
+  const latin = line.items.filter((item) => item.char >= 6 && !item.isSpace);
+  near(Math.min(...latin.map((item) => item.x)), right(mark) + 7, "a fixed space from the Latin");
+});

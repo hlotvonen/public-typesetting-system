@@ -439,6 +439,26 @@ test("naturalCenters: every visible item and expansion in line order, with lette
   }
 });
 
+test("lineStart text at the end: after the last visible item and a fixed space, before the spaces ending the line", () => {
+  registry["tail"] = { id: "tail", lineStart: () => ({ text: "x", space: 7, at: "end" }) };
+  const text = "aaaa bbbb cc dd";
+  const lines = setLines(text, { width: 70, modifiers: ["tail"], letterSpacing: { min: -0.1, desired: 0.1, max: 0.2 } });
+  assert.ok(lines.length > 1);
+  for (const line of lines) {
+    let end = line.items.length;
+    while (line.items[end - 1].isSpace) end--;
+    const mark = line.items[end - 1];
+    assert.equal(mark.char, -1, "the mark is the last visible item");
+    assert.equal(line.lead, 0);
+    assert.equal(line.tail, 1);
+    const before = line.items[end - 2];
+    near(mark.x, before.x + before.width + 7);
+    assert.ok(!line.expansions.some((e) => e.kind === "letter" && e.after === end - 2), "no letter spacing beside it");
+    assert.ok(line.items.slice(end).every((item) => item.isSpace && item.char >= 0), "the line's own spaces after it");
+  }
+  delete registry["tail"];
+});
+
 test("the width axis widens glyphs before glyph scaling, at one value per line", () => {
   // At wdth 100 letters are 10 wide; up to 120 they reach 12, down to 80, 8.
   // "cccccc" doesn't fit on the first line even at 80.

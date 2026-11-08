@@ -139,3 +139,53 @@ test("joining scripts: no letter spacing and no hyphen between letters that join
   assert.ok(breaks("aaaaaaaaaaaaaaaaaaaa", "ltr").includes("hyphen"));
   assert.ok(!breaks("بببببببببببببببببببب", "rtl").includes("hyphen"));
 });
+
+test("run-in between paragraphs in opposite directions: the second takes the rest of the row, from its own start, its mark between the two", () => {
+  const ink = (line) => {
+    const visible = line.items.filter((item) => !item.isSpace);
+    return [Math.min(...visible.map((item) => item.x)), Math.max(...visible.map(right))];
+  };
+  const shared = (directions) => {
+    const lines = set("aaa bb cccc d ee fff\nqq rrr s tttt uu vvv", directions, { modifiers: [["justify"], ["run-in", { indent: 6 }]] });
+    const k = lines.findIndex((line) => line.meta.runIn);
+    assert.ok(k > 0, `${directions}: runs in`);
+    assert.equal(lines[k].baseline, lines[k - 1].baseline);
+    // The mark is between the paragraphs: the run-in line's item nearest the
+    // previous paragraph, a space from it.
+    const mark = lines[k].items.find((item) => item.char === -1);
+    const text = lines[k].items.filter((item) => item.char >= 0 && !item.isSpace);
+    const [prevLeft, prevRight] = ink(lines[k - 1]);
+    if (directions[0] === "ltr") {
+      near(mark.x, prevRight + 5, `${directions}: mark a space after the first paragraph`);
+      assert.ok(text.every((item) => item.x >= right(mark) + 5 - 1e-6), `${directions}: text past the mark`);
+    } else {
+      near(right(mark), prevLeft - 5, `${directions}: mark a space before the first paragraph`);
+      assert.ok(text.every((item) => right(item) <= mark.x - 5 + 1e-6), `${directions}: text past the mark`);
+    }
+    return [ink(lines[k - 1]), ink(lines[k])];
+  };
+  const [x0, x1] = [FRAME[0], FRAME[0] + FRAME[2]];
+  // Left to right, then right to left: the Arabic starts at the right, one
+  // indent in, and stops a space short of the English.
+  const [before, after] = shared(["ltr", "rtl"]);
+  near(before[0], x0 + 6, "the first's last line starts one indent in");
+  near(after[1], x1 - 6, "the second starts one indent in from the right");
+  assert.ok(after[0] >= before[1] + 5 - 1e-6, `no overlap: ${before} then ${after}`);
+  // And the other way round, mirrored.
+  const [rtlBefore, ltrAfter] = shared(["rtl", "ltr"]);
+  near(rtlBefore[1], axis - before[0]);
+  near(ltrAfter[0], axis - after[1]);
+  near(ltrAfter[1], axis - after[0]);
+});
+
+test("continue x between paragraphs in opposite directions: the second starts below where the first ended", () => {
+  for (const directions of [["ltr", "rtl"], ["rtl", "ltr"]]) {
+    const lines = set("aaa bb cccc d ee fff\nqq rrr s tttt uu vvv", directions, { modifiers: [["continue-x"]] });
+    const first = lines.findIndex((line) => line.paragraph === 1);
+    const ended = lines[first - 1];
+    const visible = (line) => line.items.filter((item) => !item.isSpace);
+    const end = directions[0] === "ltr" ? Math.max(...visible(ended).map(right)) : Math.min(...visible(ended).map((item) => item.x));
+    const start = directions[1] === "ltr" ? Math.min(...visible(lines[first]).map((item) => item.x)) : Math.max(...visible(lines[first]).map(right));
+    near(start, end, `${directions}`);
+  }
+});

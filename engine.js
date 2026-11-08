@@ -240,7 +240,8 @@ export function compose(story, frame, options) {
         });
 
         // Text a modifier sets at the start of the line, such as a paragraph
-        // mark, then a fixed space: the earliest defined wins.
+        // mark, then a fixed space; or at its end, after a fixed space: the
+        // earliest defined wins.
         let lineStart = null;
         for (const { modifier, params } of stack) {
           lineStart = modifier.lineStart?.({ ...base, lineState, lineIndex, startChar, span }, params) ?? null;
@@ -249,6 +250,7 @@ export function compose(story, frame, options) {
         const lead = {
           items: lineStart?.text ? shapeText(lineStart.text).map((item) => ({ ...item, char: -1 })) : [],
           space: Math.max(lineStart?.space ?? 0, 0),
+          atEnd: lineStart?.at === "end",
         };
         const leadWidth = lead.items.reduce((sum, item) => sum + item.width, 0) + lead.space;
         const setup = { height, slot, span, lead, leadWidth };
@@ -268,7 +270,7 @@ export function compose(story, frame, options) {
         const { slot, span, lead } = setup;
         const isLastLine = candidate.end === items.length;
         const sharing = !evaluated.off;
-        const key = sharing && `${JSON.stringify(span)}|${lead.space}|${lead.items.map((item) => item.gid).join(",")}|${stateKey}`;
+        const key = sharing && `${JSON.stringify(span)}|${lead.space}|${lead.atEnd}|${lead.items.map((item) => item.gid).join(",")}|${stateKey}`;
         const same = sharing && evaluated.lines.get(candidate)?.get(key);
         if (same) {
           const ctx = { ...base, lineState, lineIndex, startChar, span, isLastLine };
@@ -389,7 +391,11 @@ function textInfo(text, direction, bidi) {
 // where it was solved, while its item moves.
 function reorderLine(line, { text, levels }, base, trailing) {
   const { items } = line;
-  const level = items.map((item, k) => (item.char >= 0 ? levels[item.char] : k < line.lead ? base : null));
+  // lineStart text takes the paragraph's level, at either end.
+  let visibleEnd = items.length;
+  while (visibleEnd > 0 && items[visibleEnd - 1].isSpace) visibleEnd--;
+  const added = (k) => k < line.lead || (k >= visibleEnd - (line.tail ?? 0) && k < visibleEnd);
+  const level = items.map((item, k) => (item.char >= 0 ? levels[item.char] : added(k) ? base : null));
   // An added hyphen takes the level of the letter before it.
   level.forEach((value, k) => { if (value === null) level[k] = k > 0 ? level[k - 1] : base; });
   for (let k = items.length - 1; k >= 0; k--) {
@@ -1112,21 +1118,29 @@ function hyphenAllowed(text, k, { minWord, minBefore, minAfter, capitalized }) {
 }
 
 // lead: items a lineStart hook set at the start of the line, and the fixed
-// space after them, an expansion of kind "indent".
+// space after them, an expansion of kind "indent"; or, atEnd, the space and
+// then the items, after the line's last visible item, before any spaces
+// ending it (line.tail of them).
 // The line's height is its items' (an empty line takes endHeight, the
 // paragraph end's): their greatest ascent, descent and leading.
 function makeLine(paragraph, items, start, candidate, baseline, span, style, spaceWidth, lead, endHeight, kashidaAt) {
-  const lineItems = [...lead.items, ...items.slice(start, candidate.end), ...candidate.pre]
-    .map((item) => ({ ...item, x: 0 }));
-  const indent = lead.space > 0 || lead.items.length > 0
-    ? [{ after: lead.items.length - 1, count: 0, kind: "indent", natural: lead.space, shrink: 0, stretch: 0 }]
-    : [];
+  const atEnd = lead.atEnd && lead.items.length > 0;
+  const leadLength = atEnd ? 0 : lead.items.length;
+  const lineItems = [...(atEnd ? [] : lead.items), ...items.slice(start, candidate.end), ...candidate.pre];
+  let tailAt = lineItems.length;
+  while (tailAt > 0 && lineItems[tailAt - 1].isSpace) tailAt--;
+  if (atEnd) lineItems.splice(tailAt, 0, ...lead.items);
+  lineItems.forEach((item, k) => { lineItems[k] = { ...item, x: 0 }; });
+  const indent = !(lead.space > 0 || lead.items.length > 0) ? []
+    : [{ after: atEnd ? tailAt - 1 : leadLength - 1, count: 0, kind: "indent", natural: lead.space, shrink: 0, stretch: 0 }];
+  // No letter spacing beside the indent: the space is the gap.
+  const fixedGaps = atEnd ? [tailAt - 1] : [leadLength - 1];
   const expansions = [
     ...indent,
     ...wordSpaces(lineItems, style),
-    ...(usesLetterSpacing(style) ? letterSpaces(lineItems, style, spaceWidth, lead.items.length) : []),
+    ...(usesLetterSpacing(style) ? letterSpaces(lineItems, style, spaceWidth, fixedGaps) : []),
     ...(usesGlyphExpansions(style) ? glyphExpansions(lineItems, style) : []),
-    ...kashidas(lineItems, lead.items.length, start, candidate.end, kashidaAt, style),
+    ...kashidas(lineItems, leadLength, start, Math.min(candidate.end, start + tailAt - leadLength), kashidaAt, style),
   ];
   const ascent = lineItems.length ? Math.max(...lineItems.map((item) => item.ascent)) : endHeight.ascent;
   const descent = lineItems.length ? Math.max(...lineItems.map((item) => item.descent)) : endHeight.descent;
@@ -1136,7 +1150,8 @@ function makeLine(paragraph, items, start, candidate, baseline, span, style, spa
     start,
     end: candidate.end,
     break: candidate.kind,
-    lead: lead.items.length,
+    lead: leadLength,
+    tail: atEnd ? lead.items.length : 0,
     items: lineItems,
     baseline,
     ascent,
@@ -1173,14 +1188,14 @@ function wordSpaces(items, { wordSpacing: { min, desired, max } }) {
 // not both in a script whose letters join (Arabic), where spacing would
 // break the joins. Each in the unit of the letter before it: its font's
 // space width.
-function letterSpaces(items, { letterSpacing: { min, desired, max } }, spaceWidth, leadLength) {
+function letterSpaces(items, { letterSpacing: { min, desired, max } }, spaceWidth, fixedGaps) {
   const expansions = [];
   for (let k = 0; k + 1 < items.length; k++) {
     const [a, b] = [items[k], items[k + 1]];
     if (a.isSpace || b.isSpace || b.width === 0 || (a.char === b.char && b.char >= 0)) continue;
     if (a.kind === "box" || b.kind === "box") continue; // an anchored object isn't a letter
     if (isJoiningScript(a.script) && isJoiningScript(b.script)) continue;
-    if (k === leadLength - 1) continue; // the lead's own space follows it
+    if (fixedGaps.includes(k)) continue; // lineStart text's own space is there
     const unit = spaceWidth(a);
     expansions.push({
       after: k, count: 0, kind: "letter", natural: desired * unit, shrink: 0, stretch: 0,

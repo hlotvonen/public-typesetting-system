@@ -9,6 +9,13 @@ import { inkExtent } from "./util.js";
 // A paragraph only runs in if the mark and its first word fit; otherwise it
 // starts on a new line as usual, and the previous paragraph's last line isn't
 // indented. An empty paragraph doesn't run in and breaks the run.
+//
+// Positions are in each paragraph's own frame, mirrored for right-to-left
+// text, where the start is x0 too. A paragraph in the other direction from
+// the one before runs in from its own start, one indent in, up to the space
+// before the previous one's end: on the row, the previous paragraph is at
+// its end, so the mark goes there, at the line's end, still between the
+// two.
 export default {
   id: "run-in",
   name: "Run-in paragraphs",
@@ -34,17 +41,27 @@ export default {
   },
 
   // After the previous paragraph's end and a space, up to one indent short of
-  // the right edge.
+  // the end. In the other direction, from one indent in, instead of the
+  // first-line indent, up to a space before the previous paragraph's end.
   lineSpan(span, items, ctx, params) {
     const previous = ctx.lineIndex === 0 ? runIn(ctx, params) : null;
     if (!previous) return span;
-    return { x0: Math.max(span.x0, previous.end + ctx.measure(" ")), x1: span.x1 - params.indent };
+    const space = ctx.measure(" ");
+    if (previous.direction !== ctx.style.direction) {
+      const end = 2 * ctx.frame.x + ctx.frame.width - previous.end; // mirrored into this paragraph's frame
+      return { x0: span.x0 - (ctx.style.indents?.firstLine ?? 0) + params.indent, x1: Math.min(span.x1, end - space) };
+    }
+    return { x0: Math.max(span.x0, previous.end + space), x1: span.x1 - params.indent };
   },
 
-  // The mark, then a space before the first word.
+  // The mark, then a space before the first word; in the other direction, a
+  // space and the mark after the line's last word, next to the previous
+  // paragraph.
   lineStart(ctx, params) {
-    if (ctx.lineIndex !== 0 || !runIn(ctx, params)) return undefined;
-    return { text: params.mark, space: ctx.measure(" ") };
+    const previous = ctx.lineIndex === 0 ? runIn(ctx, params) : null;
+    if (!previous) return undefined;
+    const at = previous.direction !== ctx.style.direction ? "end" : "start";
+    return { text: params.mark, space: ctx.measure(" "), at };
   },
 
   placeLine(line, ctx, params) {
@@ -58,7 +75,7 @@ export default {
     const extent = inkExtent(last);
     const indented = last.pins.some((pin) => pin.at === "start" && Math.abs(pin.x - (last.span.x0 + params.indent)) < 1e-6);
     const shared = extent && (indented || last.meta.runIn);
-    return { runIn: shared ? { baseline: last.baseline, end: extent.right } : null };
+    return { runIn: shared ? { baseline: last.baseline, end: extent.right, direction: ctx.style.direction } : null };
   },
 };
 
@@ -71,6 +88,7 @@ function runIn(ctx, params) {
 
 // Whether a paragraph with this text fits after end on the shared line: a
 // space, the mark, a space and its first word, within one indent of right.
+// The room is the same when the next paragraph is in the other direction.
 function fits(end, text, right, ctx, params) {
   if (!text || text.trim() === "") return false;
   const firstWord = text.trimStart().split(/\s/)[0];
