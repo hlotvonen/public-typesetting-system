@@ -23,6 +23,7 @@ const registry = Object.fromEntries(modifierList.map((m) => [m.id, m]));
 const garamond = loadFont(read("fonts/EBGaramond.ttf"), "EB Garamond");
 const noto = loadFont(read("fonts/NotoSerif-wdth-wght.ttf"), "Noto Serif");
 const naskh = loadFont(read("fonts/NotoNaskhArabic-wght.ttf"), "Noto Naskh Arabic");
+const naskhTatweel = shape({ text: "\u0640", style: { font: naskh, fontSize: 12 } })[0].gid;
 const hyphenate = createHyphenator(read("hyphenation/hyph-en-us.pat.txt").toString(), read("hyphenation/hyph-en-us.hyp.txt").toString());
 
 const SNAPSHOTS = new URL("snapshots/e2e.json", import.meta.url);
@@ -106,6 +107,9 @@ const arabicCases = {
   "indents + justify": [[M("justify")], { indents: { left: 10, right: 30, firstLine: 15 } }],
   "wrap around an ellipse": [[M("justify")], { frame: { wraps: [{ points: ellipse(124, 110, 45, 55), offset: 6 }] } }],
   "wrap, right side": [[M("justify")], { frame: { side: "right", wraps: [{ points: rectangle(60, 60, 70, 60), offset: 4 }] } }],
+  "justify + kashida": [[M("justify")], { kashida: { enabled: true, max: 1 } }],
+  "semi + kashida": [[M("semi-justify")], { kashida: { enabled: true, max: 0.5 }, wordSpacing: { min: 0.8, desired: 1, max: 1.5 } }],
+  "soft justify + kashida": [[M("soft-justify")], { kashida: { enabled: true, max: 1 } }],
   "letter spacing + scaling, hyphenation on": [[M("justify")], {
     letterSpacing: { min: -0.05, desired: 0, max: 0.1 }, glyphScaling: { min: 0.97, desired: 1, max: 1.03 }, hyphenation: { enabled: true },
   }],
@@ -121,6 +125,10 @@ for (const composer of ["single-line", "paragraph"]) {
       const { lines } = compose(story, createFrame(24, 24, width, 600, frameOptions), { shape, hyphenate, bidi, modifiers: registry });
       assert.ok(lines.every((line) => line.direction === "rtl" && line.break !== "hyphen"));
       assert.ok(lines.every((line) => line.expansions.every((e) => e.kind !== "letter")));
+      // Kashidas are Noto Naskh's tatweel, each in its gap.
+      const kashidas = lines.flatMap((line) => line.items.filter((item) => item.kashida));
+      assert.equal(kashidas.length > 0, Boolean(style.kashida?.enabled), `${key}: kashidas`);
+      for (const item of kashidas) assert.equal(item.gid, naskhTatweel);
       checkLines(key, lines);
       const snapshot = lines.map(describe);
       written[key] = snapshot;

@@ -126,7 +126,7 @@ An **expansion** is a space that can change width:
 
 | Field | |
 | --- | --- |
-| `kind` | `"space"` (between words), `"letter"` (letter spacing, between two letters), `"glyph"` (a glyph's own width, by glyph scaling or a width axis) or `"indent"` (after `lineStart` text). `glue` may set a word space's kind to `"sentence"`, or another name of your own, for later modifiers to tell apart |
+| `kind` | `"space"` (between words), `"letter"` (letter spacing, between two letters), `"glyph"` (a glyph's own width, by glyph scaling or a width axis), `"kashida"` (Arabic's lengthened join, drawn as a stretched tatweel; it stretches before word spaces) or `"indent"` (after `lineStart` text). `glue` may set a word space's kind to `"sentence"`, or another name of your own, for later modifiers to tell apart |
 | `after`, `count` | It follows `items[after]` and holds the `count` items after that (a word space's spaces, a glyph) |
 | `natural` | Its width before it shrinks or stretches |
 | `shrink`, `stretch` | How much narrower or wider it may get, in points. 0 at first. `stretch` may be `Infinity` |

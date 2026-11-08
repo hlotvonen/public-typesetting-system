@@ -23,6 +23,7 @@ export function storyOf(settings, font, registry, fallbackFonts = []) {
     letterSpacing: triple("letterSpace"),
     glyphScaling: triple("glyphScale"),
     widthAxis: { enabled: Boolean(c.widthAxis), ...triple("wdth", 1) },
+    kashida: { enabled: Boolean(c.kashida), max: Math.max(c.kashidaMax ?? 1, 0) },
     indents: { left: c.indentLeft || 0, right: c.indentRight || 0, firstLine: c.indentFirstLine || 0 },
     composer: c.composer,
     tolerance: c.tolerance,

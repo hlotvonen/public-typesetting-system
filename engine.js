@@ -21,6 +21,7 @@
 
 import { findExpansions, solve } from "./solver.js";
 import { directionOf, isJoiningScript, isRtlScript, scriptRuns } from "./scripts.js";
+import { kashidaPoints } from "./arabic.js";
 
 // Word spacing as fractions of the space width, like InDesign's Justification
 // settings. Only desired applies to every line; modifiers that justify read
@@ -35,13 +36,20 @@ export const DEFAULT_LETTER_SPACING = { min: 0, desired: 0, max: 0 };
 export const DEFAULT_GLYPH_SCALING = { min: 1, desired: 1, max: 1 };
 export const DEFAULT_WIDTH_AXIS = { enabled: false };
 
+// Kashida, Arabic's lengthened joins (arabic.js): off unless enabled; max is
+// how far one may stretch, in ems of its letter's size. One per word at most.
+export const DEFAULT_KASHIDA = { enabled: false, max: 1 };
+
 // Indents, in points, as InDesign's: left and right come off every line's
 // span, firstLine more off the first line's left (it may be negative).
 export const DEFAULT_INDENTS = { left: 0, right: 0, firstLine: 0 };
 
 // The order in which justification uses its means, as in InDesign: word
 // spaces first, then letter spacing, then the width axis, glyph scaling last.
-export const PRIORITY = { space: 0, letter: 1, width: 2, scale: 3 };
+// Kashida comes before word spaces, as in InDesign's Arabic justification;
+// it's below 0 so an expansion a modifier makes without a priority (0) stays
+// with the word spaces.
+export const PRIORITY = { kashida: -1, space: 0, letter: 1, width: 2, scale: 3 };
 
 // Hyphenation settings, like InDesign's: words of at least minWord letters,
 // at least minBefore letters before the hyphen and minAfter after it, at most
@@ -65,6 +73,12 @@ const SHORTER_LINES = 6;
 // hyphens) can ever win back. Line state and line numbers could in principle
 // win back more, so for modifiers that use them this is a heuristic.
 const PRUNE_MARGIN = ADJACENT_DEMERITS + DOUBLE_HYPHEN_DEMERITS + FINAL_HYPHEN_DEMERITS;
+// The paragraph composer goes on from at most this many nodes at a break, the
+// best by demerits. Nodes differ in line number and row, so when lines can
+// stretch far (kashida, wide word spacing) and every line from a break is
+// within tolerance, they multiply with each line, all within PRUNE_MARGIN,
+// until time and memory run out. Also a heuristic.
+const MAX_NODES = 8;
 
 // A break penalty this high forbids the break, as in TeX.
 export const FORBIDDEN = 10000;
@@ -120,6 +134,7 @@ export function compose(story, frame, options) {
       letterSpacing: { ...DEFAULT_LETTER_SPACING, ...paragraph.style.letterSpacing },
       glyphScaling: { ...DEFAULT_GLYPH_SCALING, ...paragraph.style.glyphScaling },
       widthAxis: widthAxisOf(paragraph.style),
+      kashida: { ...DEFAULT_KASHIDA, ...paragraph.style.kashida },
       hyphenation: { ...DEFAULT_HYPHENATION, ...paragraph.style.hyphenation },
       indents: rtl ? { ...indents, left: indents.right, right: indents.left } : indents,
     };
@@ -155,12 +170,32 @@ export function compose(story, frame, options) {
     const spaceWidth = spaceWidthsOf(usesLetterSpacing(style), runs, shapeText);
     const candidates = breakCandidates(paragraph, items, runs, info.scripts, style, shapeText, hyphenate);
     const widths = naturalWidths(items, style, spaceWidth);
+    const kashidaAt = style.kashida.enabled ? kashidaItems(info.text, items) : new Set();
+    // The tatweel a kashida is drawn with, in an item's font and size.
+    const tatweels = new Map();
+    const tatweelOf = (item) => {
+      const key = `${runs.findIndex((run) => run.font === item.font)}|${item.size}`;
+      if (!tatweels.has(key)) {
+        const [tatweel] = shapeText("\u0640", { font: item.font, fontSize: item.size, leading: item.leading });
+        tatweels.set(key, tatweel && tatweel.gid !== 0 && tatweel.width > 0 ? tatweel : null);
+      }
+      return tatweels.get(key);
+    };
     // An empty line's height is the paragraph end's run's.
     const endRun = runs[runs.length - 1];
     const endHeight = {
       ascent: endRun.font.ascender * endRun.fontSize, descent: -endRun.font.descender * endRun.fontSize, leading: endRun.leading,
     };
     const paragraphCtx = { ...base, lineState: Object.freeze({}), lineIndex: 0, startChar: 0, isLastLine: false, span: null };
+    // Tentative lines evaluated from one break, by candidate, then by span,
+    // lead and line state, so the paragraph composer evaluates each once
+    // rather than once a node: nodes there that differ in line number or row
+    // get copies, each with its own positions and lineEnd. Off for the rest of
+    // the paragraph once a hook reads a line's number or baseline while it's
+    // evaluated (alternate-rag, fuzzy-d and those that ask for the first line
+    // do), since lines then differ by them.
+    const evaluated = { at: -1, lines: new Map(), off: false };
+    const deepCopies = stack.some(({ modifier }) => modifier.lineEnd);
 
     callEach(stack, "paragraphStart", (hook, params) => hook(paragraphCtx, params));
 
@@ -181,6 +216,11 @@ export function compose(story, frame, options) {
     // line before it went): returns its break candidates, a guess at the
     // longest that fits, and evaluate(candidate) → a tentative line.
     const lineFrom = ({ i, lineIndex, lineState, hyphens }, after) => {
+      if (evaluated.at !== i) {
+        evaluated.at = i;
+        evaluated.lines.clear();
+      }
+      const stateKey = JSON.stringify(lineState);
       // Where the line starts in the text.
       const startChar = i < items.length ? items[i].char : paragraph.text.length;
       // Where the line goes and its span, asked for as if it were `height`
@@ -226,14 +266,41 @@ export function compose(story, frame, options) {
       const cache = new Map();
       const fit = (candidate, setup) => {
         const { slot, span, lead } = setup;
-        const line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight);
-        const ctx = { ...base, lineState, lineIndex, startChar, span, isLastLine: candidate.end === items.length };
+        const isLastLine = candidate.end === items.length;
+        const sharing = !evaluated.off;
+        const key = sharing && `${JSON.stringify(span)}|${lead.space}|${lead.items.map((item) => item.gid).join(",")}|${stateKey}`;
+        const same = sharing && evaluated.lines.get(candidate)?.get(key);
+        if (same) {
+          const ctx = { ...base, lineState, lineIndex, startChar, span, isLastLine };
+          const line = copyLine(same.line, slot.baseline, span, deepCopies);
+          return { line, ctx, slot, solution: same.solution, fits: same.fits, allowed: same.allowed, penalty: same.penalty, candidate, next: null };
+        }
+        // Evaluated afresh, noting whether hooks read the line's number or
+        // baseline: if they don't, other nodes at this break may share it.
+        const reads = { lineIndex: false, baseline: false };
+        const line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight, kashidaAt);
+        const ctx = { ...base, lineState, lineIndex, startChar, span, isLastLine };
+        if (sharing) {
+          watch(line, "baseline", slot.baseline, reads);
+          watch(ctx, "lineIndex", lineIndex, reads);
+        }
         const { solution, fits } = evaluateLine(stack, line, ctx);
         let penalty = candidate.penalty;
         callEach(stack, "breakPenalty", (hook, params) => {
           penalty += hook(candidate, ctx, params) ?? 0;
         });
         const allowed = penalty < FORBIDDEN;
+        if (sharing) {
+          settle(line, "baseline", reads);
+          settle(ctx, "lineIndex", reads);
+          if (reads.lineIndex || reads.baseline) {
+            evaluated.off = true; // hooks read them: no sharing in this paragraph
+            evaluated.lines.clear();
+          } else {
+            if (!evaluated.lines.has(candidate)) evaluated.lines.set(candidate, new Map());
+            evaluated.lines.get(candidate).set(key, { line: copyLine(line, line.baseline, span, deepCopies), solution, fits, allowed, penalty });
+          }
+        }
         return { line, ctx, slot, solution, fits, allowed, penalty, candidate, next: null };
       };
       const first = i < items.length ? heightOf(items[i]) : endHeight;
@@ -296,6 +363,7 @@ export function compose(story, frame, options) {
     state = Object.freeze(Object.assign({}, ...results));
     for (const line of paragraphLines) {
       line.direction = direction;
+      insertKashidas(line, tatweelOf);
       if (bidiLevels) reorderLine(line, info, bidiLevels.level, bidi.trailing);
       if (rtl) flipLine(line, axis);
     }
@@ -505,10 +573,17 @@ function composeParagraph({ items, candidates, style, lineFrom, finish, start: c
   const positions = [0, ...candidates.map((c) => c.end)]; // candidates are in order
   for (const position of positions) {
     if (position === items.length) break;
+    // Lines are shared only between nodes at one break, and nodes here are
+    // reached from no later break: what's kept of them is on their paths.
+    shared.clear();
     const here = [...(nodes.get(position)?.values() ?? [])];
-    const best = Math.min(...here.map((node) => node.demerits));
+    nodes.delete(position);
+    const ranked = here.map((node) => node.demerits).sort((a, b) => a - b);
+    const best = ranked[0];
+    const worst = Math.min(best + PRUNE_MARGIN, ranked[MAX_NODES - 1] ?? Infinity);
+    let kept = 0;
     for (const node of here) {
-      if (node.demerits > best + PRUNE_MARGIN) continue;
+      if (node.demerits > worst || kept++ >= MAX_NODES) continue; // ties at the limit: the first ones
       for (const entry of linesAt(node)) {
         const lineState = finish(entry);
         const hyphen = entry.candidate.kind === "hyphen";
@@ -1040,7 +1115,7 @@ function hyphenAllowed(text, k, { minWord, minBefore, minAfter, capitalized }) {
 // space after them, an expansion of kind "indent".
 // The line's height is its items' (an empty line takes endHeight, the
 // paragraph end's): their greatest ascent, descent and leading.
-function makeLine(paragraph, items, start, candidate, baseline, span, style, spaceWidth, lead, endHeight) {
+function makeLine(paragraph, items, start, candidate, baseline, span, style, spaceWidth, lead, endHeight, kashidaAt) {
   const lineItems = [...lead.items, ...items.slice(start, candidate.end), ...candidate.pre]
     .map((item) => ({ ...item, x: 0 }));
   const indent = lead.space > 0 || lead.items.length > 0
@@ -1051,6 +1126,7 @@ function makeLine(paragraph, items, start, candidate, baseline, span, style, spa
     ...wordSpaces(lineItems, style),
     ...(usesLetterSpacing(style) ? letterSpaces(lineItems, style, spaceWidth, lead.items.length) : []),
     ...(usesGlyphExpansions(style) ? glyphExpansions(lineItems, style) : []),
+    ...kashidas(lineItems, lead.items.length, start, candidate.end, kashidaAt, style),
   ];
   const ascent = lineItems.length ? Math.max(...lineItems.map((item) => item.ascent)) : endHeight.ascent;
   const descent = lineItems.length ? Math.max(...lineItems.map((item) => item.descent)) : endHeight.descent;
@@ -1115,6 +1191,48 @@ function letterSpaces(items, { letterSpacing: { min, desired, max } }, spaceWidt
   return expansions;
 }
 
+// A kashida before each item kashidaAt names (by its index in the
+// paragraph's items), if it and the item before it are on the line: nothing
+// at first, stretching up to the style's max, in ems of the letter's size,
+// before word spaces do.
+function kashidas(items, leadLength, start, end, kashidaAt, style) {
+  const expansions = [];
+  for (let k = leadLength + 1; k < leadLength + end - start; k++) {
+    if (!kashidaAt.has(start + k - leadLength)) continue;
+    expansions.push({
+      after: k - 1, count: 0, kind: "kashida", natural: 0, shrink: 0, stretch: 0, priority: PRIORITY.kashida,
+      limits: { shrink: 0, stretch: style.kashida.max * items[k].size },
+    });
+  }
+  return expansions;
+}
+
+// The paragraph's items a kashida may go before: the first item of each
+// kashida point's letter (arabic.js), so not inside a ligature.
+function kashidaItems(text, items) {
+  const first = new Map();
+  items.forEach((item, j) => {
+    if (j > 0 && item.char !== items[j - 1].char && !first.has(item.char)) first.set(item.char, j);
+  });
+  return new Set(kashidaPoints(text).map((point) => first.get(point.char)).filter((j) => j !== undefined));
+}
+
+// A chosen line's kashidas, as tatweel glyphs set in their gaps, each
+// stretched to its width: items added after paragraphEnd, so hooks never see
+// them. Expansions after them move along.
+function insertKashidas(line, tatweelOf) {
+  for (const { after, width } of [...(line.kashidas ?? [])].sort((a, b) => b.after - a.after)) {
+    const before = line.items[after];
+    const tatweel = tatweelOf(before);
+    if (!tatweel) continue; // the font has none: the gap stays
+    line.items.splice(after + 1, 0, {
+      ...tatweel, char: -1, kashida: true, script: before.script, leading: before.leading,
+      x: line.items[after + 1].x - width, drawnWidth: width, scaleX: width / tatweel.width,
+    });
+    for (const e of line.expansions) if (e.after > after) e.after++;
+  }
+}
+
 // Each glyph as an expansion holding itself: a width-axis part, then a glyph
 // scaling part.
 function glyphExpansions(items, { glyphScaling: { min, desired, max } }) {
@@ -1137,6 +1255,33 @@ function glyphExpansions(items, { glyphScaling: { min, desired, max } }) {
     });
   });
   return expansions;
+}
+
+// A tentative line's copy, as evaluated, for another node at its baseline.
+// Its items and expansions are shared unless deep: while lines are composed,
+// only applySolution changes them, setting the same positions in each copy,
+// and lineEnd hooks, which may change anything.
+function copyLine(line, baseline, span, deep) {
+  return {
+    ...line, baseline, span, meta: { ...line.meta },
+    ...(deep ? { items: line.items.map((item) => ({ ...item })), expansions: line.expansions.map((e) => ({ ...e })), pins: [...line.pins] } : {}),
+  };
+}
+
+// Makes object[key] note in reads[key] when it's read or set, until settled.
+function watch(object, key, value, reads) {
+  Object.defineProperty(object, key, {
+    get() { reads[key] = true; return value; },
+    set(v) { reads[key] = true; value = v; },
+    enumerable: true, configurable: true,
+  });
+}
+
+function settle(object, key, reads) {
+  const read = reads[key];
+  const value = object[key];
+  reads[key] = read;
+  Object.defineProperty(object, key, { value, writable: true, enumerable: true, configurable: true });
 }
 
 // Glue, align, pins and solve for one tentative line. It fits if the solver
@@ -1219,6 +1364,11 @@ function describe(line, solution, style) {
   if (letters.some(({ e }) => flexible(e) || e.natural !== 0)) {
     line.meta.letterSpace = average(letters.map(({ e, width }) => (e.unit > 0 ? width / e.unit : 0)));
   }
+  // Kashidas with a width, to be drawn (insertKashidas), and their total.
+  const kashidas = of(["kashida"]);
+  const drawn = kashidas.filter(({ width }) => width > 0.01).map(({ e, width }) => ({ after: e.after, width }));
+  if (drawn.length > 0) line.kashidas = drawn;
+  if (kashidas.some(({ e }) => flexible(e))) line.meta.kashida = kashidas.reduce((sum, { width }) => sum + width, 0);
   if (scales.length > 0 && scales.some((scale) => Math.abs(scale - 1) > 1e-4)) line.meta.glyphScale = average(scales);
   if (axisValues.length > 0) line.meta.wdth = average(axisValues);
   if (solution.dropped.length > 0) {
