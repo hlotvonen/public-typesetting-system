@@ -60,6 +60,17 @@ function drawBaselines(lines, story, frame) {
   ).join("");
 }
 
+// A distance from the line's start, along it, as an x: from the span's x0,
+// or from its x1 in a right-to-left line.
+function along(line, distance) {
+  return line.direction === "rtl" ? line.span.x1 - distance : line.span.x0 + distance;
+}
+
+// The x of an item's end, in the line's direction.
+function endOf(line, item) {
+  return line.direction === "rtl" ? item.x : item.x + item.width;
+}
+
 // A tick after every space on the line; the line's own break highlighted.
 function drawBreaks(lines) {
   return lines.map((line) => {
@@ -68,8 +79,8 @@ function drawBreaks(lines) {
     const last = line.items.length - 1;
     const ticks = line.items
       .filter((item, index) => item.isSpace && index < last)
-      .map((item) => tick(item.x + item.width, false));
-    if (last >= 0) ticks.push(tick(line.items[last].x + line.items[last].width, true));
+      .map((item) => tick(endOf(line, item), false));
+    if (last >= 0) ticks.push(tick(endOf(line, line.items[last]), true));
     return ticks.join("");
   }).join("");
 }
@@ -79,10 +90,11 @@ function drawBreaks(lines) {
 function drawSlack(lines) {
   return lines.map((line) => {
     const height = line.ascent * 0.3;
-    const end = line.span.x0 + line.naturalWidth;
-    const slack = line.span.x1 - end;
+    const width = line.span.x1 - line.span.x0;
+    const slack = width - line.naturalWidth;
     if (Math.abs(slack) < 0.01) return "";
-    const x = Math.min(end, line.span.x1);
+    const [a, b] = [along(line, line.naturalWidth), along(line, width)];
+    const x = Math.min(a, b);
     return `<rect x="${n(x)}" y="${n(line.baseline - height)}" width="${n(Math.abs(slack))}" height="${n(height)}" fill="${slack > 0 ? "#f80" : "#e00"}" fill-opacity="0.35"/>`;
   }).join("");
 }
@@ -97,20 +109,24 @@ function drawZones(lines) {
     if (!Number.isFinite(line.ragZone) || !(line.ragZone > 0)) return "";
     const last = k === lines.length - 1 || lines[k + 1].paragraph !== line.paragraph;
     if (last && !line.ragLastLine) return "";
-    const { x0, x1 } = line.span;
-    const zone = Math.min(line.ragZone, x1 - x0);
+    // Distances along the line, from its start.
+    const width = line.span.x1 - line.span.x0;
+    const zone = Math.min(line.ragZone, width);
     const align = Math.min(Math.max(line.align ?? 0, 0), 1);
     const top = line.baseline - line.ascent;
-    const band = (x, width) => width > 0.01
-      ? `<rect x="${n(x)}" y="${n(top)}" width="${n(width)}" height="${n(line.leading)}" fill="#0a6" fill-opacity="0.15" stroke="#0a6" stroke-width="0.25"/>`
-      : "";
+    const band = (from, length) => {
+      if (!(length > 0.01)) return "";
+      const x = Math.min(along(line, from), along(line, from + length));
+      return `<rect x="${n(x)}" y="${n(top)}" width="${n(length)}" height="${n(line.leading)}" fill="#0a6" fill-opacity="0.15" stroke="#0a6" stroke-width="0.25"/>`;
+    };
     const target = Number.isFinite(line.ragTarget) && line.ragTarget > 0.01
-      ? [x0 + line.ragTarget * align, x1 - line.ragTarget * (1 - align)]
-        .filter((x, side) => (side === 0 ? align : 1 - align) > 0)
+      ? [line.ragTarget * align, width - line.ragTarget * (1 - align)]
+        .filter((d, side) => (side === 0 ? align : 1 - align) > 0)
+        .map((d) => along(line, d))
         .map((x) => `<line x1="${n(x)}" x2="${n(x)}" y1="${n(top)}" y2="${n(top + line.leading)}" stroke="#0a6" stroke-width="0.75" stroke-dasharray="1.5 1"/>`)
         .join("")
       : "";
-    return band(x0, zone * align) + band(x1 - zone * (1 - align), zone * (1 - align)) + target;
+    return band(0, zone * align) + band(width - zone * (1 - align), zone * (1 - align)) + target;
   }).join("");
 }
 
@@ -122,7 +138,7 @@ function drawPins(lines) {
     const top = line.baseline - line.ascent;
     if (line.pins.length === 0) {
       if (!(line.align > 0)) return "";
-      const x = line.span.x0 + line.align * (line.span.x1 - line.span.x0);
+      const x = along(line, line.align * (line.span.x1 - line.span.x0));
       return `<circle cx="${n(x)}" cy="${n(top)}" r="1.2" fill="none" stroke="#0a0" stroke-width="0.5"/>`;
     }
     return line.pins.map((pin) => {

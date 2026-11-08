@@ -15,6 +15,8 @@ export function storyOf(settings, font, registry) {
     font,
     fontSize: c.fontSize,
     leading: c.autoLeading ? "auto" : c.leading,
+    direction: c.direction || "ltr",
+    ...(c.language?.trim() ? { language: c.language.trim() } : {}),
     wordSpacing: triple("wordSpace"),
     letterSpacing: triple("letterSpace"),
     glyphScaling: triple("glyphScale"),

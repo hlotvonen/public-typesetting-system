@@ -1,0 +1,109 @@
+// Scripts: which writing system each character is in, and what the engine
+// needs to know about each. Pure, and with no data files: JS's Unicode
+// property escapes know every character's script.
+//
+// Scripts are ISO 15924 tags ("Arab", "Latn"), as HarfBuzz's setScript takes
+// them. "Zyyy" is text in no script of its own (spaces, punctuation, digits)
+// with no script around it to take; "Zzzz" a script not in SCRIPTS, left for
+// HarfBuzz to guess.
+
+// The scripts told apart, by their Unicode property names.
+const SCRIPTS = [
+  ["Latn", "Latin"], ["Arab", "Arabic"], ["Hebr", "Hebrew"], ["Grek", "Greek"], ["Cyrl", "Cyrillic"],
+  ["Syrc", "Syriac"], ["Thaa", "Thaana"], ["Nkoo", "Nko"], ["Adlm", "Adlam"], ["Mand", "Mandaic"],
+  ["Samr", "Samaritan"], ["Rohg", "Hanifi_Rohingya"], ["Yezi", "Yezidi"], ["Mong", "Mongolian"],
+  ["Armn", "Armenian"], ["Geor", "Georgian"], ["Ethi", "Ethiopic"],
+  ["Deva", "Devanagari"], ["Beng", "Bengali"], ["Guru", "Gurmukhi"], ["Gujr", "Gujarati"], ["Orya", "Oriya"],
+  ["Taml", "Tamil"], ["Telu", "Telugu"], ["Knda", "Kannada"], ["Mlym", "Malayalam"], ["Sinh", "Sinhala"],
+  ["Thai", "Thai"], ["Laoo", "Lao"], ["Tibt", "Tibetan"], ["Mymr", "Myanmar"], ["Khmr", "Khmer"],
+  ["Hang", "Hangul"], ["Hira", "Hiragana"], ["Kana", "Katakana"], ["Hani", "Han"],
+].map(([tag, name]) => [tag, new RegExp(`^\\p{Script=${name}}$`, "u")]);
+
+// Written right to left.
+const RTL = new Set(["Arab", "Hebr", "Syrc", "Thaa", "Nkoo", "Adlm", "Mand", "Samr", "Rohg", "Yezi"]);
+
+// Letters join each other, so nothing may come between them: no letter
+// spacing, no hyphen.
+const JOINING = new Set(["Arab", "Syrc", "Nkoo", "Adlm", "Mand", "Mong", "Rohg"]);
+
+const NEUTRAL = /^[\p{Script=Common}\p{Script=Inherited}]$/u;
+const MARK = /^\p{Script=Inherited}$/u;
+const LETTER = /^\p{L}$/u;
+const BRACKETS = new Map([["(", ")"], ["[", "]"], ["{", "}"], ["«", "»"], ["‹", "›"], ["“", "”"], ["‘", "’"]]);
+const CLOSERS = new Set(BRACKETS.values());
+
+// A character's own script: "Latn", …; null for Common and Inherited
+// characters, "Zzzz" for a script SCRIPTS doesn't name.
+export function scriptOf(char) {
+  if (char >= "A" && char <= "z" && LETTER.test(char)) return "Latn";
+  if (NEUTRAL.test(char)) return null;
+  for (const [tag, pattern] of SCRIPTS) if (pattern.test(char)) return tag;
+  return "Zzzz";
+}
+
+export function isRtlScript(script) {
+  return RTL.has(script);
+}
+
+export function isJoiningScript(script) {
+  return JOINING.has(script);
+}
+
+// The text's runs of one script, in order, covering it: [{ start, end,
+// script }], indices in UTF-16 units. As UAX #24 suggests, a character in no
+// script takes the script of the text before it (a combining mark always
+// does), or at the text's start the first script after it; a closing bracket
+// takes its opening bracket's, so a bracketed aside in another script
+// doesn't take its closer with it.
+export function scriptRuns(text) {
+  const chars = [...text];
+  const own = chars.map(scriptOf);
+  const resolved = new Array(chars.length).fill(null);
+  const open = []; // { closer, script } for each bracket not yet closed
+  let current = null;
+  chars.forEach((char, k) => {
+    if (own[k] !== null) {
+      current = own[k];
+    } else if (!MARK.test(char)) {
+      if (BRACKETS.has(char)) {
+        open.push({ closer: BRACKETS.get(char), index: k });
+      } else if (CLOSERS.has(char)) {
+        const at = open.findLastIndex((bracket) => bracket.closer === char);
+        if (at >= 0) {
+          const opener = resolved[open[at].index];
+          open.length = at;
+          if (opener !== null) {
+            resolved[k] = opener;
+            current = opener;
+            return;
+          }
+        }
+      }
+    }
+    resolved[k] = current;
+  });
+  // Text before the first script takes the first script after it.
+  const first = resolved.find((script) => script !== null) ?? "Zyyy";
+  for (let k = 0; k < resolved.length && resolved[k] === null; k++) resolved[k] = first;
+
+  const runs = [];
+  let index = 0;
+  chars.forEach((char, k) => {
+    const last = runs[runs.length - 1];
+    if (last && last.script === resolved[k]) last.end += char.length;
+    else runs.push({ start: index, end: index + char.length, script: resolved[k] });
+    index += char.length;
+  });
+  return runs;
+}
+
+// The direction of text with no direction given: that of its first letter,
+// as UAX #9's rules P2 and P3 take its first strong character; "ltr" if it
+// has none. Bidi (plan-scripts.md, milestone B) will replace this.
+export function directionOf(text) {
+  for (const char of text) {
+    if (!LETTER.test(char)) continue;
+    return isRtlScript(scriptOf(char)) ? "rtl" : "ltr";
+  }
+  return "ltr";
+}

@@ -188,6 +188,10 @@ const widthOf = (lineIndex) => ctx.frame.width - left - right - (lineIndex === 0
 
 That's the width with nothing in the way; text wrap, and other modifiers' `lineSpan`, can make lines narrower still.
 
+### Right-to-left text
+
+In the demo, a right-to-left paragraph (Arabic, Hebrew) reaches your hooks mirrored, so you write one modifier for both directions. A line starts at its span's `x0` and ends at `x1`, `align` 0 is the start, pins and positions are measured the same way, and `ctx.frame` and its wraps are mirrored too. The engine flips the lines back after `paragraphEnd`. `ctx.style.direction` says which it is, if a modifier needs to know. `ctx.style.indents.left` is the start side here as well: the paragraph's right indent. An x you keep in `state` for the next paragraph is in this paragraph's coordinates, so it means nothing to a next paragraph in the other direction. InDesign hands right-to-left paragraphs to its own composer, so there your hooks don't see them yet.
+
 `lineState` and `state` are how a modifier remembers something: there's no access to other lines, which aren't final while a line is tried, and no globals (below). Keep them plain data (numbers, strings, lists and objects of those); Untext saves them as JSON.
 
 ```js

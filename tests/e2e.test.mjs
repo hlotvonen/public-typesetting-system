@@ -14,12 +14,14 @@ import { loadFont, shape } from "../shaper.js";
 import { render } from "../render.js";
 import { createHyphenator } from "../hyphenator.js";
 import modifierList from "../modifiers/index.js";
+import { SAMPLES } from "../samples.js";
 
 const root = new URL("../", import.meta.url);
 const read = (path) => fs.readFileSync(new URL(path, root));
 const registry = Object.fromEntries(modifierList.map((m) => [m.id, m]));
 const garamond = loadFont(read("fonts/EBGaramond.ttf"), "EB Garamond");
 const noto = loadFont(read("fonts/NotoSerif-wdth-wght.ttf"), "Noto Serif");
+const naskh = loadFont(read("fonts/NotoNaskhArabic-wght.ttf"), "Noto Naskh Arabic");
 const hyphenate = createHyphenator(read("hyphenation/hyph-en-us.pat.txt").toString(), read("hyphenation/hyph-en-us.hyp.txt").toString());
 
 const SNAPSHOTS = new URL("snapshots/e2e.json", import.meta.url);
@@ -76,28 +78,77 @@ for (const composer of ["single-line", "paragraph"]) {
       const objectsIn = (t) => (size ? [...t.matchAll(/\uFFFC/g)].map((m) => ({ char: m.index, ...size })) : []);
       const story = { paragraphs: text.split("\n").map((t) => ({ text: t, style: paragraphStyle, objects: objectsIn(t) })) };
       const { lines } = compose(story, createFrame(24, 24, width, 400, frameOptions), { shape, hyphenate, modifiers: registry });
-
-      for (const line of lines) {
-        const right = (item) => item.x + (item.drawnWidth ?? item.width);
-        const visible = line.items.filter((item) => !item.isSpace);
-        if (visible.length === 0 || line.meta.overflow) continue;
-        assert.ok(line.items[0].x >= line.span.x0 - 0.01, `${key}: line ${line.start} starts before its span`);
-        assert.ok(right(visible.at(-1)) <= line.span.x1 + 0.01, `${key}: line ${line.start} ends after its span`);
-        // Negative letter spacing may tighten letters up to its shrink.
-        const tightening = new Map(line.expansions
-          .filter((e) => e.kind === "letter")
-          .map((e) => [e.after, Math.max(e.shrink - e.natural, 0)]));
-        line.items.forEach((item, k) => {
-          const before = line.items[k - 1];
-          if (k === 0 || before.isSpace) return;
-          const allowed = (tightening.get(k - 1) ?? 0) + 0.01;
-          assert.ok(item.x >= right(before) - allowed, `${key}: items overlap in line ${line.start}`);
-        });
-      }
-
+      checkLines(key, lines);
       const snapshot = lines.map(describe);
       written[key] = snapshot;
       if (!update && stored[key]) assert.deepEqual(snapshot, stored[key], `${key}: lines differ from the snapshot`);
+    });
+  }
+}
+
+// Arabic (samples.js), right to left in Noto Naskh Arabic: the stacks whose
+// meaning doesn't depend on Latin text, with wraps, indents and the
+// settings Arabic turns off (letter spacing, hyphenation).
+const arabicCases = {
+  "none": [[]],
+  "justify": [[M("justify")]],
+  "justify + center": [[M("justify"), M("center")]],
+  "semi": [[M("semi-justify")], { wordSpacing: { min: 0.8, desired: 1, max: 1.5 } }],
+  "alternate rag": [[M("alternate-rag")]],
+  "soft justify": [[M("soft-justify")]],
+  "swiss rag": [[M("swiss-rag")]],
+  "supported rag": [[M("supported-rag")]],
+  "space axis": [[M("space-axis")]],
+  "continue x + alternate justify": [[M("continue-x"), M("alternate-justify")]],
+  "short last line to end + center": [[M("short-last-right"), M("center")]],
+  "run-in + justify": [[M("justify"), M("run-in")]],
+  "indents + justify": [[M("justify")], { indents: { left: 10, right: 30, firstLine: 15 } }],
+  "wrap around an ellipse": [[M("justify")], { frame: { wraps: [{ points: ellipse(124, 110, 45, 55), offset: 6 }] } }],
+  "wrap, right side": [[M("justify")], { frame: { side: "right", wraps: [{ points: rectangle(60, 60, 70, 60), offset: 4 }] } }],
+  "letter spacing + scaling, hyphenation on": [[M("justify")], {
+    letterSpacing: { min: -0.05, desired: 0, max: 0.1 }, glyphScaling: { min: 0.97, desired: 1, max: 1.03 }, hyphenation: { enabled: true },
+  }],
+};
+
+for (const composer of ["single-line", "paragraph"]) {
+  for (const [name, [modifiers, options = {}]] of Object.entries(arabicCases)) {
+    const key = `arabic, ${composer}: ${name}`;
+    test(key, () => {
+      const { width = 200, frame: frameOptions, ...style } = options;
+      const paragraphStyle = { font: naskh, fontSize: 12, leading: 18, direction: "rtl", language: "ar", composer, modifiers, ...style };
+      const story = { paragraphs: SAMPLES.arabic.text.split("\n").map((t) => ({ text: t, style: paragraphStyle })) };
+      const { lines } = compose(story, createFrame(24, 24, width, 600, frameOptions), { shape, hyphenate, modifiers: registry });
+      assert.ok(lines.every((line) => line.direction === "rtl" && line.break !== "hyphen"));
+      assert.ok(lines.every((line) => line.expansions.every((e) => e.kind !== "letter")));
+      checkLines(key, lines);
+      const snapshot = lines.map(describe);
+      written[key] = snapshot;
+      if (!update && stored[key]) assert.deepEqual(snapshot, stored[key], `${key}: lines differ from the snapshot`);
+    });
+  }
+}
+
+// No line leaves its span and no glyphs overlap. A right-to-left line is
+// checked mirrored around its span, where it runs from x0 like any other.
+function checkLines(key, lines) {
+  for (const line of lines) {
+    const rtl = line.direction === "rtl";
+    const width = (item) => item.drawnWidth ?? item.width;
+    const start = (item) => (rtl ? line.span.x0 + line.span.x1 - item.x - width(item) : item.x);
+    const right = (item) => start(item) + width(item);
+    const visible = line.items.filter((item) => !item.isSpace);
+    if (visible.length === 0 || line.meta.overflow) continue;
+    assert.ok(start(line.items[0]) >= line.span.x0 - 0.01, `${key}: line ${line.start} starts before its span`);
+    assert.ok(right(visible.at(-1)) <= line.span.x1 + 0.01, `${key}: line ${line.start} ends after its span`);
+    // Negative letter spacing may tighten letters up to its shrink.
+    const tightening = new Map(line.expansions
+      .filter((e) => e.kind === "letter")
+      .map((e) => [e.after, Math.max(e.shrink - e.natural, 0)]));
+    line.items.forEach((item, k) => {
+      const before = line.items[k - 1];
+      if (k === 0 || before.isSpace) return;
+      const allowed = (tightening.get(k - 1) ?? 0) + 0.01;
+      assert.ok(start(item) >= right(before) - allowed, `${key}: items overlap in line ${line.start}`);
     });
   }
 }
@@ -131,13 +182,15 @@ after(() => {
 });
 
 // A line as one string: paragraph, items, how it breaks, where its ink starts
-// and ends, its baseline and span, and its pins.
+// and ends (left to right), its baseline and span, and its pins.
 function describe(line) {
   const r = (value) => (Math.round(value * 100) / 100).toFixed(2);
   const visible = line.items.filter((item) => !item.isSpace);
-  const ink = visible.length
-    ? `${r(line.items[0].x)}–${r(visible.at(-1).x + (visible.at(-1).drawnWidth ?? visible.at(-1).width))}`
-    : "empty";
+  const right = (item) => item.x + (item.drawnWidth ?? item.width);
+  // From left to right: a right-to-left line's last letter is at its left.
+  const ink = !visible.length ? "empty"
+    : line.direction === "rtl" ? `${r(visible.at(-1).x)}–${r(right(line.items[0]))}`
+    : `${r(line.items[0].x)}–${r(right(visible.at(-1)))}`;
   const pins = line.pins.map((pin) => `${pin.at}@${r(pin.x)}`).join(" ");
   return `${line.paragraph} ${line.start}-${line.end} ${line.break} ink ${ink} y ${r(line.baseline)} span ${r(line.span.x0)}–${r(line.span.x1)}${pins ? ` pins ${pins}` : ""}`;
 }

@@ -34,7 +34,10 @@ export function render(result, story, frame, overlayMarkup = "") {
     if (!defs.has(id)) defs.set(id, `<path id="${id}" d="${path}"/>`);
     const scale = item.size / item.font.upem;
     const scaleX = scale * (item.scaleX ?? 1);
-    marks.push(`<use href="#${id}" transform="translate(${n(item.x)} ${n(baseline)}) scale(${n4(scaleX)} ${n4(-scale)})"/>`);
+    // dx and dy: the shaper's offset from the pen, y up (marks on their base).
+    const x = item.x + (item.dx ?? 0);
+    const y = baseline - (item.dy ?? 0);
+    marks.push(`<use href="#${id}" transform="translate(${n(x)} ${n(y)}) scale(${n4(scaleX)} ${n4(-scale)})"/>`);
   };
   for (const line of lines) {
     for (const item of line.items) drawItem(item, line.baseline);

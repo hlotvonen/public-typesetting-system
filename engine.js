@@ -15,6 +15,7 @@
 // }
 
 import { findExpansions, solve } from "./solver.js";
+import { directionOf, isJoiningScript, isRtlScript, scriptRuns } from "./scripts.js";
 
 // Word spacing as fractions of the space width, like InDesign's Justification
 // settings. Only desired applies to every line; modifiers that justify read
@@ -80,24 +81,44 @@ export function compose(story, frame, options) {
   // set (see placeLine), and that slot itself.
   let cursor = { baseline: null, spans: null, spanIndex: 0, fixed: false };
   let lastSlot = null;
+  // A right-to-left paragraph is composed in the frame flipped around its
+  // centre (axis), so every hook sees its lines start at a span's x0; its
+  // lines are flipped back once the paragraph is done. cursorRtl: whether
+  // the cursor and lastSlot are in flipped coordinates.
+  const axis = 2 * frame.x + frame.width;
+  const mirrored = mirrorFrame(frame, axis);
+  let cursorRtl = false;
 
   story.paragraphs.forEach((paragraph, paragraphIndex) => {
+    const direction = paragraphDirection(paragraph);
+    const rtl = direction === "rtl";
+    const paragraphFrame = rtl ? mirrored : frame;
+    if (rtl !== cursorRtl) {
+      cursor = flipCursor(cursor, axis);
+      lastSlot = lastSlot && flipSlot(lastSlot, axis);
+      cursorRtl = rtl;
+    }
+    // Left and right indents are the frame's physical sides, as InDesign's;
+    // flipped, the right one is at the start.
+    const indents = { ...DEFAULT_INDENTS, ...paragraph.style.indents };
     const style = {
       composer: "single-line",
       tolerance: 200,
       ...paragraph.style,
+      direction,
       wordSpacing: { ...DEFAULT_WORD_SPACING, ...paragraph.style.wordSpacing },
       letterSpacing: { ...DEFAULT_LETTER_SPACING, ...paragraph.style.letterSpacing },
       glyphScaling: { ...DEFAULT_GLYPH_SCALING, ...paragraph.style.glyphScaling },
       widthAxis: widthAxisOf(paragraph.style),
       hyphenation: { ...DEFAULT_HYPHENATION, ...paragraph.style.hyphenation },
-      indents: { ...DEFAULT_INDENTS, ...paragraph.style.indents },
+      indents: rtl ? { ...indents, left: indents.right, right: indents.left } : indents,
     };
     const stack = resolveStack(style.modifiers, modifiers);
     // Text shaped on its own, in the paragraph's style, or in a run's.
     const styleRun = { font: style.font, fontSize: style.fontSize, leading: leadingOf(style.leading, style.fontSize) };
-    const shapeText = (text, run = styleRun) => shapeAt(
-      { text, style: { ...paragraph.style, font: run.font, fontSize: run.fontSize } }, style, shape, run.font === style.font,
+    const shapeText = (text, run = styleRun) => shapeSpan(
+      text, 0, text.length, scriptRuns(text), { ...paragraph.style, font: run.font, fontSize: run.fontSize }, style, shape,
+      run.font === style.font,
     ).map((item) => ({ ...item, leading: run.leading }));
     // The width of some text in the paragraph's style, for hooks that need to
     // know whether something fits.
@@ -107,7 +128,7 @@ export function compose(story, frame, options) {
       return measured.get(text);
     };
     const nextText = story.paragraphs[paragraphIndex + 1]?.text ?? null;
-    const base = { paragraphIndex, text: paragraph.text, nextText, style, frame, state, measure };
+    const base = { paragraphIndex, text: paragraph.text, nextText, style, frame: paragraphFrame, state, measure };
 
     // Modifiers may restyle the paragraph's runs before it's shaped. Each gets
     // the runs before it, covering the text, as copies.
@@ -116,9 +137,10 @@ export function compose(story, frame, options) {
       given = coverRuns(paragraph.text, hook(given.map((run) => ({ ...run })), base, params) ?? given, style);
     });
     const runs = given.map(resolveRun);
-    const items = shapeRuns(paragraph, runs, style, shape, given);
+    const scripts = scriptRuns(paragraph.text);
+    const items = shapeRuns(paragraph, runs, scripts, style, shape, given);
     const spaceWidth = spaceWidthsOf(usesLetterSpacing(style), runs, shapeText);
-    const candidates = breakCandidates(paragraph, items, runs, style, shapeText, hyphenate);
+    const candidates = breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyphenate);
     const widths = naturalWidths(items, style, spaceWidth);
     // An empty line's height is the paragraph end's run's.
     const endRun = runs[runs.length - 1];
@@ -133,7 +155,7 @@ export function compose(story, frame, options) {
     // previous paragraph's last line. On that line's row it starts in that
     // line's span, on any other row in its first.
     const firstHeight = items.length > 0 ? heightOf(items[0]) : endHeight;
-    const proposed = placeLine(frame, cursor, firstHeight, style).baseline;
+    const proposed = placeLine(paragraphFrame, cursor, firstHeight, style).baseline;
     let moved = proposed;
     callEach(stack, "firstBaseline", (hook, params) => {
       moved = hook(moved, paragraphCtx, params) ?? moved;
@@ -154,7 +176,7 @@ export function compose(story, frame, options) {
       const setupFor = (height) => {
         const key = `${height.ascent}|${height.leading}`;
         if (setups.has(key)) return setups.get(key);
-        const slot = placeLine(frame, after, height, style);
+        const slot = placeLine(paragraphFrame, after, height, style);
         let span = indented(slot.span, style.indents, lineIndex === 0);
 
         // Modifiers may narrow the span before the line is fitted. They see the
@@ -259,9 +281,56 @@ export function compose(story, frame, options) {
     callEach(stack, "paragraphEnd", (hook, params) =>
       results.push(hook(paragraphLines, ctx, params) ?? {}));
     state = Object.freeze(Object.assign({}, ...results));
+    for (const line of paragraphLines) {
+      line.direction = direction;
+      if (rtl) flipLine(line, axis);
+    }
   });
 
   return { lines, items: [] };
+}
+
+// The paragraph's direction: its style's, "ltr" by default; "auto" takes its
+// text's.
+function paragraphDirection(paragraph) {
+  const direction = paragraph.style.direction ?? "ltr";
+  return direction === "auto" ? directionOf(paragraph.text) : direction;
+}
+
+// The frame flipped around axis, its centre: what was its right edge is its
+// left. Wraps are still taken away where they are, so Wrap To's left and
+// right keep meaning the physical sides; ctx.frame shows them flipped.
+function mirrorFrame(frame, axis) {
+  return {
+    ...frame,
+    wraps: (frame.wraps ?? []).map((wrap) => ({ ...wrap, points: wrap.points.map(([x, y]) => [axis - x, y]) })),
+    side: { left: "right", right: "left" }[frame.side] ?? frame.side,
+    getSpans: (top, bandHeight) => flipSpans(frame.getSpans(top, bandHeight), axis),
+  };
+}
+
+// Spans flipped around axis, still in order from x0.
+function flipSpans(spans, axis) {
+  return spans.map(({ x0, x1 }) => ({ x0: axis - x1, x1: axis - x0 })).reverse();
+}
+
+// The cursor in the other direction's coordinates. The spans its row has
+// left go first, so a paragraph in the other direction takes the same spans
+// the next one in this direction would have.
+function flipCursor(cursor, axis) {
+  if (!cursor.spans) return cursor;
+  return { ...cursor, spans: flipSpans(cursor.spans.slice(cursor.spanIndex), axis), spanIndex: 0 };
+}
+
+function flipSlot(slot, axis) {
+  return { ...slot, spans: flipSpans(slot.spans, axis), spanIndex: Math.max(slot.spans.length - 1 - slot.spanIndex, 0) };
+}
+
+// A line set in flipped coordinates, flipped back: its items, span and pins.
+function flipLine(line, axis) {
+  for (const item of line.items) item.x = axis - item.x - (item.drawnWidth ?? item.width);
+  line.span = { x0: axis - line.span.x1, x1: axis - line.span.x0 };
+  for (const pin of line.pins) pin.x = axis - pin.x;
 }
 
 // The span less the paragraph's indents, the first line's too if first.
@@ -653,12 +722,12 @@ function widthAxisOf(style) {
 // those two ends. That needs the same glyphs at every width; if they differ,
 // the items get no range and the axis stays at desired. The axis applies
 // only to text in the paragraph's own font (withAxis).
-function shapeAt(paragraph, style, shape, withAxis = true) {
+function shapeAt(segment, style, shape, withAxis = true) {
   const axis = withAxis ? style.widthAxis : null;
-  const items = shape(paragraph, axis ? { wdth: axis.desired } : undefined);
+  const items = shape(segment, axis ? { wdth: axis.desired } : undefined);
   if (axis && (axis.min < axis.desired || axis.max > axis.desired)) {
-    const narrow = shape(paragraph, { wdth: axis.min });
-    const wide = shape(paragraph, { wdth: axis.max });
+    const narrow = shape(segment, { wdth: axis.min });
+    const wide = shape(segment, { wdth: axis.max });
     const same = (other) => other.length === items.length && other.every((item, k) => item.gid === items[k].gid);
     if (same(narrow) && same(wide)) {
       items.forEach((item, k) => { item.widthRange = { min: narrow[k].width, max: wide[k].width }; });
@@ -715,22 +784,43 @@ export function leadingOf(leading, fontSize) {
 // An anchored object's character, as InDesign's: the object is set where it is.
 export const OBJECT_CHARACTER = "\uFFFC";
 
+// text[start, end) in one run's font and size (runStyle): a segment for each
+// script run, shaped in its script and direction, with the text around it as
+// context, so letters join across the segment's ends. Items are in logical
+// order, char an index into text, each with its script.
+function shapeSpan(text, start, end, scripts, runStyle, style, shape, withAxis) {
+  const items = [];
+  for (const run of scripts) {
+    const from = Math.max(run.start, start);
+    const to = Math.min(run.end, end);
+    if (from >= to) continue;
+    const segment = {
+      text: text.slice(from, to),
+      style: runStyle,
+      direction: isRtlScript(run.script) ? "rtl" : run.script === "Zyyy" ? style.direction : "ltr",
+      script: run.script,
+      language: style.language,
+      context: { text, start: from },
+    };
+    for (const item of shapeAt(segment, style, shape, withAxis)) items.push({ ...item, char: item.char + from, script: run.script });
+  }
+  return items;
+}
+
 // The paragraph's items: each run shaped on its own, in its font and size,
 // so nothing is kerned across a run's boundary. Items carry their run's
 // leading, and char indexes the paragraph's text. An anchored object's
 // character is a box item, from paragraph.objects; the text on each side of
 // it is shaped on its own. given: the runs before their leading was resolved,
 // for whether it's auto.
-function shapeRuns(paragraph, runs, style, shape, given) {
+function shapeRuns(paragraph, runs, scripts, style, shape, given) {
   return runs.flatMap((run, r) => {
     if (run.end === run.start) return [];
     const runStyle = { ...paragraph.style, font: run.font, fontSize: run.fontSize };
     const items = [];
     const shapeText = (start, end) => {
-      if (end === start) return;
-      const text = paragraph.text.slice(start, end);
-      for (const item of shapeAt({ text, style: runStyle }, style, shape, run.font === style.font)) {
-        items.push({ ...item, char: item.char + start, leading: run.leading });
+      for (const item of shapeSpan(paragraph.text, start, end, scripts, runStyle, style, shape, run.font === style.font)) {
+        items.push({ ...item, leading: run.leading });
       }
     };
     let start = run.start;
@@ -789,7 +879,7 @@ function usesGlyphExpansions({ glyphScaling: { min, desired, max }, widthAxis })
 // paragraph's settings allow, and at the paragraph end. Each candidate is
 // { end, kind, char, penalty, pre }: the line takes the items before end, then
 // pre (the hyphen); char is where the next line starts in the text.
-function breakCandidates(paragraph, items, runs, style, shapeText, hyphenate) {
+function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyphenate) {
   const { text } = paragraph;
   const charAt = (end) => (end < items.length ? items[end].char : text.length);
   const candidates = [];
@@ -828,9 +918,11 @@ function breakCandidates(paragraph, items, runs, style, shapeText, hyphenate) {
       while (lastWord > 0 && !letter.test(text[lastWord - 1])) lastWord--;
       while (lastWord > 0 && letter.test(text[lastWord - 1])) lastWord--;
     }
+    // No hyphen between letters that join.
+    const joined = (k) => isJoiningScript(scripts.find((r) => r.start < k && k <= r.end)?.script);
     for (const k of hyphenate(text)) {
       const j = itemAt.get(k);
-      if (j === undefined || k > lastWord || !hyphenAllowed(text, k, settings)) continue;
+      if (j === undefined || k > lastWord || joined(k) || !hyphenAllowed(text, k, settings)) continue;
       const run = runs.find((r) => r.start < k && k <= r.end);
       candidates.push({ end: j, kind: "hyphen", char: k, penalty: settings.penalty, pre: [hyphenIn(run)] });
     }
@@ -907,14 +999,17 @@ function wordSpaces(items, { wordSpacing: { min, desired, max } }) {
   });
 }
 
-// Between two letters that aren't in one cluster (a base and its mark).
-// Each in the unit of the letter before it: its font's space width.
+// Between two letters that aren't in one cluster (a base and its mark), and
+// not both in a script whose letters join (Arabic), where spacing would
+// break the joins. Each in the unit of the letter before it: its font's
+// space width.
 function letterSpaces(items, { letterSpacing: { min, desired, max } }, spaceWidth, leadLength) {
   const expansions = [];
   for (let k = 0; k + 1 < items.length; k++) {
     const [a, b] = [items[k], items[k + 1]];
     if (a.isSpace || b.isSpace || b.width === 0 || (a.char === b.char && b.char >= 0)) continue;
     if (a.kind === "box" || b.kind === "box") continue; // an anchored object isn't a letter
+    if (isJoiningScript(a.script) && isJoiningScript(b.script)) continue;
     if (k === leadLength - 1) continue; // the lead's own space follows it
     const unit = spaceWidth(a);
     expansions.push({

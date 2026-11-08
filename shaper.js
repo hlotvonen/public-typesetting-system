@@ -67,33 +67,70 @@ export function variationKey(variations) {
   return Object.keys(variations).sort().map((tag) => `${tag}=${round(variations[tag])}`).join(",");
 }
 
+// Shapes a segment: text in one font, size, script and direction.
+//
+// segment = {
+//   text, style: { font, fontSize },
+//   direction,  // "ltr" | "rtl"; HarfBuzz guesses if left out
+//   script,     // ISO 15924, e.g. "Arab"; guessed if left out or "Zzzz"
+//   language,   // BCP 47, e.g. "ar"; HarfBuzz's default if left out
+//   context,    // optional { text, start }: the text the segment is part of
+//               // and where it starts in it, so letters join across the
+//               // segment's ends (Arabic split by a font or size change)
+// }
 // variations: axis values to shape at, e.g. { wdth: 80 }; the font's
 // defaults if left out.
-export function shape(paragraph, variations) {
-  const { text, style: { font, fontSize } } = paragraph;
+//
+// Items come in logical order, char an index into segment.text, whatever
+// the direction. dx and dy, in points, move a glyph from its pen position
+// (y up): HarfBuzz's offsets, which place marks on their base. In right to
+// left text HarfBuzz gives each mark before its base, positioned from the
+// base's left edge; reversed into logical order the mark follows its base,
+// and set right to left it lands at that edge again.
+export function shape(segment, variations) {
+  const { text, style: { font, fontSize }, direction, script, language, context } = segment;
   const buffer = new hb.Buffer();
-  buffer.addText(text); // UTF-16, so clusters are indices into text
-  buffer.guessSegmentProperties();
+  const offset = context ? context.start : 0;
+  // UTF-16, so clusters are indices into the text given.
+  if (context) buffer.addText(context.text, offset, text.length);
+  else buffer.addText(text);
+  if (direction) buffer.setDirection(direction === "rtl" ? hb.Direction.RTL : hb.Direction.LTR);
+  if (script && script !== "Zzzz" && script !== "Zyyy") buffer.setScript(script);
+  if (language) buffer.setLanguage(language);
+  buffer.guessSegmentProperties(); // whatever wasn't set
   hb.shape(font.instance(variations), buffer);
 
-  // One font and size per paragraph for now; items carry their own so mixed
-  // runs need no change downstream.
-  const positions = buffer.getGlyphPositions();
+  let infos = buffer.getGlyphInfos();
+  let positions = buffer.getGlyphPositions();
+  // Visual order for right to left text: clusters descend.
+  const rtl = direction ? direction === "rtl" : infos.length > 1 && infos[0].cluster > infos[infos.length - 1].cluster;
+  if (rtl) {
+    infos = infos.reverse();
+    positions = positions.reverse();
+  }
+
+  // One font and size per segment; items carry their own so mixed runs need
+  // no change downstream.
   const scale = fontSize / font.upem;
   const ascent = font.ascender * fontSize;
   const descent = -font.descender * fontSize;
-  return buffer.getGlyphInfos().map((info, index) => ({
-    kind: "glyph",
-    gid: info.codepoint,
-    char: info.cluster,
-    font,
-    size: fontSize,
-    width: positions[index].xAdvance * scale,
-    ascent,
-    descent,
-    isSpace: SPACE.test(text[info.cluster]),
-    variations: variations ?? null,
-    scaleX: 1,
-    x: 0,
-  }));
+  return infos.map((info, index) => {
+    const char = info.cluster - offset;
+    const { xAdvance, xOffset, yOffset } = positions[index];
+    return {
+      kind: "glyph",
+      gid: info.codepoint,
+      char,
+      font,
+      size: fontSize,
+      width: xAdvance * scale,
+      ascent,
+      descent,
+      isSpace: SPACE.test(text[char]),
+      variations: variations ?? null,
+      scaleX: 1,
+      x: 0,
+      ...(xOffset || yOffset ? { dx: xOffset * scale, dy: yOffset * scale } : {}),
+    };
+  });
 }

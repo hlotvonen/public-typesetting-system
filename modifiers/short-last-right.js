@@ -1,6 +1,8 @@
-// A paragraph's last line flush right if it's short, less than Shorter than
-// of the span's width (half, at 50%), and flush left otherwise. Other lines
-// are left to the rest of the stack.
+// A paragraph's last line flush to the end if it's short, less than Shorter
+// than of the span's width (half, at 50%), and flush to the start otherwise:
+// right and left in left-to-right text, left and right in right-to-left.
+// Other lines are left to the rest of the stack. The id keeps its old name,
+// as documents keep stacks by id.
 //
 // Put it above other modifiers that align lines, such as Center: the first
 // align in the stack wins. The line's width is at natural spacing, as align
@@ -8,7 +10,7 @@
 // with Last line too on in Semi or Soft justify, theirs hold it.
 export default {
   id: "short-last-right",
-  name: "Short last line right",
+  name: "Short last line to end",
 
   params: {
     shorter: { type: "number", default: 50, min: 0, max: 100, step: 5, label: "Shorter than (% of width)" },
