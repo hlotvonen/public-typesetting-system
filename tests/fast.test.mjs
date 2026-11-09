@@ -128,3 +128,32 @@ test("which stacks the fast path takes", () => {
   const twice = [{ modifier: registry.justify, params: {} }, { modifier: registry.justify, params: { lastLine: true } }];
   assert.equal(fastEffect(twice), null, "two modifiers that pin");
 });
+
+test("a breakPenalty hook that reads the line number: nodes aren't merged, the lines are those of full nodes", () => {
+  // Penalizes breaks on even lines, so line numbers matter, where kashida
+  // and wide word spacing let paths of different lengths meet at a break.
+  const even = { id: "even", breakPenalty: (candidate, ctx) => (ctx.lineIndex % 2 === 0 ? 300 : 0) };
+  const style = {
+    font: naskh, fontSize: 12, leading: 15, direction: "rtl", composer: "paragraph", modifiers: [M("justify"), M("even")],
+    kashida: { enabled: true, max: 7 }, wordSpacing: { min: 0.8, desired: 1, max: 4 },
+  };
+  const set = (fast, stats) => compose({ paragraphs: [{ text: long(SAMPLES.arabic.text), style }] }, createFrame(0, 0, 200, 1e5),
+    { shape, bidi, modifiers: { ...registry, even }, fast, stats }).lines.map((line) => [line.end, line.baseline, line.cost]);
+  const stats = {};
+  assert.deepEqual(set(true, stats), set(false));
+  assert.ok(stats.fast > 0);
+});
+
+test("text wrap: rows differ, so nodes keep their rows, and the lines are the general path's", () => {
+  const text = long(SAMPLES.english.text);
+  const style = { font: garamond, fontSize: 12, leading: 15, composer: "paragraph", modifiers: [M("justify")] };
+  const frame = createFrame(0, 0, 250, 1e5, { wraps: [{ points: ellipse(125, 200, 60, 120), offset: 6 }] });
+  const set = (fast) => compose({ paragraphs: [{ text, style }] }, frame, { shape, hyphenate, bidi, modifiers: registry, fast })
+    .lines.map((line) => [line.end, line.baseline, line.span.x0, line.cost]);
+  assert.deepEqual(set(true), set(false));
+});
+
+function long(text) {
+  const joined = text.split("\n").filter(Boolean).join(" ");
+  return `${joined} ${joined} ${joined}`;
+}
