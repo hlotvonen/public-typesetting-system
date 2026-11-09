@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <tuple>
 
@@ -18,7 +19,9 @@
 namespace
 {
 	/** The order in which justification uses its means, as in InDesign:
-		word spaces, letter spacing, the width axis, then glyph scaling. */
+		kashida, word spaces, letter spacing, the width axis, then glyph
+		scaling. As engine.js's PRIORITY. */
+	const int kPriorityKashida = -1;
 	const int kPrioritySpace = 0;
 	const int kPriorityLetter = 1;
 	const int kPriorityWidth = 2;
@@ -36,6 +39,10 @@ namespace
 		than the best at the same break: more than the paragraph's own state
 		can ever win back. As engine.js. */
 	const double kPruneMargin = kAdjacentDemerits + kDoubleHyphenDemerits + kFinalHyphenDemerits;
+	/** And keeps at most this many nodes at each break, the best: a
+		heuristic, as engine.js's MAX_NODES, which keeps a paragraph whose
+		lines' state multiplies its nodes (kashida, line state) bounded. */
+	const size_t kMaxNodes = 8;
 
 	/** Sum of item widths, with each expansion at its natural width, trailing
 		spaces excluded. */
@@ -100,7 +107,7 @@ namespace
 		{
 			const UtxSolverItem& a = items[k];
 			const UtxSolverItem& b = items[k + 1];
-			if (a.isSpace || b.isSpace || a.isBox || b.isBox || b.width == 0.0 || k == leadLength - 1)
+			if (a.isSpace || b.isSpace || a.isBox || b.isBox || b.width == 0.0 || k == leadLength - 1 || (a.joining && b.joining))
 			{
 				continue;
 			}
@@ -146,6 +153,33 @@ namespace
 			limit.shrink = item.width * std::max(glyphScaling.desired - glyphScaling.min, 0.0);
 			limit.stretch = item.width * std::max(glyphScaling.max - glyphScaling.desired, 0.0);
 			e.limits.more.push_back(limit);
+			expansions.push_back(e);
+		}
+		return expansions;
+	}
+
+	/** A kashida before each item that may take one (UtxSolverItem::kashida),
+		if the item before it is on the line too: nothing at first, stretching
+		up to max ems of the letter's size, before word spaces do. engine.js's
+		kashidas. */
+	std::vector<UtxExpansion> Kashidas(const std::vector<UtxSolverItem>& items, const UtxKashida& kashida, int leadLength)
+	{
+		std::vector<UtxExpansion> expansions;
+		for (int k = leadLength + 1; k < static_cast<int>(items.size()); k++)
+		{
+			if (!items[k].kashida || items[k].charIndex < 0)
+			{
+				continue;
+			}
+			UtxExpansion e;
+			e.after = k - 1;
+			e.count = 0;
+			e.kind = UtxExpansion::kKashida;
+			e.priority = kPriorityKashida;
+			e.em = items[k].size;
+			// None with the paragraph's kashida off, unless a modifier gives it one.
+			e.limits.set = true;
+			e.limits.stretch = kashida.enabled ? kashida.max * items[k].size : 0.0;
 			expansions.push_back(e);
 		}
 		return expansions;
@@ -558,6 +592,12 @@ UtxSolverLine UtxMakeLine(const std::vector<UtxSolverItem>& items, const UtxSpan
 		const std::vector<UtxExpansion> glyphs = GlyphExpansions(line.items, justification.glyphScaling);
 		line.expansions.insert(line.expansions.end(), glyphs.begin(), glyphs.end());
 	}
+	{
+		// At every kashida point, as the demo makes them: with the
+		// paragraph's kashida off, they stretch only if a modifier says so.
+		const std::vector<UtxExpansion> kashidas = Kashidas(line.items, justification.kashida, line.lead);
+		line.expansions.insert(line.expansions.end(), kashidas.begin(), kashidas.end());
+	}
 	line.span = span;
 	line.naturalWidth = NaturalWidth(line.items, line.expansions);
 	return line;
@@ -577,6 +617,18 @@ double UtxFirstBaseline(const UtxModifierStack& stack, double proposed, const Ut
 	return baseline;
 }
 
+bool UtxDirectionOf(const UtxModifierStack& stack, const UtxLineContext& ctx, UtxParagraphDirection& direction)
+{
+	for (const std::shared_ptr<const UtxModifier>& modifier : stack)
+	{
+		if (modifier->Direction(direction, ctx))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool UtxLeadOf(const UtxModifierStack& stack, const UtxLineContext& ctx, UtxLead& lead)
 {
 	for (const std::shared_ptr<const UtxModifier>& modifier : stack)
@@ -590,6 +642,181 @@ bool UtxLeadOf(const UtxModifierStack& stack, const UtxLineContext& ctx, UtxLead
 		}
 	}
 	return false;
+}
+
+std::vector<int> UtxLineLevels(const UtxSolverLine& line, const UtxParagraphLevels& levels)
+{
+	const std::vector<UtxSolverItem>& items = line.items;
+	const int count = static_cast<int>(items.size());
+	const int base = levels.level;
+	int visibleEnd = count;
+	while (visibleEnd > 0 && items[visibleEnd - 1].isSpace)
+	{
+		visibleEnd--;
+	}
+	const auto known = [&levels](int charIndex)
+	{
+		return charIndex >= 0 && charIndex < static_cast<int>(levels.levels.size());
+	};
+	std::vector<int> level(count, -1);
+	for (int k = 0; k < count; k++)
+	{
+		const int c = items[k].charIndex;
+		if (known(c))
+		{
+			level[k] = levels.levels[c];
+		}
+		else if (k < line.lead || (k >= visibleEnd - line.tail && k < visibleEnd))
+		{
+			level[k] = base;
+		}
+	}
+	for (int k = 0; k < count; k++)
+	{
+		if (level[k] < 0)
+		{
+			level[k] = k > 0 ? level[k - 1] : base;
+		}
+	}
+	for (int k = count - 1; k >= 0; k--)
+	{
+		const int c = items[k].charIndex;
+		const bool trailing = known(c) && c < static_cast<int>(levels.trailing.size()) && levels.trailing[c];
+		if (!items[k].isSpace && !trailing)
+		{
+			break;
+		}
+		level[k] = base;
+	}
+	return level;
+}
+
+std::vector<int> UtxVisualOrder(const std::vector<int>& level, int base)
+{
+	int highest = base;
+	for (int value : level)
+	{
+		highest = std::max(highest, value);
+	}
+	if (highest == base)
+	{
+		return {};
+	}
+	std::vector<int> order(level.size());
+	for (size_t k = 0; k < order.size(); k++)
+	{
+		order[k] = static_cast<int>(k);
+	}
+	for (int at = highest; at > base; at--)
+	{
+		for (size_t v = 0; v < order.size(); v++)
+		{
+			if (level[order[v]] < at)
+			{
+				continue;
+			}
+			size_t end = v;
+			while (end + 1 < order.size() && level[order[end + 1]] >= at)
+			{
+				end++;
+			}
+			std::reverse(order.begin() + v, order.begin() + end + 1);
+			v = end;
+		}
+	}
+	return order;
+}
+
+bool UtxSolveVisually(const UtxSolverLine& line, const std::vector<UtxPinGroup>& groups, bool isLastLine,
+					  const std::vector<int>& order, const std::vector<int>& level, UtxSolution& solution)
+{
+	const int count = static_cast<int>(order.size());
+	std::vector<int> at(count);
+	for (int v = 0; v < count; v++)
+	{
+		at[order[v]] = v;
+	}
+	UtxSolverLine visual = line;
+	for (int v = 0; v < count; v++)
+	{
+		visual.items[v] = line.items[order[v]];
+	}
+	for (UtxExpansion& e : visual.expansions)
+	{
+		int after = 0;
+		if (e.count > 0)
+		{
+			int first = count;
+			int last = -1;
+			for (int j = 1; j <= e.count; j++)
+			{
+				first = std::min(first, at[e.after + j]);
+				last = std::max(last, at[e.after + j]);
+			}
+			if (last - first + 1 != e.count)
+			{
+				return false;
+			}
+			after = first - 1;
+		}
+		else if (e.after < 0)
+		{
+			after = -1;
+		}
+		else if (e.after + 1 >= count)
+		{
+			after = at[e.after];
+		}
+		else
+		{
+			const int k = e.after;
+			const int next = e.after + 1;
+			if (std::abs(at[k] - at[next]) == 1)
+			{
+				after = std::min(at[k], at[next]);
+			}
+			else
+			{
+				const int low = level[k] <= level[next] ? k : next;
+				const int high = level[k] <= level[next] ? next : k;
+				after = at[high] > at[low] ? at[low] : at[low] - 1;
+			}
+		}
+		e.after = after;
+	}
+	// Item pins by their items' places on the page; back to the items after.
+	std::vector<UtxPinGroup> visualGroups = groups;
+	for (UtxPinGroup& group : visualGroups)
+	{
+		for (UtxPin& pin : group)
+		{
+			if (pin.at == UtxPin::kItem && pin.index >= 0 && pin.index < count)
+			{
+				pin.index = at[pin.index];
+			}
+		}
+	}
+	solution = UtxSolve(visual, visualGroups, isLastLine);
+	std::vector<double> xs(count, 0.0);
+	for (int k = 0; k < count && at[k] < static_cast<int>(solution.xs.size()); k++)
+	{
+		xs[k] = solution.xs[at[k]];
+	}
+	solution.xs = xs;
+	const auto back = [&order, count](std::vector<UtxPin>& pins)
+	{
+		for (UtxPin& pin : pins)
+		{
+			if (pin.at == UtxPin::kItem && pin.index >= 0 && pin.index < count)
+			{
+				pin.index = order[pin.index];
+			}
+		}
+	};
+	back(solution.kept);
+	back(solution.dropped);
+	solution.visual = true;
+	return true;
 }
 
 UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine& line, const UtxLineContext& given,
@@ -622,7 +849,17 @@ UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine
 	{
 		modifier->Pins(glued, ctx, groups);
 	}
-	evaluation.solution = UtxSolve(glued, groups, ctx.isLastLine);
+	bool solved = false;
+	if (ctx.levels != nullptr)
+	{
+		const std::vector<int> level = UtxLineLevels(glued, *ctx.levels);
+		const std::vector<int> order = UtxVisualOrder(level, ctx.levels->level);
+		solved = !order.empty() && UtxSolveVisually(glued, groups, ctx.isLastLine, order, level, evaluation.solution);
+	}
+	if (!solved)
+	{
+		evaluation.solution = UtxSolve(glued, groups, ctx.isLastLine);
+	}
 	evaluation.fits = evaluation.solution.feasible;
 	if (candidate != nullptr)
 	{
@@ -877,16 +1114,23 @@ std::vector<UtxBreak> UtxBreakParagraph(const UtxParagraph& paragraph)
 	{
 		const int position = at->first;
 		NodesAt& here = at->second;
-		double best = kUtxInfinity;
+		// The best kMaxNodes, within kPruneMargin of the best. A node in a
+		// slot left empty here has its parent's demerits and doesn't count.
+		std::vector<double> ranked;
 		for (const NodesAt::value_type& entry : here)
 		{
-			best = std::min(best, all[entry.second].demerits);
+			ranked.push_back(all[entry.second].demerits);
 		}
+		std::sort(ranked.begin(), ranked.end());
+		const double best = ranked.empty() ? kUtxInfinity : ranked.front();
+		const double worst = std::min(best + kPruneMargin, ranked.size() > kMaxNodes ? ranked[kMaxNodes - 1] : kUtxInfinity);
+		size_t kept = 0;
 		for (NodesAt::iterator n = here.begin(); n != here.end(); ++n)
 		{
 			const int index = n->second;
 			const Node node = all[index];
-			if (node.demerits > best + kPruneMargin)
+			const bool skipped = node.previous >= 0 && all[node.previous].position == position;
+			if (node.demerits > worst || (!skipped && kept++ >= kMaxNodes))
 			{
 				continue;
 			}
@@ -930,6 +1174,9 @@ std::vector<UtxBreak> UtxBreakParagraph(const UtxParagraph& paragraph)
 						 node.demerits + demerits, index, line.slot, at, line.span});
 			}
 		}
+		// The lines from this position are done with; keep memory bounded.
+		shared.erase(shared.begin(), shared.lower_bound(std::make_tuple(position + 1, std::numeric_limits<int>::min(),
+																		  std::numeric_limits<int>::min(), false, UtxState())));
 	}
 
 	int best = -1;

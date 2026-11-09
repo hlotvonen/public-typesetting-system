@@ -57,6 +57,15 @@ struct UtxSolverItem
 	/** Its font's space width, the unit letter spacing after it is measured
 		in (UtxMakeLine); the solver doesn't read it. */
 	double unit = 0.0;
+	/** Its font size in points, the em kashida's limit is in (UtxMakeLine);
+		the solver doesn't read it. */
+	double size = 0.0;
+	/** A letter in a joining script (Arabic): no letter spacing between two
+		of them (UtxMakeLine). The solver doesn't read it. */
+	bool joining = false;
+	/** A kashida may go before it: it starts a letter at a kashida point
+		(UtxKashidaPoints), not inside a ligature. The solver doesn't read it. */
+	bool kashida = false;
 };
 
 /** One way an expansion may change, after its primary one. */
@@ -83,9 +92,9 @@ struct UtxExpansionLimits
 struct UtxExpansion
 {
 	/** A word space, letter spacing, a glyph's own; a word space a modifier
-		took for one between sentences; fixed space after a line's lead. The
-		solver doesn't read it. */
-	enum Kind { kSpace, kLetter, kGlyph, kSentence, kIndent };
+		took for one between sentences; fixed space after a line's lead; a
+		lengthened Arabic join. The solver doesn't read it. */
+	enum Kind { kSpace, kLetter, kGlyph, kSentence, kIndent, kKashida };
 
 	int after = 0;
 	int count = 0;
@@ -98,6 +107,9 @@ struct UtxExpansion
 	/** May stretch past its stretch, as TeX's glue does. */
 	bool overstretch = false;
 	UtxExpansionLimits limits;
+	/** A kashida's letter's size in points, which a modifier gives it a
+		limit in ems by (Justify's Kashida); 0 for others. The solver doesn't read it. */
+	double em = 0.0;
 };
 
 /** A point of the line pinned to an x. */
@@ -150,6 +162,10 @@ struct UtxSolverLine
 	/** Items at its start that a modifier set (LineStart), not the text's;
 		the solver doesn't read it. */
 	int lead = 0;
+	/** Items a modifier set at its end (LineStart's text at "end"), after
+		its last visible item, before trailing spaces; the solver doesn't
+		read it. */
+	int tail = 0;
 	/** Its baseline, for modifiers: the wax line's composition y in InDesign. */
 	double baseline = 0.0;
 };
@@ -180,6 +196,8 @@ struct UtxSolution
 	UtxCost cost;
 	/** TeX's class: 0 tight, 1 decent, 2 loose, 3 very loose. */
 	int fitness = 1;
+	/** Solved in the order its items read on the page (UtxSolveVisually). */
+	bool visual = false;
 };
 
 /** One space expansion per run of spaces between the first and last visible

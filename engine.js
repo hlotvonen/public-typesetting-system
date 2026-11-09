@@ -109,9 +109,21 @@ export function compose(story, frame, options) {
   let cursorRtl = false;
 
   story.paragraphs.forEach((paragraph, paragraphIndex) => {
-    // Bidi levels, each UTF-16 unit's (null without options.bidi), and the
+    // The direction asked for: the paragraph's, unless a modifier's
+    // direction hook says otherwise, the earliest that does. Then bidi
+    // levels, each UTF-16 unit's (null without options.bidi), and the
     // paragraph's own level, which decides its direction.
-    const asked = paragraph.style.direction ?? "ltr";
+    const stack = resolveStack(paragraph.style.modifiers, modifiers);
+    let asked = paragraph.style.direction ?? "ltr";
+    let directed = false;
+    callEach(stack, "direction", (hook, params) => {
+      if (directed) return;
+      const value = hook({ paragraphIndex, text: paragraph.text, style: paragraph.style, state }, params);
+      if (value === "ltr" || value === "rtl" || value === "auto") {
+        asked = value;
+        directed = true;
+      }
+    });
     const bidiLevels = bidi ? bidi.levels(paragraph.text, asked) : null;
     const direction = bidiLevels ? (bidiLevels.level % 2 ? "rtl" : "ltr")
       : asked === "auto" ? directionOf(paragraph.text) : asked;
@@ -138,7 +150,6 @@ export function compose(story, frame, options) {
       hyphenation: { ...DEFAULT_HYPHENATION, ...paragraph.style.hyphenation },
       indents: rtl ? { ...indents, left: indents.right, right: indents.left } : indents,
     };
-    const stack = resolveStack(style.modifiers, modifiers);
     // Text shaped on its own, in the paragraph's style, or in a run's.
     const styleRun = { font: style.font, fontSize: style.fontSize, leading: leadingOf(style.leading, style.fontSize) };
     const shapeText = (text, run = styleRun) => shapeSpan(
@@ -170,7 +181,9 @@ export function compose(story, frame, options) {
     const spaceWidth = spaceWidthsOf(usesLetterSpacing(style), runs, shapeText);
     const candidates = breakCandidates(paragraph, items, runs, info.scripts, style, shapeText, hyphenate);
     const widths = naturalWidths(items, style, spaceWidth);
-    const kashidaAt = style.kashida.enabled ? kashidaItems(info.text, items) : new Set();
+    // Kashida points, even with the paragraph's kashida off, as a modifier
+    // may turn it on (Justify's Kashida).
+    const kashidaAt = kashidaItems(info.text, items);
     // The tatweel a kashida is drawn with, in an item's font and size.
     const tatweels = new Map();
     const tatweelOf = (item) => {
@@ -1291,14 +1304,18 @@ function letterSpaces(items, { letterSpacing: { min, desired, max } }, spaceWidt
 // A kashida before each item kashidaAt names (by its index in the
 // paragraph's items), if it and the item before it are on the line: nothing
 // at first, stretching up to the style's max, in ems of the letter's size,
-// before word spaces do.
+// before word spaces do. With the style's kashida off, its limit is 0, unless
+// a modifier gives it one (Justify's Kashida).
 function kashidas(items, leadLength, start, end, kashidaAt, style) {
   const expansions = [];
   for (let k = leadLength + 1; k < leadLength + end - start; k++) {
     if (!kashidaAt.has(start + k - leadLength)) continue;
     expansions.push({
       after: k - 1, count: 0, kind: "kashida", natural: 0, shrink: 0, stretch: 0, priority: PRIORITY.kashida,
-      limits: { shrink: 0, stretch: style.kashida.max * items[k].size },
+      // Its letter's size, which a modifier gives a limit in ems by; and the
+      // paragraph's own limit, none with its kashida off.
+      em: items[k].size,
+      limits: { shrink: 0, stretch: style.kashida.enabled ? style.kashida.max * items[k].size : 0 },
     });
   }
   return expansions;

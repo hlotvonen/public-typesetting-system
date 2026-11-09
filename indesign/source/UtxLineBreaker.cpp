@@ -211,12 +211,14 @@ namespace
 	/** Asks the tiler for a row for a line with these metrics, from yPosition
 		in the parcel. At the top of a parcel the tiler may answer with the
 		parcel's own first baseline metric: asks again with it.
+		@param rightToLeft IN kTrue for a right-to-left paragraph, whose text
+			fills the tiles from the right: row.tiles are then in that order.
 		@return kFalse if the tiler gives no tiles.
 	*/
 	bool16 GetRow(IParagraphComposer::RecomposeHelper* helper, const LineMetrics& metrics,
 				  const PMReal& indentLeft, const PMReal& indentRight, Text::GridAlignmentMetric gridAlignment,
 				  TextIndex start, ParcelKey parcelKey, const PMReal& yPosition,
-				  Text::FirstLineOffsetMetric topMetric, Row& row)
+				  Text::FirstLineOffsetMetric topMetric, bool16 rightToLeft, Row& row)
 	{
 		const PMReal height = metrics.Get(Text::kFLOLeading);
 		PMReal topHeight = metrics.Get(topMetric);
@@ -255,6 +257,11 @@ namespace
 			return kFalse;
 		}
 		row.tiles = MakeTiles(rects, leftMargin, rightMargin, indentLeft, indentRight);
+		if (rightToLeft)
+		{
+			// Text fills a right-to-left paragraph's tiles from the right.
+			std::reverse(row.tiles.begin(), row.tiles.end());
+		}
 		row.top = rects[0].Top();
 		row.bottom = rects[0].Bottom();
 		row.parcelKey = parcelKey;
@@ -544,13 +551,16 @@ namespace
 		TextIndex paragraphEnd;
 		/** kTrue if start is the paragraph's start. */
 		bool16 firstLine;
-		/** The line at start: its left indent and grid alignment. */
+		/** The line at start: its indents and grid alignment. The first
+			line's indent is on its start side: the right in a right-to-left
+			paragraph. */
 		PMReal indentLeft;
+		PMReal indentRight;
 		Text::GridAlignmentMetric gridAlignment;
 		/** The paragraph's other lines. */
 		PMReal indentLeftBody;
+		PMReal indentRightBody;
 		Text::GridAlignmentMetric gridAlignmentBody;
-		PMReal indentRight;
 		UtxParagraphSettings settings;
 		ParcelKey parcelKey;
 		PMReal yPosition;
@@ -581,12 +591,10 @@ namespace
 		}
 		start.firstLine = (start.start == helper->GetParagraphStart());
 		start.indentLeftBody = compositionStyle->IndentLeftBody();
+		start.indentRightBody = compositionStyle->IndentRightBody();
 		start.indentLeft = start.indentLeftBody;
-		if (start.firstLine)
-		{
-			start.indentLeft += compositionStyle->IndentLeftFirst();
-		}
-		start.indentRight = compositionStyle->IndentRightBody();
+		start.indentRight = start.indentRightBody;
+		const PMReal firstLineIndent = compositionStyle->IndentLeftFirst();
 		start.gridAlignment = GetGridAlignment(drawingStyle, start.firstLine);
 		start.gridAlignmentBody = GetGridAlignment(drawingStyle, kFalse);
 		start.parcelKey = helper->GetStartingParcelKey();
@@ -597,6 +605,12 @@ namespace
 									 start.paragraphEnd, frame, start.settings))
 		{
 			return kFalse;
+		}
+		// The first line's indent is at the side the paragraph starts: its
+		// direction, InDesign's or a Direction modifier's.
+		if (start.firstLine)
+		{
+			(start.settings.style.rtl ? start.indentRight : start.indentLeft) += firstLineIndent;
 		}
 
 		start.topMetric = Text::kFLOLeading;
@@ -790,7 +804,7 @@ bool16 UtxLineBreaker::Recompose(IParagraphComposer::RecomposeHelper* helper)
 		{
 			// Ask for tiles as tall as the line.
 			if (!GetRow(helper, metrics, start.indentLeft, start.indentRight, start.gridAlignment,
-						start.start, parcelKey, yPosition, topMetric, row))
+						start.start, parcelKey, yPosition, topMetric, start.settings.style.rtl, row))
 			{
 				UtxLog("UtxLineBreaker: no tiles at %d\n", start.start);
 				break;
@@ -944,10 +958,10 @@ bool16 UtxLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 		node.firstSlot = static_cast<int>(rowOfSlot.size());
 		const bool16 first = parent < 0;
 		if (static_cast<int32>(rows.size()) < kMaxRows &&
-			GetRow(helper, asked, first ? start.indentLeft : start.indentLeftBody, start.indentRight,
+			GetRow(helper, asked, first ? start.indentLeft : start.indentLeftBody, first ? start.indentRight : start.indentRightBody,
 				   first ? start.gridAlignment : start.gridAlignmentBody, start.start,
 				   first ? start.parcelKey : rows[parent].row.parcelKey, first ? start.yPosition : rows[parent].row.bottom,
-				   first ? start.topMetric : rows[parent].row.topMetric, node.row))
+				   first ? start.topMetric : rows[parent].row.topMetric, start.settings.style.rtl, node.row))
 		{
 			index = static_cast<int32>(rows.size());
 			rowOfSlot.insert(rowOfSlot.end(), node.row.tiles.size(), index);

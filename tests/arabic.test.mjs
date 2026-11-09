@@ -49,10 +49,10 @@ function shape({ text }) {
   }));
 }
 
-function set(text, { direction = "rtl", width = 100, modifiers = ["justify"], kashida = { enabled: true, max: 1 }, extra = {}, ...style } = {}) {
+function set(text, { direction = "rtl", width = 100, modifiers = ["justify"], kashida = { enabled: true, max: 1 }, extra = {}, params = {}, ...style } = {}) {
   const paragraphs = text.split("\n").map((t) => ({
     text: t,
-    style: { font, fontSize: 10, leading: 12, direction, kashida, modifiers: modifiers.map((id) => ({ id, enabled: true, params: {} })), ...style },
+    style: { font, fontSize: 10, leading: 12, direction, kashida, modifiers: modifiers.map((id) => ({ id, enabled: true, params })), ...style },
   }));
   return compose({ paragraphs }, createFrame(0, 0, width, 1000), { shape, modifiers: { ...registry, ...extra } }).lines;
 }
@@ -74,6 +74,15 @@ test("justified with kashida, word spaces stay as they are and the kashidas fill
   const off = set(TEXT, { width: 100, kashida: { enabled: false } });
   assert.ok(off.some((line) => line.meta.wordSpace > 1.01), "without kashida, word spaces stretch");
   assert.ok(off.every((line) => line.meta.kashida === undefined));
+});
+
+test("Justify's Kashida turns kashida on, up to that many ems, with the paragraph's off", () => {
+  const off = set(TEXT, { width: 100, kashida: { enabled: false } });
+  const on = set(TEXT, { width: 100, kashida: { enabled: false }, params: { kashida: 0.5 } });
+  assert.ok(off.every((line) => line.meta.kashida === undefined), "off without it");
+  assert.ok(on.some((line) => line.meta.kashida > 0), "on with it");
+  const [first] = set("سلام محمد كتاب", { width: 100, kashida: { enabled: false }, params: { kashida: 0.5 } });
+  for (const item of first.items.filter((item) => item.kashida)) near(item.drawnWidth, 5, "at most 0.5 em");
 });
 
 test("a kashida is a tatweel in the gap, stretched to it; none on a last line or a ragged one", () => {
@@ -141,4 +150,14 @@ test("nodes at one break share their tentative lines, unless a hook reads the li
   const apart = run(true);
   assert.deepEqual(shared.lines, apart.lines);
   assert.ok(shared.evaluations * 2 < apart.evaluations, `${shared.evaluations} shared, ${apart.evaluations} apart`);
+});
+
+test("Direction sets the paragraph's direction, over its style's", () => {
+  const xs = (lines) => lines.map((line) => line.items.map((item) => item.x));
+  const rtl = set("سلام محمد", { direction: "rtl", modifiers: [] });
+  const ltr = set("سلام محمد", { direction: "ltr", modifiers: [] });
+  assert.notDeepEqual(xs(rtl), xs(ltr));
+  assert.deepEqual(xs(set("سلام محمد", { direction: "ltr", modifiers: ["direction"], params: { direction: "rtl" } })), xs(rtl));
+  assert.deepEqual(xs(set("سلام محمد", { direction: "rtl", modifiers: ["direction"], params: { direction: "ltr" } })), xs(ltr));
+  assert.deepEqual(xs(set("سلام محمد", { direction: "ltr", modifiers: ["direction"], params: { direction: "auto" } })), xs(rtl), "auto, from its first letter");
 });

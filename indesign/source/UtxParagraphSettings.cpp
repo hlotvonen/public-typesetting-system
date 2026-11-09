@@ -30,6 +30,7 @@
 #include "IJustificationStyle.h"
 #include "ILanguage.h"
 #include "ITextAttrWideString.h"
+#include "IKashidaAttr.h"
 #include "ITextModel.h"
 
 // General includes:
@@ -40,6 +41,7 @@
 #include "WideString.h"
 
 // Project includes:
+#include "UtxArabic.h"
 #include "UtxID.h"
 #include "UtxLog.h"
 #include "UtxModifierUse.h"
@@ -47,6 +49,7 @@
 #include "UtxReplay.h"
 #include "UtxScript.h"
 #include "UtxText.h"
+#include "UtxUnicode.h"
 
 namespace
 {
@@ -398,6 +401,138 @@ namespace
 	{
 		static Hyphens hyphens;
 		return hyphens;
+	}
+
+	/** @return kTrue for a character that is right to left, or may make
+		text so: Hebrew, Arabic and the scripts between and after them up to
+		Arabic Extended, their presentation forms, and the right-to-left
+		marks, embeddings, overrides and isolates. */
+	bool16 MayBeRightToLeft(char16_t c)
+	{
+		return (c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF) ||
+			c == 0x200F || c == 0x202B || c == 0x202E || c == 0x2067;
+	}
+
+	void ReadKashida(IComposeScanner* composeScanner, IDrawingStyle* startStyle, IJustificationStyle* justification,
+					 const std::u16string& text, const PMReal& width, bool16 mixed, UtxParagraphSettings& settings);
+
+	/** Reads the paragraph's direction, its bidi levels if it has
+		right-to-left text, and kashida from its Justification settings
+		(plan-scripts.md, P.4 and P.6). A right-to-left paragraph's hooks see
+		its left and right indents swapped, as they see its lines mirrored:
+		indents.left is the start side's. */
+	void ReadDirections(IComposeScanner* composeScanner, IDrawingStyle* startStyle, TextIndex paragraphEnd,
+						UtxParagraphSettings& settings)
+	{
+		std::u16string read;
+		if (settings.text.empty())
+		{
+			ReadText(composeScanner, settings.paragraphStart, paragraphEnd, read);
+		}
+		const std::u16string& text = settings.text.empty() ? read : settings.text;
+		const bool16 mixed = std::any_of(text.begin(), text.end(), [](char16_t c) { return MayBeRightToLeft(c); });
+
+		// InDesign's Paragraph Direction (Middle East editions), unless a
+		// modifier's Direction says otherwise. Auto is the first strong
+		// letter's: right to left only if the text may be.
+		InterfacePtr<ICompositionStyle> composition(startStyle, UseDefaultIID());
+		UtxDirection asked = composition != nil && composition->GetParagraphDirection() == ICompositionStyle::kParagraphDirRTL
+			? kUtxRightToLeft : kUtxLeftToRight;
+		UtxParagraphDirection directed = kUtxParagraphLeftToRight;
+		if (UtxDirectionOf(settings.stack, UtxContextOf(settings, UtxLineStart(), UtxSpan()), directed))
+		{
+			asked = directed == kUtxParagraphRightToLeft ? kUtxRightToLeft
+				: directed == kUtxParagraphAuto && mixed ? kUtxAutoDirection : kUtxLeftToRight;
+		}
+		UtxBidiLevels levels;
+		if (asked != kUtxLeftToRight || mixed)
+		{
+			UtxResolveLevels(text, asked, levels);
+		}
+		settings.style.rtl = asked == kUtxRightToLeft || (asked == kUtxAutoDirection && levels.level % 2 == 1);
+		if (settings.style.rtl)
+		{
+			std::swap(settings.style.indents.left, settings.style.indents.right);
+		}
+
+		if (settings.style.rtl || mixed)
+		{
+			settings.levels.levels = levels.levels;
+			settings.levels.level = levels.level;
+			settings.levels.trailing.resize(text.size());
+			for (size_t i = 0; i < text.size(); i++)
+			{
+				settings.levels.trailing[i] = UtxIsBidiTrailing(text[i]);
+			}
+			settings.bidi = std::any_of(levels.levels.begin(), levels.levels.end(),
+										[&levels](uint8_t level) { return level != levels.level; });
+			settings.scripts = UtxScriptRuns(text);
+			if (settings.text.empty())
+			{
+				settings.text = read; // the context its runs are shaped in
+			}
+		}
+
+		InterfacePtr<IJustificationStyle> justification(startStyle, UseDefaultIID());
+		const PMReal width = justification != nil ? justification->GetKashidaWidth() : PMReal(0.0);
+		const int method = justification != nil ? static_cast<int>(justification->GetJustificationMethod()) : -1;
+		ReadKashida(composeScanner, startStyle, justification, text, width, mixed, settings);
+		if (UtxLogVerbose())
+		{
+			// Once for each paragraph and what it was read as.
+			static std::set<std::string> logged;
+			char line[200];
+			std::snprintf(line, sizeof(line), "Paragraph at %d: %s, %s, justification method %d, kashida width %.2f: kashida %s, "
+						  "at most %.3f em, %d points\n", settings.paragraphStart, settings.style.rtl ? "right to left" : "left to right",
+						  settings.bidi ? "both directions" : "one direction", method, ::ToDouble(width),
+						  settings.kashida.enabled ? "on" : "off", settings.kashida.max, static_cast<int>(settings.kashidaPoints.size()));
+			if (logged.insert(line).second)
+			{
+				UtxLog("%s", line);
+			}
+		}
+	}
+
+	/** Kashida from the Justification settings: on for any method but
+		Standard, in a paragraph with right-to-left text, if its start's font
+		has a tatweel (ReadDirections); its points whether on or not. */
+	void ReadKashida(IComposeScanner* composeScanner, IDrawingStyle* startStyle, IJustificationStyle* justification,
+					 const std::u16string& text, const PMReal& width, bool16 mixed, UtxParagraphSettings& settings)
+	{
+		if (!mixed)
+		{
+			return;
+		}
+		// Its points, even with its kashida off, as a modifier may turn it on
+		// (Justify's Kashida); less the letters with Insert Kashidas off.
+		for (const UtxKashidaPoint& point : UtxKashidaPoints(text))
+		{
+			InterfacePtr<const IAttrReport> report(composeScanner->QueryAttributeAt(settings.paragraphStart + point.charIndex,
+																				   settings.paragraphStart + point.charIndex + 1,
+																				   kKashidaAttrBoss));
+			InterfacePtr<const IKashidaAttr> off(report, UseDefaultIID());
+			if (off == nil || off->Get() != IKashidaAttr::kKashidaOff)
+			{
+				settings.kashidaPoints.push_back(point.charIndex);
+			}
+		}
+		std::sort(settings.kashidaPoints.begin(), settings.kashidaPoints.end());
+		if (justification == nil || justification->GetJustificationMethod() == IJustificationStyle::kJustifMethodDefault ||
+			width <= 0.0)
+		{
+			return;
+		}
+		// Kashida Width counts tatweels; the engine's limit is in ems.
+		InterfacePtr<IFontInstance> font(startStyle->QueryFontInstance(kFalse /*horizontal*/));
+		const PMReal size = startStyle->GetPointSize();
+		const Text::GlyphID tatweel = font != nil ? font->GetGlyphID(UTF32TextChar(0x0640)) : kInvalidGlyphID;
+		const PMReal tatweelWidth = tatweel != kInvalidGlyphID && tatweel != 0 ? font->GetGlyphWidth(tatweel) : PMReal(0.0);
+		if (tatweelWidth <= 0.0 || size <= 0.0)
+		{
+			return; // the font has no tatweel to draw a kashida with
+		}
+		settings.kashida.enabled = true;
+		settings.kashida.max = ::ToDouble(width * tatweelWidth / size);
 	}
 
 	/** The stack, text, runs and ctx StyleRuns is called with, as a key. */
@@ -920,6 +1055,7 @@ bool16 UtxGetParagraphStack(IComposeScanner* composeScanner, TextIndex index, Te
 	settings.style.wordSpacing = settings.wordSpacing;
 	settings.style.letterSpacing = settings.letterSpacing;
 	settings.style.glyphScaling = settings.glyphScaling;
+	ReadDirections(composeScanner, startStyle, paragraphEnd, settings);
 	return kTrue;
 }
 

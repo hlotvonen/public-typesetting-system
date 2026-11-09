@@ -51,12 +51,21 @@ struct UtxGlyphScaling
 	double max = 1.0;
 };
 
+/** Kashida, Arabic's lengthened joins (plan-scripts.md, milestone C): off
+	unless enabled; each may stretch up to max ems of its letter's size. */
+struct UtxKashida
+{
+	bool enabled = false;
+	double max = 1.0;
+};
+
 /** A paragraph's Justification settings, which make a line's expansions. */
 struct UtxJustification
 {
 	UtxWordSpacing wordSpacing;
 	UtxLetterSpacing letterSpacing;
 	UtxGlyphScaling glyphScaling;
+	UtxKashida kashida;
 };
 
 /** A break penalty this high forbids the break, as in TeX. */
@@ -133,6 +142,9 @@ struct UtxTextStyle
 	UtxLetterSpacing letterSpacing;
 	UtxGlyphScaling glyphScaling;
 	UtxIndents indents;
+	/** The paragraph's direction: true for right to left (InDesign's
+		Paragraph Direction). Hooks see it as ctx.style.direction, "ltr" or "rtl". */
+	bool rtl = false;
 };
 
 /** A run of a paragraph's text in one size and leading, as styleRuns
@@ -146,6 +158,19 @@ struct UtxStyleRun
 	/** In points, unless autoLeading; 0 and not auto for the text's own. */
 	double leading = 0.0;
 	bool autoLeading = false;
+};
+
+/** A paragraph's bidi levels (UAX #9), by its text's UTF-16 index: what the
+	engine needs to put its lines in the order they read on the page. As
+	engine.js's options.bidi gives them. */
+struct UtxParagraphLevels
+{
+	/** Each UTF-16 unit's embedding level, up to rule I. */
+	std::vector<uint8_t> levels;
+	/** The paragraph's own: 0 left to right, 1 right to left. */
+	int level = 0;
+	/** Whether each takes the paragraph's level at a line's end (rule L1). */
+	std::vector<bool> trailing;
 };
 
 struct UtxLineContext
@@ -171,6 +196,10 @@ struct UtxLineContext
 	std::function<double(const std::u16string& text)> measure;
 	/** The paragraph's type; its fontSize 0 if not known. */
 	UtxTextStyle style;
+	/** The paragraph's bidi levels, if it has text in both directions;
+		null if not. Lines are then solved in the order they read on the
+		page (UtxSolveVisually), so pins hold where their items end up. */
+	const UtxParagraphLevels* levels = nullptr;
 	/** Which UtxEvaluateLine call it is for, unique to it; 0 if none. Its
 		hooks are given the same line and ctx, as the demo's hooks for a
 		tentative line are, so scripts make them once (UtxScript.cpp). */
@@ -178,6 +207,15 @@ struct UtxLineContext
 };
 
 struct UtxEvaluation;
+
+/** A paragraph's direction, as a modifier's Direction hook asks for it;
+	auto is its first strong letter's (Unicode's rules P2 and P3). */
+enum UtxParagraphDirection
+{
+	kUtxParagraphLeftToRight,
+	kUtxParagraphRightToLeft,
+	kUtxParagraphAuto
+};
 
 /** A modifier: hooks that change how lines are set (plan.md), as far as the
 	engine calls them. */
@@ -215,6 +253,10 @@ public:
 		@param remaining IN the items still to be set, from the line's first.
 		@return true if the modifier has the hook. */
 	virtual bool LineSpan(UtxSpan& span, const std::vector<UtxSolverItem>& remaining, const UtxLineContext& ctx) const { return false; }
+
+	/** The paragraph's direction, over its style's. ctx has no line.
+		@return true if the modifier says one. */
+	virtual bool Direction(UtxParagraphDirection& direction, const UtxLineContext& ctx) const { return false; }
 
 	/** Moves the paragraph's first baseline, before its first line, e.g.
 		onto the previous paragraph's last line.
@@ -281,10 +323,11 @@ void UtxApplyLimits(UtxExpansion& expansion, bool shrink = true, bool stretch = 
 
 /** A line of items set in span, with its expansions at their desired
 	widths, each with its limits: its word spaces, then, if the
-	justification uses them, letter spacing between letters and each glyph
-	as an expansion holding itself (glyph scaling). With a lead, its items
-	go first (charIndex -1), then an "indent" expansion of the lead's space,
-	as engine.js's makeLine has them. */
+	justification uses them, letter spacing between letters (not between two
+	joining letters), each glyph as an expansion holding itself (glyph
+	scaling), and a kashida before each item that may take one. With a lead,
+	its items go first (charIndex -1), then an "indent" expansion of the
+	lead's space, as engine.js's makeLine has them. */
 UtxSolverLine UtxMakeLine(const std::vector<UtxSolverItem>& items, const UtxSpan& span, const UtxJustification& justification,
 						  const std::vector<UtxSolverItem>& lead = {}, double leadSpace = 0.0);
 
@@ -301,6 +344,10 @@ double UtxGlyphScale(const UtxSolution& solution, size_t index, double width, co
 /** The paragraph's first baseline: proposed, as each modifier's
 	FirstBaseline moves it in turn. */
 double UtxFirstBaseline(const UtxModifierStack& stack, double proposed, const UtxLineContext& ctx);
+
+/** @return true if a modifier says the paragraph's direction: the
+	earliest that does, in direction. */
+bool UtxDirectionOf(const UtxModifierStack& stack, const UtxLineContext& ctx, UtxParagraphDirection& direction);
 
 /** @return the lead the earliest modifier with LineStart defines, if any. */
 bool UtxLeadOf(const UtxModifierStack& stack, const UtxLineContext& ctx, UtxLead& lead);
@@ -324,8 +371,31 @@ struct UtxEvaluation
 	std::vector<double> shifts;
 };
 
+/** Each of a line's items' level, rule L1 applied: an item's character's
+	level; a lead's and a tail's items the paragraph's; an item with no
+	character (a hyphen) the item's before; trailing spaces and L1's
+	characters at the end the paragraph's. engine.js's lineLevels. */
+std::vector<int> UtxLineLevels(const UtxSolverLine& line, const UtxParagraphLevels& levels);
+
+/** The order a line's items read on the page, from their levels (rule L2):
+	from the highest level down to one above the paragraph's, each run at
+	that level or higher reversed. Empty if nothing is. engine.js's visualOrder. */
+std::vector<int> UtxVisualOrder(const std::vector<int>& level, int base);
+
+/** Solves a line in the order its items read on the page, so pins hold
+	where the items end up: its items, expansions and item pins in that
+	order, positions back to each item. An expansion holding items goes where
+	they are; one between two items still side by side, between them; one
+	between two that aren't, at a run's edge, beside the item with the lower
+	level, on the run's side. engine.js's solveVisually.
+	@return false if an expansion's items aren't side by side on the page:
+		then solve it in logical order. */
+bool UtxSolveVisually(const UtxSolverLine& line, const std::vector<UtxPinGroup>& groups, bool isLastLine,
+					  const std::vector<int>& order, const std::vector<int>& level, UtxSolution& solution);
+
 /** Glue, align, pins and solve for one tentative line, and its break's
-	penalty if the candidate is given. */
+	penalty if the candidate is given. With ctx.levels, a line with text in
+	both directions is solved in visual order (UtxSolveVisually). */
 UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine& line, const UtxLineContext& ctx,
 							  const UtxBreakCandidate* candidate = nullptr);
 

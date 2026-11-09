@@ -5,6 +5,8 @@
 //
 //========================================================================================
 
+#include <map>
+
 #include "UtxEngine.h"
 #include "UtxJson.h"
 #include "UtxModifierUse.h"
@@ -88,6 +90,53 @@ namespace
 
 	// Counts the lines it has seen that start with "a" in its line state,
 	// and sets the line after an odd count flush right.
+	/** Line state that differs on every path to a break: the line ends so
+		far, as a string. So the paragraph composer's nodes would multiply
+		without a bound. */
+	class PathState : public UtxModifier
+	{
+	public:
+		const char* GetID() const override { return "path-state"; }
+
+		bool HasLineEnd() const override { return true; }
+
+		UtxState LineEnd(const UtxEvaluation& evaluation, const UtxLineContext& ctx) const override
+		{
+			std::string path;
+			UtxJson state;
+			std::string error;
+			if (!ctx.lineState.empty() && UtxParseJson(ctx.lineState, state, error) && state.Find("path") != nullptr)
+			{
+				path = state.Find("path")->string;
+			}
+			const int count = static_cast<int>(evaluation.line.items.size());
+			return "{\"path\":\"" + path + std::to_string(count) + ",\"}";
+		}
+	};
+
+	/** Pins one item's center to an x, preferred, as Space axis and Letter
+		axis pin inside a line. */
+	class PinItem : public UtxModifier
+	{
+	public:
+		PinItem(int item, double x) : fItem(item), fX(x) {}
+
+		const char* GetID() const override { return "pin-item"; }
+
+		void Pins(const UtxSolverLine& line, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups) const override
+		{
+			UtxPin pin;
+			pin.at = UtxPin::kItem;
+			pin.index = fItem;
+			pin.x = fX;
+			groups.push_back(UtxPinGroup{pin});
+		}
+
+	private:
+		const int fItem;
+		const double fX;
+	};
+
 	class CountByState : public UtxModifier
 	{
 	public:
@@ -719,6 +768,163 @@ int main()
 		}
 		Ok(UtxMergeObjects({"{\"a\":1,\"b\":2}", "", "{\"b\":3}", "[1]"}) == "{\"a\":1,\"b\":3}", "merged as Object.assign");
 		Ok(UtxMergeObjects({"{}"}).empty(), "no members, no state");
+	});
+
+	Test("kashida: justified, word spaces keep their width and the kashidas fill the line, up to their max, then spaces", []
+	{
+		// "aaaK aaK aaaK": letters 10 wide at size 10, K a letter that may take kashida.
+		const std::string pattern = "aaaK aaK aaaK";
+		std::vector<UtxSolverItem> items = Items(pattern);
+		for (size_t k = 0; k < items.size(); k++)
+		{
+			items[k].charIndex = static_cast<int>(k);
+			items[k].size = 10.0;
+			items[k].joining = !items[k].isSpace;
+			items[k].kashida = pattern[k] == 'K';
+		}
+		UtxJustification justification;
+		justification.kashida.enabled = true;
+		justification.kashida.max = 1.0; // 10 each
+		const UtxModifierStack stack = Stack({"justify"});
+		// Natural 110 + 10 of spaces = 120; in 140, the three kashidas take 20.
+		UtxEvaluation line = UtxEvaluateLine(stack, UtxMakeLine(items, Span(0, 140), justification), Context(Span(0, 140)));
+		Ok(line.fits, "fits");
+		double kashida = 0.0;
+		int kashidas = 0;
+		for (size_t e = 0; e < line.line.expansions.size(); e++)
+		{
+			const UtxExpansion& expansion = line.line.expansions[e];
+			if (expansion.kind == UtxExpansion::kKashida)
+			{
+				kashida += line.solution.widths[e];
+				kashidas++;
+				Ok(expansion.priority < 0, "before word spaces");
+			}
+			if (expansion.kind == UtxExpansion::kSpace)
+			{
+				Near(line.solution.widths[e], 5, "word space");
+			}
+		}
+		Ok(kashidas == 3, "one before each K: " + std::to_string(kashidas));
+		Near(kashida, 20, "kashida");
+		Near(line.solution.xs.back() + 10, 140, "fills the line");
+		// In 160, kashida reaches its max of 30, and spaces take the rest.
+		line = UtxEvaluateLine(stack, UtxMakeLine(items, Span(0, 160), justification), Context(Span(0, 160)));
+		for (size_t e = 0; e < line.line.expansions.size(); e++)
+		{
+			if (line.line.expansions[e].kind == UtxExpansion::kSpace)
+			{
+				Near(line.solution.widths[e], 10, "word space past kashida's max");
+			}
+		}
+		// Off: kashidas that can't stretch, unless a modifier says so (their
+		// letter's size, em, for it), and no letter spacing between joining letters.
+		justification.kashida.enabled = false;
+		justification.letterSpacing.max = 0.5;
+		const UtxSolverLine off = UtxMakeLine(items, Span(0, 140), justification);
+		for (const UtxExpansion& expansion : off.expansions)
+		{
+			Ok(expansion.kind == UtxExpansion::kSpace ||
+			   (expansion.kind == UtxExpansion::kKashida && expansion.limits.stretch == 0.0 && expansion.em == 10.0),
+			   "only word spaces, and kashidas that can't stretch");
+		}
+	});
+
+	Test("bidi: line levels with L1 at the end, and the order items read on the page", []
+	{
+		// "ab CDE fg  ": CDE right to left in a left-to-right paragraph; two trailing spaces.
+		UtxParagraphLevels levels;
+		levels.levels = {0, 0, 1, 1, 1, 1, 1, 0, 0, 1, 1};
+		levels.trailing = std::vector<bool>(11, false);
+		levels.trailing[2] = levels.trailing[6] = levels.trailing[9] = levels.trailing[10] = true;
+		std::vector<UtxSolverItem> items = Items("ab CDE fg  ");
+		for (size_t k = 0; k < items.size(); k++)
+		{
+			items[k].charIndex = static_cast<int>(k);
+		}
+		const UtxSolverLine line = UtxMakeLine(items, Span(0, 200), UtxWordSpacing());
+		const std::vector<int> level = UtxLineLevels(line, levels);
+		Ok(level == std::vector<int>({0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0}), "trailing spaces at the paragraph's level");
+		const std::vector<int> order = UtxVisualOrder(level, 0);
+		Ok(order == std::vector<int>({0, 1, 6, 5, 4, 3, 2, 7, 8, 9, 10}), "CDE and the spaces in it reversed");
+		Ok(UtxVisualOrder({0, 0, 0}, 0).empty(), "nothing to reverse");
+		Ok(UtxVisualOrder({1, 2, 2, 1}, 1) == std::vector<int>({0, 2, 1, 3}), "a left-to-right run in a right-to-left paragraph");
+		// A hyphen (no character) takes the level of the item before it.
+		std::vector<UtxSolverItem> hyphenated = Items("ab CD");
+		for (size_t k = 0; k < hyphenated.size(); k++)
+		{
+			hyphenated[k].charIndex = static_cast<int>(k);
+		}
+		hyphenated.push_back(UtxSolverItem());
+		const std::vector<int> withHyphen = UtxLineLevels(UtxMakeLine(hyphenated, Span(0, 200), UtxWordSpacing()), levels);
+		Ok(withHyphen.back() == 1, "hyphen");
+	});
+
+	Test("bidi: a line solved in visual order keeps its pins where its items land on the page", []
+	{
+		// "ab CDE fg": pin E, logical item 5, to x 40 on the page.
+		UtxParagraphLevels levels;
+		levels.levels = {0, 0, 1, 1, 1, 1, 1, 0, 0};
+		levels.trailing = std::vector<bool>(9, false);
+		levels.trailing[2] = levels.trailing[6] = true;
+		std::vector<UtxSolverItem> items = Items("ab CDE fg");
+		for (size_t k = 0; k < items.size(); k++)
+		{
+			items[k].charIndex = static_cast<int>(k);
+		}
+		UtxLineContext ctx = Context(Span(0, 200));
+		ctx.levels = &levels;
+		const UtxModifierStack stack = {std::make_shared<PinItem>(5, 40)};
+		const UtxEvaluation line = UtxEvaluateLine(stack, UtxMakeLine(items, Span(0, 200), UtxWordSpacing()), ctx);
+		Ok(line.solution.visual, "solved visually");
+		Ok(line.solution.kept.size() == 1 && line.solution.kept[0].index == 5, "the pin is kept, on its logical item");
+		Near(line.solution.xs[5] + 5, 40, "E's center on the page");
+		// On the page: a b, space, E D C, space, f g, each where the one before ends.
+		const std::vector<int> page = {0, 1, 6, 5, 4, 3, 2, 7, 8};
+		for (size_t v = 0; v + 1 < page.size(); v++)
+		{
+			const double end = line.solution.xs[page[v]] + items[page[v]].width;
+			Ok(end <= line.solution.xs[page[v + 1]] + 1e-6, "in order on the page at " + std::to_string(v));
+		}
+		// Without levels, the pin holds on logical item 5's place in logical order.
+		ctx.levels = nullptr;
+		const UtxEvaluation logical = UtxEvaluateLine(stack, UtxMakeLine(items, Span(0, 200), UtxWordSpacing()), ctx);
+		Ok(!logical.solution.visual, "logical");
+	});
+
+	Test("the paragraph composer keeps at most 8 nodes at a break, when line state multiplies them", []
+	{
+		std::string text;
+		for (int n = 0; n < 80; n++)
+		{
+			text += n % 2 == 0 ? "a " : "bb ";
+		}
+		text.pop_back();
+		const UtxModifierStack path = {std::make_shared<PathState>()};
+		UtxParagraph paragraph = Paragraph(text, {}, 300, path);
+		// Each node kept asks for its line's span once (UtxLineSpan).
+		std::map<int, int> spans;
+		const std::function<UtxSpan(int, int, const UtxLineStart&)> span = paragraph.span;
+		paragraph.span = [&spans, span](int from, int slot, const UtxLineStart& at)
+		{
+			spans[from]++;
+			return span(from, slot, at);
+		};
+		const std::vector<UtxBreak> breaks = UtxBreakParagraph(paragraph);
+		Ok(!breaks.empty() && breaks.back().end == paragraph.count, "sets the paragraph");
+		int most = 0;
+		for (const std::pair<const int, int>& at : spans)
+		{
+			most = std::max(most, at.second);
+		}
+		Ok(most <= 8, std::to_string(most) + " nodes at one break");
+		// The same breaks as without the state.
+		const std::vector<UtxBreak> plain = UtxBreakParagraph(Paragraph(text, {}, 300));
+		Ok(breaks.size() == plain.size(), "as many lines");
+		for (size_t n = 0; n < breaks.size() && n < plain.size(); n++)
+		{
+			Ok(breaks[n].end == plain[n].end, "line " + std::to_string(n));
+		}
 	});
 
 	Test("paragraph state: each paragraph's results merged over the state before it", []

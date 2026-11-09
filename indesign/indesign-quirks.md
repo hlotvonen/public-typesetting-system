@@ -43,6 +43,37 @@ Glyph runs aren't saved with a document. InDesign keeps each wax line's tiles, h
 
 An anchored object's character is U+FFFC, its object the kInlineBoss in the owned item strand, drawn as a `kWaxILGRunBoss` run with `IInlineGraphic::SetGraphic`. With auto leading, the SDK's single-line composer sample takes the object's height times the auto leading as the line's leading, which leaves space above a tall object; Untext takes the height itself.
 
+## Right-to-left text
+
+Found Nov 8–9, 2026, setting Arabic with InDesign's own HarfBuzz (from WRServices) and comparing Untext's wax with the World-Ready Composer's: the probe (`Untext-adobe-probe`) logs what it builds, and with `Untext-verbose` and `Untext-cursor-probe` Untext's lines are read back, with the line's log and where InDesign puts the cursor for each character (`IWaxHitTest::GetLocationOf`). The longer story is in [../plan-scripts.md](../plan-scripts.md), tests S1 and S2.
+
+### Paragraph Direction and Justification method only in Middle East editions
+
+Other editions have no Paragraph Direction or Justification method (kashida) in their UI, though the attributes are there (`ICompositionStyle::GetParagraphDirection`, `IJustificationStyle::GetJustificationMethod`). Untext's Direction modifier sets a paragraph's direction, and Justify's Kashida param its kashida, in any edition. InDesign's own direction attribute stays left to right, so its arrow keys and the Paragraph panel's alignment icons don't follow.
+
+### The World-Ready Composer's wax
+
+- Runs in visual order, left to right, all `kWaxTextRunBoss`, each one level and style. A right-to-left run's glyphs are left to right too, its mapping reversed: its first character maps to its last glyph.
+- **`IWaxGlyphsME::AddGlyphMEData(num, xOffsets, yOffsets, width, lineGlyphOffset, lineTextOffset)`**: the third array is each glyph's **left offset**, not its width, as the parameter name says; 0 in the World-Ready Composer's runs. Passing widths moved every glyph by its own width.
+- Its **y offsets go down**, unlike HarfBuzz's: marks came out too high until negated.
+- Marks are glyphs of no width with their offsets in `IWaxGlyphsME`; `IWaxGlyphs`' own x offsets stay 0.
+- A trailing space or a story's end is a run of its own, last, **inside** the tile. Untext's once sat just past the tile's right edge, and clicking at a one-line right-to-left story's right edge then crashed InDesign (a null pointer in its Text plug-in, handling the click).
+
+### Line offsets and a run's text origin
+
+- With a run's ME line offsets set (not -1), InDesign maps its characters to glyphs through the line's log (`IWaxLineSubLog`) and ignores `AddMappingRange`. A line without a log then maps character n to glyph n.
+- A run's `TextOrigin` is the line's start plus the characters of the runs before it in the collection, unless the line has a log: then it is the run's line text offset. So without a log, runs must go in text order; with one they can go left to right, as the World-Ready Composer's do.
+
+### The cursor goes by the line's log, which a plug-in can't make
+
+- InDesign puts the cursor in a line, and selects and moves by arrow keys in it, through the line's log, a `TEInputOutputMapping`: each character's glyph, which way it reads, and where in its glyph it starts (an inner of 100: at the glyph's right edge, for right to left). A run's own `GetLocationOf` ignores it and goes left to right, even in the World-Ready Composer's runs.
+- The World-Ready Composer's log is HarfBuzz's (type 0), made inside WRServices from structures a plug-in has no way to make. Other lines have an empty default (type 2) that holds nothing. With no log, InDesign takes a right-to-left line as left to right: put at its right edge, the cursor is at the line's end, and Backspace deletes the letter at its left.
+- `IWaxLineSubLog::SetLogType(1)` gives a line a **substitution log** (WRServices' `SubstitutionLog`, Lipika's, from before HarfBuzz), which a plug-in can fill through `TEInputOutputMapping`'s `Resize`, `GetSubs`, `ResizeClusters`, `Clusters` and counts. Its record format is documented in the SDK, `sdk/external/WRServices/Public/Includes/SubstitutionLog.h`: Multiple `81nn [index]`, ligature `80nn [indexes] 80nn`, Delete `82nn [index]`, Swap `8300 [start] [end]`, Move `8400 [src] [dst] [src+count]` (dst counted after the moved glyphs are taken out). Swapping a range makes its characters right to left. `UtxWaxLog.cpp` writes them; `tests/UtxWaxLogTest.cpp` checks them against WRServices' own `SubstitutionLog`, linked from InDesign's Frameworks folder (call `InitWRMem` first, or it crashes).
+- **But InDesign reads a substitution log's glyph indexes as if they were characters.** It finds the run holding "character" n and puts the cursor at that run's glyph n less the characters before it; an index that reaches the line's character count gives no position at all. That rule gave every cursor position logged. Marking the line as HarfBuzz's (`IWaxLine::SetHarfBuzzParagraphShapingEngine`) didn't change it. The log itself reads right offline, in its plain and client-encoding lookups alike, so the limit is in InDesign.
+- **And the cursor before a line's first character is at the left edge of the line's first run**, whatever the log says: in every line logged.
+- **Untext:** gives each character of a line with a log exactly one glyph, in order: its widest (or, for a ligature's other characters, an invisible one), its advance to the next character's start. A character's other glyphs (a dot drawn apart, marks, kashida tatweels, line-start text, a hyphen) follow all of them in the run, of no width, moved back to where they belong. Glyph indexes are then characters, as InDesign reads them. The runs go left to right, but turned to start with the one whose left edge is where the first character's cursor goes (in a right-to-left line, usually the trailing space or paragraph mark's), and the log follows that order. Then the cursor, clicking and Backspace go right (Nov 9, 2026). Flags, to compare: `Untext-no-wax-log` (no log), `Untext-wax-log-all-glyphs` (each character's glyphs together), `Untext-wax-log-unrotated` (from the leftmost run), `Untext-wax-log-text-order`, `Untext-wax-log-unmarked`.
+- **Arrow keys still go by the text's order** outside the Middle East editions: Right goes to the next character, which in Arabic is at the left. InDesign turns them only for its own right-to-left paragraph direction. Untext would have to replace the arrow actions (`IActionFilter` on `kMoveToRightOneCharActionID` and its neighbours) and move by the log's visual order; not done.
+
 ## Panels and dialogs
 
 ### Composers in the menus only from model plug-ins

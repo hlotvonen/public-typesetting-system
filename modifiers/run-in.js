@@ -47,7 +47,7 @@ export default {
     const previous = ctx.lineIndex === 0 ? runIn(ctx, params) : null;
     if (!previous) return span;
     const space = ctx.measure(" ");
-    if (previous.direction !== ctx.style.direction) {
+    if (turned(previous, ctx)) {
       const end = 2 * ctx.frame.x + ctx.frame.width - previous.end; // mirrored into this paragraph's frame
       return { x0: span.x0 - (ctx.style.indents?.firstLine ?? 0) + params.indent, x1: Math.min(span.x1, end - space) };
     }
@@ -60,7 +60,7 @@ export default {
   lineStart(ctx, params) {
     const previous = ctx.lineIndex === 0 ? runIn(ctx, params) : null;
     if (!previous) return undefined;
-    const at = previous.direction !== ctx.style.direction ? "end" : "start";
+    const at = turned(previous, ctx) ? "end" : "start";
     return { text: params.mark, space: ctx.measure(" "), at };
   },
 
@@ -88,6 +88,13 @@ function runIn(ctx, params) {
 
 // Whether a paragraph with this text fits after end on the shared line: a
 // space, the mark, a space and its first word, within one indent of right.
+// Whether this paragraph runs in the other direction from the one it runs
+// into. A state without a direction (saved before there was one) is left to
+// right.
+function turned(previous, ctx) {
+  return (previous.direction ?? "ltr") !== (ctx.style?.direction ?? "ltr");
+}
+
 // The room is the same when the next paragraph is in the other direction.
 function fits(end, text, right, ctx, params) {
   if (!text || text.trim() === "") return false;

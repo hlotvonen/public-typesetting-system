@@ -37,7 +37,8 @@ namespace
 
 	/** The demo's hooks the engine doesn't call yet (plan.md): a modifier
 		with one is left out. It calls glue, align, pins, breakPenalty,
-		lineEnd, lineSpan, lineStart, firstBaseline, placeLine and paragraphEnd. */
+		lineEnd, lineSpan, lineStart, firstBaseline, placeLine, paragraphEnd,
+		styleRuns and direction. */
 	const char* const kHooksToCome[] = {"paragraphStart", "fitsLine"};
 
 	/** The host module, beside index.js so its import resolves there. It keeps
@@ -224,6 +225,7 @@ globalThis.untext = {
 		case UtxExpansion::kGlyph: return "glyph";
 		case UtxExpansion::kSentence: return "sentence";
 		case UtxExpansion::kIndent: return "indent";
+		case UtxExpansion::kKashida: return "kashida";
 		case UtxExpansion::kSpace: break;
 		}
 		return "space";
@@ -236,6 +238,7 @@ globalThis.untext = {
 		if (name == "glyph") return UtxExpansion::kGlyph;
 		if (name == "sentence") return UtxExpansion::kSentence;
 		if (name == "indent") return UtxExpansion::kIndent;
+		if (name == "kashida") return UtxExpansion::kKashida;
 		return fallback;
 	}
 
@@ -290,6 +293,10 @@ globalThis.untext = {
 			SetProperty(context, object, "more", PartsToJS(context, e.more));
 		}
 		SetProperty(context, object, "overstretch", JS_NewBool(context, e.overstretch));
+		if (e.em > 0.0)
+		{
+			SetNumber(context, object, "em", e.em);
+		}
 		if (e.limits.set)
 		{
 			JSValue limits = JS_NewObject(context);
@@ -316,6 +323,7 @@ globalThis.untext = {
 		e.priority = static_cast<int>(NumberOf(context, object, "priority", 0.0));
 		e.more = PartsOf(context, object, "more");
 		e.overstretch = BoolOf(context, object, "overstretch");
+		e.em = NumberOf(context, object, "em", before.em);
 		Value limits(context, GetProperty(context, object, "limits"));
 		if (JS_IsObject(limits.Get()))
 		{
@@ -1045,9 +1053,11 @@ struct UtxScriptHost::State
 		SetNumber(context, frame, "height", ctx.frame.height);
 		SetProperty(context, object, "frame", frame);
 		SetProperty(context, object, "measure", JS_DupValue(context, measure));
+		// The direction always, the rest only when known.
+		JSValue style = JS_NewObject(context);
+		SetProperty(context, style, "direction", JS_NewString(context, ctx.style.rtl ? "rtl" : "ltr"));
 		if (ctx.style.fontSize > 0.0)
 		{
-			JSValue style = JS_NewObject(context);
 			SetNumber(context, style, "fontSize", ctx.style.fontSize);
 			if (ctx.style.autoLeading)
 			{
@@ -1077,8 +1087,8 @@ struct UtxScriptHost::State
 			SetNumber(context, indents, "right", ctx.style.indents.right);
 			SetNumber(context, indents, "firstLine", ctx.style.indents.firstLine);
 			SetProperty(context, style, "indents", indents);
-			SetProperty(context, object, "style", style);
 		}
+		SetProperty(context, object, "style", style);
 		return object;
 	}
 
@@ -1294,7 +1304,8 @@ namespace
 			  fBreakPenalty(hooks.count("breakPenalty") > 0), fLineEnd(hooks.count("lineEnd") > 0),
 			  fParagraphEnd(hooks.count("paragraphEnd") > 0), fLineSpan(hooks.count("lineSpan") > 0),
 			  fPlaceLine(hooks.count("placeLine") > 0), fFirstBaseline(hooks.count("firstBaseline") > 0),
-			  fLineStart(hooks.count("lineStart") > 0), fStyleRuns(hooks.count("styleRuns") > 0)
+			  fLineStart(hooks.count("lineStart") > 0), fStyleRuns(hooks.count("styleRuns") > 0),
+			  fDirection(hooks.count("direction") > 0)
 		{
 		}
 
@@ -1494,6 +1505,29 @@ namespace
 			return true;
 		}
 
+		bool Direction(UtxParagraphDirection& direction, const UtxLineContext& ctx) const override
+		{
+			if (!fDirection)
+			{
+				return false;
+			}
+			std::lock_guard<std::mutex> lock(fState->mutex);
+			fState->Enter();
+			JSContext* context = fState->context;
+			Value result(context, fState->Call(fObject, fID, "direction", std::vector<JSValueConst>(), ctx, fParams));
+			if (!JS_IsString(result.Get()))
+			{
+				return false; // returning nothing leaves it to the style
+			}
+			const std::string value = ToString(context, result.Get());
+			if (value == "ltr" || value == "rtl" || value == "auto")
+			{
+				direction = value == "ltr" ? kUtxParagraphLeftToRight : value == "rtl" ? kUtxParagraphRightToLeft : kUtxParagraphAuto;
+				return true;
+			}
+			return false;
+		}
+
 		bool LineStart(UtxLead& lead, const UtxLineContext& ctx) const override
 		{
 			if (!fLineStart)
@@ -1636,6 +1670,7 @@ namespace
 		const bool fFirstBaseline;
 		const bool fLineStart;
 		const bool fStyleRuns;
+		const bool fDirection;
 	};
 }
 

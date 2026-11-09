@@ -14,6 +14,7 @@
 #include "UIDRef.h"
 
 #include "UtxParagraphSettings.h"
+#include "UtxShaper.h"
 
 class IComposeScanner;
 class IDrawingStyle;
@@ -48,6 +49,10 @@ public:
 	PMReal GetPointSize() const { return fPointSize; }
 	/** @return its size over its drawing style's: 1 unless a modifier resized it. */
 	PMReal GetScale() const { return fScale; }
+	/** Gives a HarfBuzz request the run's font: its file, PostScript name,
+		variable axes and size (UtxShaper).
+		@return kFalse if the font's file can't be found. */
+	bool16 GetShapeFont(UtxShapeRequest& request) const;
 	/** @return a glyph's advance at its size. */
 	PMReal GetGlyphWidth(Text::GlyphID glyph) const;
 	PMReal GetLeading() const { return fLeading; }
@@ -72,6 +77,15 @@ private:
 	PMReal fXHeight;
 	Text::GlyphID fSpaceGlyph;
 	PMReal fSpaceWidth;
+};
+
+/** A glyph HarfBuzz shaped (UtxShaper): its advance and its offsets, y up. */
+struct UtxGlyph
+{
+	Text::GlyphID glyph;
+	PMReal advance;
+	PMReal dx;
+	PMReal dy;
 };
 
 /** One character of the text and the glyph it is set with: plan.md's Item.
@@ -102,6 +116,12 @@ struct UtxItem
 	PMReal inlineHeight = 0.0;
 	/** Its baseline shift, from a placeLine hook, in points, up positive: 0 until a line is set. */
 	PMReal shift = 0.0;
+	/** A letter of a joining script (Arabic): nothing goes between two (UtxSolverItem::joining). */
+	bool16 joining = kFalse;
+	/** If HarfBuzz shaped it, its cluster's glyphs, left to right: glyph is
+		the first, width their advances'. A mark is a cluster of its own, with
+		offsets; a letter may be more than one glyph. Empty otherwise. */
+	std::vector<UtxGlyph> glyphs;
 
 	bool16 IsInline() const { return inlineRef.GetDataBase() != nil; }
 };
@@ -140,11 +160,23 @@ private:
 	UtxText(const UtxText&);
 	UtxText& operator=(const UtxText&);
 
-	/** Shapes the items from first, the run's: ligatures and contextual
-		alternates, kerning and tracking.
+	/** Shapes the items from first, the run's: in a paragraph with
+		right-to-left text, each part of it in a script other than Latin with
+		HarfBuzz (ShapeWithHarfBuzz), the rest as Shape does.
+	*/
+	void ShapeRun(IComposeScanner* composeScanner, const UtxTextServices& services, int32 first);
+
+	/** Shapes the items from first to end, which are in one run: ligatures
+		and contextual alternates, kerning and tracking.
 	*/
 	void Shape(IComposeScanner* composeScanner, const UtxTextServices& services,
-			   int32 first, TextIndex runStart);
+			   int32 first, int32 end);
+
+	/** Shapes the items from first to end, in one run, script and level,
+		with HarfBuzz, the paragraph's text around them as context.
+		@return kFalse if HarfBuzz couldn't: they are then left to Shape.
+	*/
+	bool16 ShapeWithHarfBuzz(IComposeScanner* composeScanner, int32 first, int32 end, const std::string& script, bool rtl);
 
 	/** Kerns the last glyph before first with the first glyph from it, when
 		they are in different runs that may kern with each other.
@@ -152,6 +184,8 @@ private:
 	void KernAcrossRuns(const UtxTextServices& services, IComposeScanner* composeScanner, int32 first);
 
 	TextIndex fStart;
+	/** The paragraph's settings, if Read was given them. */
+	const UtxParagraphSettings* fSettings = nullptr;
 	std::vector<UtxItem> fItems;
 	std::vector<std::unique_ptr<UtxRun>> fRuns;
 };
@@ -174,7 +208,10 @@ bool16 UtxIsTrailingSpace(uint32 character);
 	with the paragraph's word spacing and modifiers. Line breaking and
 	rebuilding both set lines with it, so a line is set the same both times.
 	@param span IN the line's span, in the parcel's coordinates, as the wax
-		line's tile has it: its x and its width.
+		line's tile has it: its x and its width. In a right-to-left paragraph
+		(UtxTextStyle::rtl) it is mirrored about the parcel's middle
+		(UtxParagraphSettings::MirrorAxis) before the hooks see it, and the
+		solution is in those mirrored coordinates.
 	@param isLastLine IN kTrue if the line ends the paragraph.
 	@param at IN the line's index in the paragraph, and the line state the lines before it left.
 	@param baseline IN its wax line's composition y, line.baseline for modifiers.
@@ -183,7 +220,8 @@ bool16 UtxIsTrailingSpace(uint32 character);
 		solution.xs[0] to [line.lead - 1], and item k's is then
 		solution.xs[line.lead + k - from].
 	@return the line after its modifiers' glue, and its solution: item k's x,
-		in the parcel's coordinates, is solution.xs[k - from]. With its break's
+		in the parcel's coordinates (mirrored, right to left), is solution.xs[k - from],
+		or where it reads on the page if the solution is visual. With its break's
 		penalty: after spaces, at a line end, at the paragraph's end, inside a
 		word, or at a hyphen (UtxHyphenAt), whose glyph is then the line's
 		last item, after item end - 1.
@@ -211,7 +249,8 @@ UtxLineContext UtxContextOf(const UtxParagraphSettings& settings, const UtxLineS
 /** The span a line from item from goes in: a tile's, x to x + width, as the
 	paragraph's modifiers narrow it (UtxLineSpan), seeing the text's items
 	from there on. Composing alone calls it: the wax line keeps the span as
-	its tile's x and width, which rebuilding reads. */
+	its tile's x and width, which rebuilding reads. Physical, as the tile:
+	in a right-to-left paragraph the hooks see it mirrored. */
 UtxSpan UtxTileSpan(const UtxText& text, int32 from, const PMReal& x, const PMReal& width,
 					const UtxParagraphSettings& settings, const UtxLineStart& at);
 
@@ -219,14 +258,22 @@ UtxSpan UtxTileSpan(const UtxText& text, int32 from, const PMReal& x, const PMRe
 UtxSpan UtxSpanOf(const PMReal& x, const PMReal& width);
 
 /** Checks whether Untext can set a paragraph itself. If not, it goes to the
-	Adobe Paragraph Composer.
+	Adobe Paragraph Composer, or to the Adobe World-Ready Paragraph Composer
+	when worldReady says so.
 	@param composeScanner IN the scanner to read with.
 	@param start IN text index of the paragraph's start.
 	@param end IN text index after the paragraph's end.
 	@param isVertical IN kTrue for vertical text.
+	@param worldReady OUT if not null, kTrue when the paragraph needs the
+		World-Ready Composer: it has text in a script other than Latin,
+		Hebrew and Arabic, or combining marks on Latin, or is right to left
+		or Hebrew or Arabic with no HarfBuzz to shape it (UtxCanShape). Also
+		kTrue when Untext can set it but it has Hebrew or Arabic or is right
+		to left: the composer to fall back on, or to probe with.
 	@return kTrue if Untext can set the paragraph.
 */
-bool16 UtxCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex end, bool16 isVertical);
+bool16 UtxCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex end, bool16 isVertical,
+					 bool16* worldReady = nullptr);
 
 #endif // __UtxText_h__
 // End, UtxText.h.

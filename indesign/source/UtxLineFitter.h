@@ -26,5 +26,12 @@ public:
 	bool16 RebuildLineToFit(IParagraphComposer::RebuildHelper* helper);
 };
 
+/** Logs a wax line's runs: each one's class, position, width, characters
+	and glyphs, how its characters map to its glyphs, and its World-Ready
+	data (IWaxGlyphsME). The probe's log of the Adobe composers' runs, and,
+	with Untext-verbose, of Untext's own in a paragraph with right-to-left
+	text, to compare them (tests S1, S2 in plan-scripts.md). */
+void UtxLogWaxRuns(const IWaxLine* waxLine);
+
 #endif // __UtxLineFitter_h__
 // End, UtxLineFitter.h.

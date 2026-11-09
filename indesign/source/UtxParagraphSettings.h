@@ -14,6 +14,7 @@
 #include "UtxEngine.h"
 #include "UtxModifierUse.h"
 #include "UtxStackEditor.h"
+#include "UtxUnicode.h"
 
 class IComposeScanner;
 class IPairKernDict;
@@ -89,7 +90,8 @@ struct UtxParagraphSettings
 	/** Text index of the paragraph's start. */
 	TextIndex paragraphStart = 0;
 	/** The paragraph's text, one UTF-16 unit per text index, for modifiers
-		from the modifier files; empty for other stacks. */
+		from the modifier files, and for shaping a paragraph with
+		right-to-left text; empty otherwise. */
 	std::u16string text;
 	/** The next paragraph's text, if there is one and a modifier has
 		ParagraphEnd (ctx.nextText). */
@@ -108,6 +110,26 @@ struct UtxParagraphSettings
 		end from paragraphStart, the size and the leading in points. Empty
 		unless a modifier has StyleRuns. */
 	std::vector<UtxStyleRun> restyled;
+	/** Its bidi levels, by text index from paragraphStart (UtxResolveLevels),
+		if it is right to left or has right-to-left text; levels empty if
+		not. Its lines read on the page in their order (UtxVisualOrder). */
+	UtxParagraphLevels levels;
+	/** Its script runs (UtxScriptRuns), with levels; empty without. */
+	std::vector<UtxScriptRun> scripts;
+	/** kTrue if its levels aren't all its own: text in both directions, which
+		lines are then solved in visual order (UtxLineContext::levels). */
+	bool16 bidi = kFalse;
+	/** Kashida, from its Justification method and Kashida Width. */
+	UtxKashida kashida;
+	/** The characters a kashida may go before (UtxKashidaPoints), sorted, by
+		text index from paragraphStart, even with kashida off, as a modifier
+		may turn it on (Justify's Kashida). Characters with Insert Kashidas
+		off (IKashidaAttr) are left out. */
+	std::vector<int> kashidaPoints;
+
+	/** The axis a right-to-left paragraph's lines are mirrored about, so its
+		hooks see them start at a span's x0: 2 · frame.x + frame.width. */
+	double MirrorAxis() const { return 2.0 * frame.x + frame.width; }
 
 	/** The Justification settings, as lines are made with them. */
 	UtxJustification GetJustification() const
@@ -116,6 +138,7 @@ struct UtxParagraphSettings
 		justification.wordSpacing = wordSpacing;
 		justification.letterSpacing = letterSpacing;
 		justification.glyphScaling = glyphScaling;
+		justification.kashida = kashida;
 		return justification;
 	}
 };

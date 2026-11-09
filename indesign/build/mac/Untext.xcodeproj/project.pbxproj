@@ -13,6 +13,10 @@
 		A1E30000000000000000000B /* UtxLineFitter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000000A /* UtxLineFitter.cpp */; };
 		A1E30000000000000000000F /* UtxLog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000000E /* UtxLog.cpp */; };
 		A1E300000000000000000013 /* UtxSolver.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000012 /* UtxSolver.cpp */; };
+		A1E3000000000000000000F2 /* UtxUnicode.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F1 /* UtxUnicode.cpp */; };
+		A1E3000000000000000000F6 /* UtxArabic.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F5 /* UtxArabic.cpp */; };
+		A1E3000000000000000000FA /* UtxShaper.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F9 /* UtxShaper.cpp */; };
+		A1E3000000000000000000FE /* UtxWaxLog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000FD /* UtxWaxLog.cpp */; };
 		A1E300000000000000000041 /* UtxStackView.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000040 /* UtxStackView.cpp */; };
 		A1E300000000000000000045 /* UtxStyleDialog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000044 /* UtxStyleDialog.cpp */; };
 		A1E300000000000000000048 /* UtxActionComponent.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000047 /* UtxActionComponent.cpp */; };
@@ -34,6 +38,10 @@
 		A1E30000000000000000000C /* UtxLineFitter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000000A /* UtxLineFitter.cpp */; };
 		A1E300000000000000000010 /* UtxLog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000000E /* UtxLog.cpp */; };
 		A1E300000000000000000014 /* UtxSolver.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000012 /* UtxSolver.cpp */; };
+		A1E3000000000000000000F3 /* UtxUnicode.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F1 /* UtxUnicode.cpp */; };
+		A1E3000000000000000000F7 /* UtxArabic.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F5 /* UtxArabic.cpp */; };
+		A1E3000000000000000000FB /* UtxShaper.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F9 /* UtxShaper.cpp */; };
+		A1E3000000000000000000FF /* UtxWaxLog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000FD /* UtxWaxLog.cpp */; };
 		A1E300000000000000000042 /* UtxStackView.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000040 /* UtxStackView.cpp */; };
 		A1E300000000000000000046 /* UtxStyleDialog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000044 /* UtxStyleDialog.cpp */; };
 		A1E300000000000000000049 /* UtxActionComponent.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000047 /* UtxActionComponent.cpp */; };
@@ -108,6 +116,14 @@
 		A1E30000000000000000000E /* UtxLog.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxLog.cpp; path = ../../source/UtxLog.cpp; sourceTree = SOURCE_ROOT; };
 		A1E300000000000000000011 /* UtxSolver.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxSolver.h; path = ../../source/UtxSolver.h; sourceTree = SOURCE_ROOT; };
 		A1E300000000000000000012 /* UtxSolver.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxSolver.cpp; path = ../../source/UtxSolver.cpp; sourceTree = SOURCE_ROOT; };
+		A1E3000000000000000000F0 /* UtxUnicode.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxUnicode.h; path = ../../source/UtxUnicode.h; sourceTree = SOURCE_ROOT; };
+		A1E3000000000000000000F1 /* UtxUnicode.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxUnicode.cpp; path = ../../source/UtxUnicode.cpp; sourceTree = SOURCE_ROOT; };
+		A1E3000000000000000000F4 /* UtxArabic.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxArabic.h; path = ../../source/UtxArabic.h; sourceTree = SOURCE_ROOT; };
+		A1E3000000000000000000F5 /* UtxArabic.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxArabic.cpp; path = ../../source/UtxArabic.cpp; sourceTree = SOURCE_ROOT; };
+		A1E3000000000000000000F8 /* UtxShaper.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxShaper.h; path = ../../source/UtxShaper.h; sourceTree = SOURCE_ROOT; };
+		A1E3000000000000000000F9 /* UtxShaper.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxShaper.cpp; path = ../../source/UtxShaper.cpp; sourceTree = SOURCE_ROOT; };
+		A1E3000000000000000000FC /* UtxWaxLog.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxWaxLog.h; path = ../../source/UtxWaxLog.h; sourceTree = SOURCE_ROOT; };
+		A1E3000000000000000000FD /* UtxWaxLog.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxWaxLog.cpp; path = ../../source/UtxWaxLog.cpp; sourceTree = SOURCE_ROOT; };
 		A1E30000000000000000003F /* UtxStackView.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxStackView.h; path = ../../source/UtxStackView.h; sourceTree = SOURCE_ROOT; };
 		A1E300000000000000000040 /* UtxStackView.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxStackView.cpp; path = ../../source/UtxStackView.cpp; sourceTree = SOURCE_ROOT; };
 		A1E300000000000000000044 /* UtxStyleDialog.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxStyleDialog.cpp; path = ../../source/UtxStyleDialog.cpp; sourceTree = SOURCE_ROOT; };
@@ -192,6 +208,14 @@
 				A1E30000000000000000000E /* UtxLog.cpp */,
 				A1E300000000000000000011 /* UtxSolver.h */,
 				A1E300000000000000000012 /* UtxSolver.cpp */,
+				A1E3000000000000000000F0 /* UtxUnicode.h */,
+				A1E3000000000000000000F1 /* UtxUnicode.cpp */,
+				A1E3000000000000000000F4 /* UtxArabic.h */,
+				A1E3000000000000000000F5 /* UtxArabic.cpp */,
+				A1E3000000000000000000F8 /* UtxShaper.h */,
+				A1E3000000000000000000F9 /* UtxShaper.cpp */,
+				A1E3000000000000000000FC /* UtxWaxLog.h */,
+				A1E3000000000000000000FD /* UtxWaxLog.cpp */,
 				A1E30000000000000000003F /* UtxStackView.h */,
 				A1E300000000000000000040 /* UtxStackView.cpp */,
 				A1E300000000000000000044 /* UtxStyleDialog.cpp */,
@@ -439,6 +463,10 @@
 				A1E30000000000000000000B /* UtxLineFitter.cpp in Sources */,
 				A1E30000000000000000000F /* UtxLog.cpp in Sources */,
 				A1E300000000000000000013 /* UtxSolver.cpp in Sources */,
+				A1E3000000000000000000F2 /* UtxUnicode.cpp in Sources */,
+				A1E3000000000000000000F6 /* UtxArabic.cpp in Sources */,
+				A1E3000000000000000000FA /* UtxShaper.cpp in Sources */,
+				A1E3000000000000000000FE /* UtxWaxLog.cpp in Sources */,
 				A1E300000000000000000041 /* UtxStackView.cpp in Sources */,
 				A1E300000000000000000045 /* UtxStyleDialog.cpp in Sources */,
 				A1E300000000000000000048 /* UtxActionComponent.cpp in Sources */,
@@ -471,6 +499,10 @@
 				A1E30000000000000000000C /* UtxLineFitter.cpp in Sources */,
 				A1E300000000000000000010 /* UtxLog.cpp in Sources */,
 				A1E300000000000000000014 /* UtxSolver.cpp in Sources */,
+				A1E3000000000000000000F3 /* UtxUnicode.cpp in Sources */,
+				A1E3000000000000000000F7 /* UtxArabic.cpp in Sources */,
+				A1E3000000000000000000FB /* UtxShaper.cpp in Sources */,
+				A1E3000000000000000000FF /* UtxWaxLog.cpp in Sources */,
 				A1E300000000000000000042 /* UtxStackView.cpp in Sources */,
 				A1E300000000000000000046 /* UtxStyleDialog.cpp in Sources */,
 				A1E300000000000000000049 /* UtxActionComponent.cpp in Sources */,
@@ -518,6 +550,8 @@
 					$ID_SDK_ROOT/source/public/components/publiclib/objectmodel,
 					$ID_SDK_ROOT/source/sdksamples/common,
 					$ID_SDK_ROOT/external/afl/includes,
+					$ID_SDK_ROOT/external/WRServices/Public/Includes,
+					$ID_SDK_ROOT/external/Harfbuzz/include,
 					"$(PROJECT_DIR)/../quickjs/include",
 				);
 				INFOPLIST_FILE = $ID_SDK_ROOT/source/sdksamples/common/Info.plist;
@@ -536,7 +570,7 @@
 					"$(inherited)",
 					"\"$(ID_SDK_ROOT)/build/mac/debug_cocoa64/packagefolder/contents/macos\"",
 				);
-				OTHER_LDFLAGS = "$(inherited) \"$(PROJECT_DIR)/../quickjs/libquickjs.a\"";
+				OTHER_LDFLAGS = "$(inherited) \"$(PROJECT_DIR)/../quickjs/libquickjs.a\" -licucore";
 				WARNING_CFLAGS = "$(inherited) -Wno-enum-float-conversion";
 			};
 			name = Default;
@@ -550,7 +584,7 @@
 					"$(inherited)",
 					"\"$(ID_SDK_ROOT)/build/mac/release_cocoa64/packagefolder/contents/macos\"",
 				);
-				OTHER_LDFLAGS = "$(inherited) \"$(PROJECT_DIR)/../quickjs/libquickjs.a\"";
+				OTHER_LDFLAGS = "$(inherited) \"$(PROJECT_DIR)/../quickjs/libquickjs.a\" -licucore";
 				WARNING_CFLAGS = "$(inherited) -Wno-enum-float-conversion";
 			};
 			name = Default;

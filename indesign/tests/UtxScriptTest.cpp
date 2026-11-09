@@ -128,8 +128,8 @@ int main(int argc, char** argv)
 		const std::shared_ptr<UtxScriptHost> host = Host();
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 21 && ids[0] == "center" && ids[1] == "justify" && ids[2] == "semi-justify" && ids[3] == "soft-justify" &&
-		   ids[4] == "fuzzyD" && ids[5] == "swiss-rag" && ids[10] == "short-last-right" && ids[20] == "tail-shift", "ids");
+		Ok(ids.size() == 22 && ids[0] == "center" && ids[1] == "justify" && ids[2] == "semi-justify" && ids[3] == "soft-justify" &&
+		   ids[4] == "fuzzyD" && ids[5] == "swiss-rag" && ids[10] == "short-last-right" && ids[20] == "tail-shift" && ids[21] == "direction", "ids");
 	});
 
 	Test("justify, semi justify and center set lines as the C++ ones do", []
@@ -186,6 +186,64 @@ int main(int argc, char** argv)
 					 id + " at " + std::to_string(width));
 			}
 		}
+	});
+
+	Test("justify's Kashida turns kashida on, up to that many ems; its Last line too justifies the last line", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		// "aaaK aaK aaaK": letters 10 wide at size 10; the paragraph's kashida off.
+		const std::u16string text = u"aaaK aaK aaaK";
+		std::vector<UtxSolverItem> items = Items(text);
+		for (size_t k = 0; k < items.size(); k++)
+		{
+			items[k].size = 10.0;
+			items[k].joining = !items[k].isSpace;
+			items[k].kashida = text[k] == u'K';
+		}
+		UtxSpan span;
+		span.x1 = 140;
+		UtxLineContext ctx;
+		ctx.span = span;
+		ctx.text = &text;
+		const auto kashida = [&](const std::string& params)
+		{
+			const UtxEvaluation e = UtxEvaluateLine(Scripted(host, {"justify"}, params), UtxMakeLine(items, span, UtxJustification()), ctx);
+			double sum = 0.0;
+			for (size_t k = 0; k < e.line.expansions.size(); k++)
+			{
+				sum += e.line.expansions[k].kind == UtxExpansion::kKashida ? e.solution.widths[k] : 0.0;
+			}
+			return sum;
+		};
+		Near(kashida(""), 0, "off");
+		Near(kashida("{\"kashida\":1}"), 20, "the kashidas fill the line");
+		Near(kashida("{\"kashida\":0.5}"), 15, "each at most 5");
+		const auto end = [&](const std::string& params)
+		{
+			return Set(Scripted(host, {"justify"}, params), u"abc de fgh", true, 100).solution.xs.back() + 10;
+		};
+		Near(end(""), 90, "last line ragged");
+		Near(end("{\"lastLine\":true}"), 100, "last line too");
+	});
+
+	Test("direction says the paragraph's direction; the earliest that says one", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		const std::u16string text = u"abc";
+		UtxLineContext ctx;
+		ctx.text = &text;
+		const auto direction = [&](const std::vector<std::string>& ids, const std::string& params)
+		{
+			UtxParagraphDirection said = kUtxParagraphLeftToRight;
+			return UtxDirectionOf(Scripted(host, ids, params), ctx, said) ? static_cast<int>(said) : -1;
+		};
+		Ok(direction({"direction"}, "") == kUtxParagraphRightToLeft, "right to left by default");
+		Ok(direction({"direction"}, "{\"direction\":\"ltr\"}") == kUtxParagraphLeftToRight, "left to right");
+		Ok(direction({"direction"}, "{\"direction\":\"auto\"}") == kUtxParagraphAuto, "auto");
+		Ok(direction({"justify"}, "") == -1, "none says");
+		Ok(direction({"justify", "direction"}, "") == kUtxParagraphRightToLeft, "after one that doesn't");
 	});
 
 	Test("tex justify reads the text: more space after a sentence", []
@@ -396,7 +454,7 @@ int main(int argc, char** argv)
 		lines[0].ctx.text = &text;
 		lines[0].line.baseline = 20;
 		const UtxState state = UtxFinishParagraph(stack, lines, lines[0].ctx.state);
-		Ok(state == "{\"runIn\":{\"baseline\":20,\"end\":45}}", "shared: " + state);
+		Ok(state == "{\"runIn\":{\"baseline\":20,\"end\":45,\"direction\":\"ltr\"}}", "shared: " + state);
 	});
 
 	Test("every modifier describes itself for the panel: its name and params", []
@@ -414,7 +472,7 @@ int main(int argc, char** argv)
 		}
 		std::string json;
 		Ok(!host->Describe("nothing", json), "unknown");
-		Ok(infos.size() == 21 && infos[0].name == "Center" && infos[0].params.empty(), "center");
+		Ok(infos.size() == 22 && infos[0].name == "Center" && infos[0].params.empty(), "center");
 		const UtxModifierInfo& mesostic = infos[13];
 		Ok(mesostic.id == "mesostic" && mesostic.params.size() == 3, "mesostic's params");
 		Ok(mesostic.params[0].type == "text" && mesostic.params[0].defaultValue.string == "Call me Ishmael", "text");
@@ -535,7 +593,7 @@ int main(int argc, char** argv)
 		Ok(host != nullptr, "load: " + error);
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 23 && ids[21] == "mine" && ids[22] == "zed", "the built-in ones, then the user's, by file name");
+		Ok(ids.size() == 24 && ids[22] == "mine" && ids[23] == "zed", "the built-in ones, then the user's, by file name");
 		const auto logged = [](const std::string& file, const std::string& why)
 		{
 			for (const std::string& message : messages)

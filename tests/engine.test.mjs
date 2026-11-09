@@ -108,7 +108,7 @@ test("swiss rag: each line's band from the pattern, repeating; reaching past the
   assert.deepEqual(exact, [100, 80, 90, 100, 80, 90].slice(0, exact.length));
 });
 
-test("last line too: semi justify, soft justify and swiss rag set a paragraph's last line as the others", () => {
+test("last line too: justify, semi justify, soft justify and swiss rag set a paragraph's last line as the others", () => {
   // "aaa bbb cc", natural 90 in 100: ragged as a last line, unless lastLine.
   const end = (id, params, above = []) => {
     const [line] = compose({ paragraphs: [{ text: "aaa bbb cc", style: { font, fontSize: 10, leading: 12, wordSpacing: { min: 0.5, desired: 1, max: 10 },
@@ -118,6 +118,7 @@ test("last line too: semi justify, soft justify and swiss rag set a paragraph's 
     return Math.round(last.x + last.width);
   };
   assert.deepEqual([false, true].map((lastLine) => end("semi-justify", { lastLine })), [90, 100]);
+  assert.deepEqual([false, true].map((lastLine) => end("justify", { lastLine })), [90, 100]);
   assert.deepEqual([false, true].map((lastLine) => end("soft-justify", { zone: 5, lastLine })), [90, 95]);
   // And its zone is costed and shown on it: line.ragLastLine.
   const lastOf = (lastLine) => compose({ paragraphs: [{ text: "aaa bbb ccc ddd", style: { font, fontSize: 10, leading: 12,

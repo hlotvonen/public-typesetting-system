@@ -50,7 +50,7 @@ export default {
 - A file with no default export isn't a modifier; it's for the others to import (shared helpers, a name, a table).
 - A file that can't load, whose default export isn't an object with an `id`, whose id is taken, or that has a hook Untext for InDesign doesn't call yet (`paragraphStart`, `fitsLine`) is left out, and the rest load. The demo says why under the file input; InDesign writes it to its log (below).
 
-The built-in ids: `center`, `justify`, `semi-justify`, `soft-justify`, `fuzzyD`, `swiss-rag`, `tex-justify`, `sentence-justify`, `alternate-justify`, `alternate-rag`, `short-last-right`; `space-axis`, `letter-axis`, `mesostic`; `continue-x`, `run-in`; `short-words`, `supported-rag`; `cascade`, `pattern-size`; `tail-shift`.
+The built-in ids: `center`, `justify`, `semi-justify`, `soft-justify`, `fuzzyD`, `swiss-rag`, `tex-justify`, `sentence-justify`, `alternate-justify`, `alternate-rag`, `short-last-right`; `space-axis`, `letter-axis`, `mesostic`; `continue-x`, `run-in`; `short-words`, `supported-rag`; `cascade`, `pattern-size`; `tail-shift`; `direction`.
 
 ## Settings
 
@@ -99,6 +99,7 @@ Each hook is called with what it's about, then `ctx` (below), then `params`. Imp
 | `lineSpan(span, items, ctx, params)` | Before each line is tried | A new `{ x0, x1 }`: where the line may go across the frame. `items` are the paragraph's items still to set |
 | `lineStart(ctx, params)` | Before each line is tried | `{ text, space, at }`: text drawn at the line's start, such as a mark, then a fixed space; with `at: "end"`, a fixed space and then the text at the line's end, after its last word. The first one returned wins |
 | `lineEnd(line, ctx, params)` | After a line is worked out | An object: the next line's `ctx.lineState` |
+| `direction(ctx, params)` | Once, before anything else in the paragraph | `"ltr"`, `"rtl"` or `"auto"` (its first strong letter's): the paragraph's direction, over its style's. The first one returned wins |
 | `firstBaseline(baseline, ctx, params)` | Once, before the paragraph's first line | The first line's baseline. In InDesign only a move down is followed |
 | `styleRuns(runs, ctx, params)` | Once, before the paragraph is measured | Runs of the text, `{ start, end, fontSize, leading }`, with sizes changed |
 | `placeLine(line, ctx, params)` | For each line kept, once the paragraph's lines are chosen | Nothing. May write `line.meta` and items' `baselineShift` |
@@ -130,7 +131,8 @@ An **expansion** is a space that can change width:
 | `after`, `count` | It follows `items[after]` and holds the `count` items after that (a word space's spaces, a glyph) |
 | `natural` | Its width before it shrinks or stretches |
 | `shrink`, `stretch` | How much narrower or wider it may get, in points. 0 at first. `stretch` may be `Infinity` |
-| `limits` | `{ shrink, stretch }`: what the Justification settings allow. `applyLimits(e)` copies them |
+| `limits` | `{ shrink, stretch }`: what the Justification settings allow. `applyLimits(e)` copies them. A kashida's stretch is 0 unless the paragraph's settings turn kashida on; `glue` may give it one, as Justify's Kashida does |
+| `em` | A kashida's letter's size in points, for a limit in ems |
 | `priority` | Lower priorities change first: word spaces 0, letter spacing 1, glyphs 2 and 3 |
 | `more` | Further parts that change after the first, each `{ priority, shrink, stretch }`: a glyph's scaling after its width axis. `applyLimits` sets them too |
 | `overstretch` | `true` lets it stretch past `stretch` when nothing else is left, at a high cost, rather than give up the pins. Justify sets it on word spaces |

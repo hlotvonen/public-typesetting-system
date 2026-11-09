@@ -7,11 +7,13 @@
 #include "VCPlugInHeaders.h"
 
 #include <algorithm>
+#include <map>
 #include <string>
 
 // Interface includes:
 #include "IAttrReport.h"
 #include "IComposeScanner.h"
+#include "ICompositionStyle.h"
 #include "IDrawingStyle.h"
 #include "IFontInstance.h"
 #include "IAnchoredObjectData.h"
@@ -27,6 +29,7 @@
 #include "ITextAttrRealNumber.h"
 
 // General includes:
+#include "FileUtils.h"
 #include "PMRealGlyphPoint.h"
 #include "TextAttrID.h"
 #include "TextID.h"
@@ -34,7 +37,9 @@
 
 // Project includes:
 #include "UtxLog.h"
+#include "UtxShaper.h"
 #include "UtxText.h"
+#include "UtxUnicode.h"
 
 namespace
 {
@@ -123,6 +128,28 @@ namespace
 		return kTrue;
 	}
 
+	/** The directional marks, embeddings, overrides and isolates. */
+	bool16 IsDirectionalControl(uint32 character)
+	{
+		return character == 0x200E || character == 0x200F || (character >= 0x202A && character <= 0x202E) ||
+			(character >= 0x2066 && character <= 0x2069);
+	}
+
+	/** Characters Untext sets with HarfBuzz (UtxText::ShapeWithHarfBuzz):
+		Hebrew and Arabic, their presentation forms, and the directional
+		controls, which the bidi levels take care of. */
+	bool16 IsShapedCharacter(uint32 character)
+	{
+		return (character >= 0x0591 && character <= 0x05FF) ||	// Hebrew
+			(character >= 0x0600 && character <= 0x06FF) ||		// Arabic
+			(character >= 0x0750 && character <= 0x077F) ||		// Arabic Supplement
+			(character >= 0x0870 && character <= 0x08FF) ||		// Arabic Extended-B and -A
+			(character >= 0xFB1D && character <= 0xFB4F) ||		// Hebrew presentation forms
+			(character >= 0xFB50 && character <= 0xFDFF) ||		// Arabic presentation forms A
+			(character >= 0xFE70 && character <= 0xFEFF) ||		// Arabic presentation forms B
+			IsDirectionalControl(character);
+	}
+
 	/** Characters set as an invisible space of no width. */
 	bool16 IsInvisible(uint32 character)
 	{
@@ -130,7 +157,16 @@ namespace
 			character == kTextChar_ZeroSpaceBreak ||
 			character == kTextChar_ZeroSpaceNoBreak ||
 			character == 0x200C ||		// zero width non-joiner
-			character == 0x200D;		// zero width joiner
+			character == 0x200D ||		// zero width joiner
+			IsDirectionalControl(character);
+	}
+
+	/** Characters only the World-Ready Composer sets: directional controls,
+		and any letter or mark outside the Latin ranges IsSupportedCharacter
+		has. */
+	bool16 NeedsWorldReady(uint32 character)
+	{
+		return character >= 0x0300;
 	}
 
 	/** Characters Untext can set as one glyph each, without shaping. */
@@ -151,11 +187,9 @@ namespace
 			// Footnotes, tables, page numbers and other markers.
 			return kFalse;
 		}
-		if (character == 0x200E || character == 0x200F ||	// directional marks
-			(character >= 0x202A && character <= 0x202E) ||	// directional embeddings
-			(character >= 0x2066 && character <= 0x2069))	// directional isolates
+		if (IsShapedCharacter(character))
 		{
-			return kFalse;
+			return UtxCanShape();
 		}
 		return character < 0x0300 ||						// Latin, up to the combining marks
 			(character >= 0x1E00 && character <= 0x1EFF) ||	// Latin Extended Additional
@@ -213,6 +247,63 @@ UtxRun::UtxRun(IDrawingStyle* drawingStyle, const UtxStyleRun* restyled)
 
 /*
 */
+bool16 UtxRun::GetShapeFont(UtxShapeRequest& request) const
+{
+	InterfacePtr<IPMFont> font(fDrawingStyle != nil ? fDrawingStyle->QueryFont() : nil);
+	if (font == nil)
+	{
+		return kFalse;
+	}
+	// Each font's file, by its PostScript name, found once.
+	static std::map<std::string, std::string> paths;
+	const std::string name = font->GetPostScriptName();
+	auto found = paths.find(name);
+	if (found == paths.end())
+	{
+		K2Vector<IDFile> files;
+		font->GetFontFiles(files);
+		std::string path;
+		for (const IDFile& file : files)
+		{
+			PMString string;
+			FileUtils::IDFileToPMString(file, string);
+			path = string.GetUTF8String();
+			if (!path.empty())
+			{
+				break;
+			}
+		}
+		std::string faces;
+		for (const std::string& face : UtxFacePostScriptNames(path))
+		{
+			faces += (faces.empty() ? "" : ", ") + face;
+		}
+		UtxLog("Shaping %s with HarfBuzz from %s (%d files; faces %s)\n", name.c_str(), path.empty() ? "no file" : path.c_str(),
+			   static_cast<int>(files.size()), faces.c_str());
+		found = paths.emplace(name, path).first;
+	}
+	if (found->second.empty())
+	{
+		return kFalse;
+	}
+	request.fontPath = found->second;
+	request.postScriptName = name;
+	request.axes.clear();
+	if (font->IsVariableFont())
+	{
+		const Fixed* axes = font->AccessDesignVector();
+		for (int32 a = 0; axes != nil && a < font->GetNumDesignAxes(); a++)
+		{
+			request.axes.push_back(static_cast<float>(axes[a] / 65536.0));
+		}
+	}
+	request.xSize = ::ToDouble(fPointSize * fDrawingStyle->GetXScale());
+	request.ySize = ::ToDouble(fPointSize * fDrawingStyle->GetYScale());
+	return kTrue;
+}
+
+/*
+*/
 PMReal UtxRun::GetGlyphWidth(Text::GlyphID glyph) const
 {
 	// Advances scale with the size, so a resized run is measured at its drawing style's.
@@ -243,6 +334,7 @@ bool16 UtxText::Read(IComposeScanner* composeScanner, const UtxTextServices& ser
 	const std::vector<UtxStyleRun>& restyled = settings != nullptr ? settings->restyled : none;
 	const TextIndex restyledBase = settings != nullptr ? settings->paragraphStart : 0;
 	fStart = start;
+	fSettings = settings;
 	fItems.clear();
 	fRuns.clear();
 
@@ -310,13 +402,14 @@ bool16 UtxText::Read(IComposeScanner* composeScanner, const UtxTextServices& ser
 			item.character = character;
 			item.run = runIndex;
 			item.component = kFalse;
+			item.joining = character >= 0x0600 && UtxIsLetter(character) && UtxIsJoiningScript(UtxScriptOf(character));
 			if (character == kTextChar_ObjectReplacementCharacter)
 			{
 				// An anchored object. The text before it and after it are shaped
 				// and kerned on their own, as the object isn't a glyph.
 				if (this->Count() > first)
 				{
-					this->Shape(composeScanner, services, first, fStart + first);
+					this->ShapeRun(composeScanner, services, first);
 					this->KernAcrossRuns(services, composeScanner, first);
 				}
 				if (!ReadInline(composeScanner, index + i, run, item))
@@ -356,7 +449,7 @@ bool16 UtxText::Read(IComposeScanner* composeScanner, const UtxTextServices& ser
 		}
 		if (this->Count() > first)
 		{
-			this->Shape(composeScanner, services, first, fStart + first);
+			this->ShapeRun(composeScanner, services, first);
 			this->KernAcrossRuns(services, composeScanner, first);
 		}
 		index += i;
@@ -387,13 +480,156 @@ bool16 UtxText::Read(IComposeScanner* composeScanner, const UtxTextServices& ser
 
 /*
 */
-void UtxText::Shape(IComposeScanner* composeScanner, const UtxTextServices& services,
-					int32 first, TextIndex runStart)
+void UtxText::ShapeRun(IComposeScanner* composeScanner, const UtxTextServices& services, int32 first)
 {
-	const int32 count = this->Count() - first;
+	const int32 count = this->Count();
+	if (fSettings == nullptr || fSettings->scripts.empty() || fSettings->levels.levels.empty() || !UtxCanShape())
+	{
+		this->Shape(composeScanner, services, first, count);
+		return;
+	}
+	// Split where the script or the level changes; Latin and text in no
+	// script is shaped as before, the rest with HarfBuzz.
+	const std::vector<UtxScriptRun>& scripts = fSettings->scripts;
+	const std::vector<uint8_t>& levels = fSettings->levels.levels;
+	const auto offset = [this](int32 i) { return static_cast<int>(fStart + i - fSettings->paragraphStart); };
+	const auto scriptAt = [&scripts](int at) -> const std::string&
+	{
+		const auto run = std::upper_bound(scripts.begin(), scripts.end(), at,
+										  [](int at, const UtxScriptRun& run) { return at < run.start; });
+		return run == scripts.begin() ? scripts.front().script : (run - 1)->script;
+	};
+	int32 from = first;
+	while (from < count)
+	{
+		const int at = offset(from);
+		if (at < 0 || at >= static_cast<int>(levels.size()))
+		{
+			this->Shape(composeScanner, services, from, count);
+			return;
+		}
+		const std::string& script = scriptAt(at);
+		const uint8_t level = levels[at];
+		int32 end = from + 1;
+		while (end < count && offset(end) < static_cast<int>(levels.size()) && levels[offset(end)] == level &&
+			   scriptAt(offset(end)) == script)
+		{
+			end++;
+		}
+		const bool16 latin = script == "Latn" || script == "Zyyy";
+		if (latin || !this->ShapeWithHarfBuzz(composeScanner, from, end, script, level % 2 == 1))
+		{
+			this->Shape(composeScanner, services, from, end);
+		}
+		from = end;
+	}
+}
+
+/*
+*/
+bool16 UtxText::ShapeWithHarfBuzz(IComposeScanner* composeScanner, int32 first, int32 end, const std::string& script, bool rtl)
+{
+	const UtxRun& run = *fRuns[fItems[first].run];
+	UtxShapeRequest request;
+	if (!run.GetShapeFont(request))
+	{
+		return kFalse;
+	}
+	const TextIndex runStart = fStart + first;
+	const TextIndex runEnd = fStart + end;
+	request.text = &fSettings->text;
+	request.start = static_cast<int>(runStart - fSettings->paragraphStart);
+	request.end = static_cast<int>(runEnd - fSettings->paragraphStart);
+	request.rtl = rtl;
+	request.script = script;
+	InterfacePtr<IHyphenationStyle> hyphenationStyle(run.GetDrawingStyle(), UseDefaultIID());
+	InterfacePtr<ILanguage> language(hyphenationStyle != nil ? hyphenationStyle->QueryLanguage() : nil);
+	if (language != nil && language->GetOpenTypeLanguageTag() != nil)
+	{
+		request.language = language->GetOpenTypeLanguageTag();
+	}
+	if (!GetFlag(composeScanner, runStart, runEnd, kTextAttrLigaturesBoss))
+	{
+		request.features.push_back("liga=0");
+	}
+	const ClassID kerningMethod = GetKerningMethod(composeScanner, runStart, runEnd);
+	if (kerningMethod == kPairKerningOffBoss)
+	{
+		request.features.push_back("kern=0");
+	}
+	std::vector<UtxShapedGlyph> glyphs;
+	if (!UtxShape(request, glyphs))
+	{
+		return kFalse;
+	}
+	for (int32 i = first; i < end; i++)
+	{
+		fItems[i].glyphs.clear();
+	}
+	for (const UtxShapedGlyph& shaped : glyphs)
+	{
+		const int32 i = static_cast<int32>(fSettings->paragraphStart + shaped.cluster - fStart);
+		if (i < first || i >= end)
+		{
+			continue;
+		}
+		UtxGlyph glyph = {static_cast<Text::GlyphID>(shaped.glyph), shaped.advance, shaped.dx, shaped.dy};
+		fItems[i].glyphs.push_back(glyph);
+	}
+	for (int32 i = first; i < end; i++)
+	{
+		UtxItem& item = fItems[i];
+		if (item.IsInline())
+		{
+			item.glyphs.clear();
+			continue;
+		}
+		if (item.glyphs.empty())
+		{
+			// In a ligature, or a character HarfBuzz left no glyph for.
+			item.glyph = run.GetSpaceGlyph();
+			item.width = 0.0;
+			item.component = kTrue;
+			continue;
+		}
+		item.glyph = item.glyphs[0].glyph;
+		item.width = 0.0;
+		for (const UtxGlyph& glyph : item.glyphs)
+		{
+			item.width += glyph.advance;
+		}
+		if (UtxIsLineEnd(item.character))
+		{
+			item.width = run.GetSpaceWidth(); // as a space, as InDesign does
+		}
+	}
+	// Tracking, as Shape, but never between two joining letters.
+	const PMReal tracking = GetTracking(composeScanner, runStart, runEnd);
+	if (tracking != 0.0)
+	{
+		const PMReal amount = tracking * run.GetPointSize();
+		for (int32 i = first; i < end; i++)
+		{
+			const bool16 joined = fItems[i].joining && i + 1 < this->Count() && fItems[i + 1].joining;
+			if (!fItems[i].component && !UtxIsLineEnd(fItems[i].character) && !joined)
+			{
+				fItems[i].width += amount;
+			}
+		}
+	}
+	return kTrue;
+}
+
+/*
+*/
+void UtxText::Shape(IComposeScanner* composeScanner, const UtxTextServices& services,
+					int32 first, int32 end)
+{
+	const int32 count = end - first;
 	const UtxRun& run = *fRuns[fItems[first].run];
 	IFontInstance* fontInstance = run.GetFontInstance();
-	const TextIndex runEnd = runStart + count;
+	const TextIndex runStart = fStart + first;
+	const TextIndex runEnd = fStart + end;
 
 	// Ligatures and contextual alternates: substitutions only. Positions come
 	// from InDesign's kerning below.
@@ -487,7 +723,7 @@ void UtxText::Shape(IComposeScanner* composeScanner, const UtxTextServices& serv
 		std::vector<int32> visible;
 		std::vector<PMRealGlyphPoint> points;
 		PMReal x = 0.0;
-		for (int32 i = first; i < this->Count(); i++)
+		for (int32 i = first; i < end; i++)
 		{
 			if (!fItems[i].component)
 			{
@@ -519,7 +755,7 @@ void UtxText::Shape(IComposeScanner* composeScanner, const UtxTextServices& serv
 	if (tracking != 0.0)
 	{
 		const PMReal amount = tracking * run.GetPointSize();
-		for (int32 i = first; i < this->Count(); i++)
+		for (int32 i = first; i < end; i++)
 		{
 			if (!fItems[i].component && !UtxIsLineEnd(fItems[i].character))
 			{
@@ -538,7 +774,8 @@ void UtxText::KernAcrossRuns(const UtxTextServices& services, IComposeScanner* c
 	{
 		before--;
 	}
-	if (before < 0 || first >= this->Count() || fItems[before].IsInline() || fItems[first].IsInline())
+	if (before < 0 || first >= this->Count() || fItems[before].IsInline() || fItems[first].IsInline() ||
+		!fItems[before].glyphs.empty() || !fItems[first].glyphs.empty())
 	{
 		return;
 	}
@@ -601,9 +838,22 @@ namespace
 			item.isBox = text.GetItem(i).IsInline();
 			item.charIndex = static_cast<int>(text.GetStart() + i - settings.paragraphStart);
 			item.unit = ::ToDouble(text.GetRun(text.GetItem(i).run).GetSpaceWidth());
+			item.size = ::ToDouble(text.GetRun(text.GetItem(i).run).GetPointSize());
+			item.joining = text.GetItem(i).joining;
+			item.kashida = !settings.kashidaPoints.empty() &&
+				std::binary_search(settings.kashidaPoints.begin(), settings.kashidaPoints.end(), item.charIndex);
 			items.push_back(item);
 		}
 		return items;
+	}
+
+	/** A span mirrored about axis: still from x0 to x1. */
+	UtxSpan Mirrored(const UtxSpan& span, double axis)
+	{
+		UtxSpan mirrored;
+		mirrored.x0 = axis - span.x1;
+		mirrored.x1 = axis - span.x0;
+		return mirrored;
 	}
 }
 
@@ -656,14 +906,17 @@ UtxLineStart UtxNextLineStart(const UtxModifierStack& stack, const UtxEvaluation
 UtxSpan UtxTileSpan(const UtxText& text, int32 from, const PMReal& x, const PMReal& width,
 					const UtxParagraphSettings& settings, const UtxLineStart& at)
 {
-	const UtxSpan slot = UtxSpanOf(x, width);
+	const UtxSpan physical = UtxSpanOf(x, width);
 	if (settings.stack.empty())
 	{
-		return slot;
+		return physical;
 	}
+	// A right-to-left paragraph's hooks see its lines mirrored (UtxEvaluateTile).
+	const UtxSpan slot = settings.style.rtl ? Mirrored(physical, settings.MirrorAxis()) : physical;
 	UtxLineContext ctx = UtxContextOf(settings, at, slot);
 	ctx.startChar = static_cast<int>(text.GetStart() + from - settings.paragraphStart);
-	return UtxLineSpan(settings.stack, slot, ItemsOf(text, from, text.Count(), settings), ctx);
+	const UtxSpan span = UtxLineSpan(settings.stack, slot, ItemsOf(text, from, text.Count(), settings), ctx);
+	return settings.style.rtl ? Mirrored(span, settings.MirrorAxis()) : span;
 }
 
 /*
@@ -680,16 +933,21 @@ UtxLineContext UtxContextOf(const UtxParagraphSettings& settings, const UtxLineS
 	ctx.lineState = at.lineState;
 	ctx.state = settings.state;
 	ctx.style = settings.style;
+	ctx.levels = settings.bidi ? &settings.levels : nullptr;
 	return ctx;
 }
 
 /*
 */
-UtxEvaluation UtxEvaluateTile(const UtxText& text, int32 from, int32 end, const UtxSpan& span,
+UtxEvaluation UtxEvaluateTile(const UtxText& text, int32 from, int32 end, const UtxSpan& tileSpan,
 							  bool16 isLastLine, const UtxParagraphSettings& settings, const UtxLineStart& at,
 							  double baseline, std::vector<UtxLeadGlyph>* leadGlyphs)
 {
 	const UtxTimer timer(kUtxTimeEvaluate);
+	// A right-to-left paragraph is set in its parcel mirrored about its
+	// middle, so every hook sees its lines start at the span's x0, as
+	// engine.js does; UtxLineFitter mirrors the positions back.
+	const UtxSpan span = settings.style.rtl ? Mirrored(tileSpan, settings.MirrorAxis()) : tileSpan;
 	std::vector<UtxSolverItem> items = ItemsOf(text, from, end, settings);
 	UtxLeadGlyph hyphen;
 	const bool16 hyphenated = end > from && UtxHyphenAt(text, end, settings, &hyphen);
@@ -749,9 +1007,22 @@ UtxEvaluation UtxEvaluateTile(const UtxText& text, int32 from, int32 end, const 
 
 /*
 */
-bool16 UtxCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex end, bool16 isVertical)
+bool16 UtxCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex end, bool16 isVertical,
+					 bool16* worldReady)
 {
 	const UtxTimer timer(kUtxTimeCanCompose);
+	static bool logged = false;
+	if (!logged)
+	{
+		logged = true;
+		UtxLog("HarfBuzz from InDesign's WRServices: %s (logged once)\n",
+			   UtxCanShape() ? "found; Arabic, Hebrew and right-to-left paragraphs are set by Untext" :
+							   "not found; they go to the World-Ready Paragraph Composer");
+	}
+	if (worldReady != nullptr)
+	{
+		*worldReady = kFalse;
+	}
 	if (composeScanner == nil)
 	{
 		return kFalse;
@@ -759,6 +1030,23 @@ bool16 UtxCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex
 	if (isVertical)
 	{
 		UtxLog("Paragraph at %d is vertical: Adobe Paragraph Composer\n", start);
+		return kFalse;
+	}
+	// Right to left needs HarfBuzz (plan-scripts.md, section 6).
+	IDrawingStyle* drawingStyle = composeScanner->GetCompleteStyleAt(start);
+	InterfacePtr<ICompositionStyle> compositionStyle(drawingStyle, UseDefaultIID());
+	const bool16 rightToLeft = compositionStyle != nil && compositionStyle->GetParagraphDirection() == ICompositionStyle::kParagraphDirRTL;
+	if (worldReady != nullptr)
+	{
+		*worldReady = rightToLeft; // which Adobe composer, if Untext doesn't set it
+	}
+	if (rightToLeft && !UtxCanShape())
+	{
+		UtxLog("Paragraph at %d is right to left: World-Ready Paragraph Composer\n", start);
+		if (worldReady != nullptr)
+		{
+			*worldReady = kTrue;
+		}
 		return kFalse;
 	}
 	TextIndex index = start;
@@ -774,9 +1062,19 @@ bool16 UtxCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex
 		for (int32 i = 0; i < length; i++)
 		{
 			const uint32 character = UTF32TextChar(iter[i]).GetValue();
+			if (worldReady != nullptr && IsShapedCharacter(character))
+			{
+				*worldReady = kTrue;
+			}
 			if (!IsSupportedCharacter(character))
 			{
-				UtxLog("Paragraph at %d has U+%04X at %d: Adobe Paragraph Composer\n", start, character, index + i);
+				const bool16 needsWorldReady = NeedsWorldReady(character);
+				UtxLog("Paragraph at %d has U+%04X at %d: %s\n", start, character, index + i,
+					   needsWorldReady ? "World-Ready Paragraph Composer" : "Adobe Paragraph Composer");
+				if (worldReady != nullptr)
+				{
+					*worldReady = needsWorldReady;
+				}
 				return kFalse;
 			}
 		}

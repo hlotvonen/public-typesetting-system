@@ -6,7 +6,9 @@
 
 #include "VCPlugInHeaders.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <memory>
 #include <string>
 #include <vector>
@@ -14,17 +16,21 @@
 // Interface includes:
 #include "IComposeScanner.h"
 #include "IDrawingStyle.h"
+#include "IFontInstance.h"
 #include "IInlineGraphic.h"
 #include "IPMFont.h"
 #include "IWaxCollection.h"
 #include "IWaxGlyphs.h"
+#include "IWaxGlyphsME.h"
 #include "IWaxIterator.h"
 #include "IWaxLine.h"
+#include "IWaxLineSubLog.h"
 #include "IWaxRenderData.h"
 #include "IWaxRun.h"
 
 // General includes:
 #include "CreateObject.h"
+#include "TEInputOutputMapping.h"
 #include "TextID.h"
 
 // Project includes:
@@ -33,6 +39,7 @@
 #include "UtxParagraphSettings.h"
 #include "UtxReplay.h"
 #include "UtxText.h"
+#include "UtxWaxLog.h"
 
 namespace
 {
@@ -168,6 +175,30 @@ namespace
 			   evaluation.ctx.lineState.empty() ? "{}" : evaluation.ctx.lineState.c_str());
 	}
 
+	/** Gives each item the scale glyph scaling set it at, and the baseline
+		shift placeLine gave it. */
+	void ScaleAndShift(UtxText& text, const UtxEvaluation& evaluation, const UtxGlyphScaling& glyphScaling, int32 leadCount)
+	{
+		const UtxSolution& solution = evaluation.solution;
+		const int32 count = text.Count();
+		// Each glyph expansion's glyph at its scale, from the width it had before.
+		const std::vector<UtxExpansion>& expansions = evaluation.line.expansions;
+		for (size_t e = 0; e < expansions.size(); e++)
+		{
+			const int32 k = expansions[e].after + 1 - leadCount;
+			if (expansions[e].kind == UtxExpansion::kGlyph && 0 <= k && k < count)
+			{
+				text.GetItem(k).scale = UtxGlyphScale(solution, e, ::ToDouble(text.GetItem(k).width), glyphScaling);
+			}
+		}
+		// Baseline shifts from placeLine, by the solver's item: the lead's, the items', the hyphen's.
+		const std::vector<double>& shifts = evaluation.shifts;
+		for (int32 i = 0; i < count && leadCount + i < static_cast<int32>(shifts.size()); i++)
+		{
+			text.GetItem(i).shift = shifts[leadCount + i];
+		}
+	}
+
 	/** Gives each item the advance the solver set it at: the distance to the
 		next item's x, and the baseline shift placeLine gave it. The last
 		keeps its own width. A lead's glyphs come
@@ -185,25 +216,10 @@ namespace
 		{
 			return 0.0;
 		}
-		// Each glyph expansion's glyph at its scale, from the width it had before.
-		const std::vector<UtxExpansion>& expansions = evaluation.line.expansions;
-		for (size_t e = 0; e < expansions.size(); e++)
-		{
-			const int32 k = expansions[e].after + 1 - leadCount;
-			if (expansions[e].kind == UtxExpansion::kGlyph && 0 <= k && k < count)
-			{
-				text.GetItem(k).scale = UtxGlyphScale(solution, e, ::ToDouble(text.GetItem(k).width), glyphScaling);
-			}
-		}
+		ScaleAndShift(text, evaluation, glyphScaling, leadCount);
 		for (int32 k = 0; k < leadCount; k++)
 		{
 			lead[k].width = solution.xs[k + 1] - solution.xs[k];
-		}
-		// Baseline shifts from placeLine, by the solver's item: the lead's, the items', the hyphen's.
-		const std::vector<double>& shifts = evaluation.shifts;
-		for (int32 i = 0; i < count && leadCount + i < static_cast<int32>(shifts.size()); i++)
-		{
-			text.GetItem(i).shift = shifts[leadCount + i];
 		}
 		// The last item keeps its own width, unless the hyphen follows it.
 		for (int32 i = 0; i + 1 < count + (hyphenated ? 1 : 0); i++)
@@ -213,23 +229,17 @@ namespace
 		return solution.xs[0];
 	}
 
-	/** Adds a run for items from to end, which share a drawing style, at x.
-		@param testScale IN not 1 to draw the run for test T2, at that scale.
-		@param hyphen IN if not null, the hyphen a line ending at item from
-			takes, drawn after it at no width and mapped to it, as a lead's
-			glyphs are to the line's first character.
-		@return kFalse if the run could not be made. Drawn at the items'
-			horizontal scale, glyph scaling's, which the run's share.
-	*/
-	bool16 AddRun(IWaxCollection* waxCollection, const UtxText& text, int32 from, int32 end, const PMReal& x,
-				  const PMReal& testScale, const std::vector<UtxLeadGlyph>& lead = {}, const UtxLeadGlyph* hyphen = nullptr)
+	/** A new text run for the items from from, which share a drawing style,
+		at x, drawn at their size and horizontal scale, with no glyphs yet.
+		@return the run, AddRef'd; nil if it could not be made. */
+	IWaxRun* CreateTextRun(const UtxText& text, int32 from, const PMReal& x, const PMReal& testScale)
 	{
 		const UtxRun& run = text.GetRun(text.GetItem(from).run);
 		IDrawingStyle* drawingStyle = run.GetDrawingStyle();
 		InterfacePtr<IWaxRun> waxRun(static_cast<IWaxRun*>(::CreateObject(kWaxTextRunBoss, IID_IWAXRUN)));
 		if (waxRun == nil)
 		{
-			return kFalse;
+			return nil;
 		}
 		waxRun->SetXPosition(x);
 		// Up by its baseline shift (y grows down).
@@ -238,7 +248,7 @@ namespace
 		InterfacePtr<IWaxRenderData> waxRenderData(waxRun, IID_IWAXRENDERDATA);
 		if (waxRenderData == nil)
 		{
-			return kFalse;
+			return nil;
 		}
 		drawingStyle->FillOutRenderData(waxRenderData, kFalse /*horizontal*/);
 		if (run.GetScale() != 1.0)
@@ -259,7 +269,21 @@ namespace
 			DrawTestRun(waxRenderData, drawingStyle, testScale);
 		}
 		drawingStyle->AddAdornments(waxRun);
+		return waxRun.forget();
+	}
 
+	/** Adds a run for items from to end, which share a drawing style, at x.
+		@param testScale IN not 1 to draw the run for test T2, at that scale.
+		@param hyphen IN if not null, the hyphen a line ending at item from
+			takes, drawn after it at no width and mapped to it, as a lead's
+			glyphs are to the line's first character.
+		@return kFalse if the run could not be made. Drawn at the items'
+			horizontal scale, glyph scaling's, which the run's share.
+	*/
+	bool16 AddRun(IWaxCollection* waxCollection, const UtxText& text, int32 from, int32 end, const PMReal& x,
+				  const PMReal& testScale, const std::vector<UtxLeadGlyph>& lead = {}, const UtxLeadGlyph* hyphen = nullptr)
+	{
+		InterfacePtr<IWaxRun> waxRun(CreateTextRun(text, from, x, testScale));
 		InterfacePtr<IWaxGlyphs> waxGlyphs(waxRun, IID_IWAXGLYPHS);
 		if (waxGlyphs == nil)
 		{
@@ -314,24 +338,36 @@ namespace
 		return kTrue;
 	}
 
-	/** Adds an anchored object's run (kWaxILGRunBoss) at x, as the SDK's
-		single-line composer's SLCInlineGraphicGlyphNode does: one glyph, of
-		no glyph ID, as wide as the object's item.
-		@return kFalse if the run could not be made. */
-	bool16 AddInlineRun(IWaxCollection* waxCollection, const UtxItem& item, IDrawingStyle* drawingStyle, const PMReal& x)
+	/** A new anchored object's run, as AddInlineRun makes it.
+		@return the run, AddRef'd; nil if it could not be made. */
+	IWaxRun* CreateInlineRun(const UtxItem& item, IDrawingStyle* drawingStyle, const PMReal& x)
 	{
 		InterfacePtr<IWaxRun> waxRun(static_cast<IWaxRun*>(::CreateObject(kWaxILGRunBoss, IID_IWAXRUN)));
 		InterfacePtr<IInlineGraphic> inlineGraphic(waxRun, UseDefaultIID());
 		InterfacePtr<IWaxGlyphs> waxGlyphs(waxRun, IID_IWAXGLYPHS);
 		if (waxRun == nil || inlineGraphic == nil || waxGlyphs == nil)
 		{
-			return kFalse;
+			return nil;
 		}
 		waxRun->SetXPosition(x);
 		waxRun->SetYPosition(drawingStyle->GetEffectiveBaseline() - item.shift);
 		drawingStyle->AddAdornments(waxRun);
 		inlineGraphic->SetGraphic(item.inlineRef);
 		waxGlyphs->AddGlyph(kInvalidGlyphID, ::ToFloat(item.width));
+		return waxRun.forget();
+	}
+
+	/** Adds an anchored object's run (kWaxILGRunBoss) at x, as the SDK's
+		single-line composer's SLCInlineGraphicGlyphNode does: one glyph, of
+		no glyph ID, as wide as the object's item.
+		@return kFalse if the run could not be made. */
+	bool16 AddInlineRun(IWaxCollection* waxCollection, const UtxItem& item, IDrawingStyle* drawingStyle, const PMReal& x)
+	{
+		InterfacePtr<IWaxRun> waxRun(CreateInlineRun(item, drawingStyle, x));
+		if (waxRun == nil)
+		{
+			return kFalse;
+		}
 		waxCollection->AddRun(waxRun);
 		return kTrue;
 	}
@@ -426,6 +462,681 @@ namespace
 		}
 		return kTrue;
 	}
+
+	/** A glyph of a line placed in visual order: where it is drawn, in the
+		parcel's coordinates. Its advance is to the next glyph's x (AddVisualRuns). */
+	struct PlacedGlyph
+	{
+		Text::GlyphID glyph;
+		double x;
+		/** HarfBuzz's offsets, a mark's on its letter, y up (IWaxGlyphsME). */
+		double dx = 0.0;
+		double dy = 0.0;
+		/** Its character's widest own glyph, which stands for it in a line
+			with a log (AddVisualRuns). */
+		bool main = false;
+	};
+
+	/** An item of a line placed in visual order: where its extent starts on
+		the page and its width there (with the space after it, on whichever
+		side that ended up), its level, where its own glyphs start and how
+		wide they are, and its glyphs left to right. */
+	struct PlacedItem
+	{
+		int32 item;
+		double x;
+		double width;
+		int level;
+		double glyphX;
+		double glyphWidth;
+		std::vector<PlacedGlyph> glyphs;
+	};
+
+	/** The tatweels that fill a kashida's gap from x to x + w: as many as it
+		takes, overlapping evenly, a single one centred. */
+	void AddTatweels(std::vector<PlacedGlyph>& glyphs, Text::GlyphID tatweel, double tatweelWidth, double x, double w)
+	{
+		const int count = std::max(1, static_cast<int>(std::ceil(w / tatweelWidth - 1e-6)));
+		for (int j = 0; j < count; j++)
+		{
+			const double at = count == 1 ? x + (w - tatweelWidth) / 2.0 : x + j * (w - tatweelWidth) / (count - 1);
+			glyphs.push_back(PlacedGlyph{tatweel, at, 0.0, 0.0});
+		}
+	}
+
+	/** Places a line's items as they read on the page, for a paragraph with
+		right-to-left text (plan-scripts.md, P.5): its solution's positions,
+		in the order it was solved in, mirrored back in a right-to-left
+		paragraph (UtxEvaluateTile), and, if it wasn't solved in visual
+		order, each run of a higher level reflected (rule L2). In the order
+		it was solved in, an item's glyphs start at its x and the space after
+		it follows; each item's glyphs are carried through the reflections
+		and mirroring with it, so wherever that space ends up, they're where
+		they belong. Trailing spaces go last, at the right, squeezed into
+		what's left of the tile, as the World-Ready Composer puts them (S1).
+		A kashida is tatweels between the glyphs of the letters it joins.
+		@param tileX IN the tile's x, physical.
+		@return the text's items left to right; empty if the solution doesn't match.
+	*/
+	std::vector<PlacedItem> PlaceVisually(UtxText& text, const UtxEvaluation& evaluation, const UtxParagraphSettings& settings,
+										  const std::vector<UtxLeadGlyph>& lead, const UtxLeadGlyph* hyphen,
+										  double tileX, double tileWidth)
+	{
+		const UtxSolution& solution = evaluation.solution;
+		const UtxSolverLine& line = evaluation.line;
+		const int leadCount = static_cast<int>(lead.size());
+		const int count = text.Count();
+		const int n = leadCount + count + (hyphen != nullptr ? 1 : 0);
+		if (count == 0 || static_cast<int>(solution.xs.size()) != n || static_cast<int>(line.items.size()) != n)
+		{
+			return {};
+		}
+		ScaleAndShift(text, evaluation, settings.glyphScaling, leadCount);
+		const int base = settings.levels.level;
+		const std::vector<int> level = UtxLineLevels(line, settings.levels);
+		std::vector<int> order = UtxVisualOrder(level, base);
+		if (order.empty())
+		{
+			for (int k = 0; k < n; k++)
+			{
+				order.push_back(k);
+			}
+		}
+		// Each item's extent: to the next in the order it was solved in. Its
+		// glyphs: from its x, as wide as it is, at its scale.
+		std::vector<int> solved(n);
+		for (int k = 0; k < n; k++)
+		{
+			solved[k] = solution.visual ? order[k] : k;
+		}
+		std::vector<double> x(solution.xs);
+		std::vector<double> width(n);
+		std::vector<double> glyphX(solution.xs);
+		std::vector<double> glyphWidth(n);
+		for (int v = 0; v < n; v++)
+		{
+			const int k = solved[v];
+			width[k] = v + 1 < n ? solution.xs[solved[v + 1]] - solution.xs[k] : line.items[k].width;
+			const int32 i = k - leadCount;
+			glyphWidth[k] = line.items[k].width * (0 <= i && i < count ? ::ToDouble(text.GetItem(i).scale) : 1.0);
+		}
+		if (!solution.visual)
+		{
+			// Rule L2: from the highest level down, each run at it or higher reflected.
+			const int highest = *std::max_element(level.begin(), level.end());
+			for (int at = highest; at > base; at--)
+			{
+				for (int k = 0; k < n; k++)
+				{
+					if (level[k] < at)
+					{
+						continue;
+					}
+					int end = k;
+					while (end + 1 < n && level[end + 1] >= at)
+					{
+						end++;
+					}
+					const double a = x[k];
+					const double b = x[end] + width[end];
+					for (int j = k; j <= end; j++)
+					{
+						x[j] = a + b - x[j] - width[j];
+						glyphX[j] = a + b - glyphX[j] - glyphWidth[j];
+					}
+					k = end;
+				}
+			}
+		}
+		const bool rtl = settings.style.rtl;
+		if (rtl)
+		{
+			const double axis = settings.MirrorAxis();
+			for (int k = 0; k < n; k++)
+			{
+				x[k] = axis - x[k] - width[k];
+				glyphX[k] = axis - glyphX[k] - glyphWidth[k];
+			}
+			std::reverse(order.begin(), order.end());
+		}
+
+		// Trailing spaces, from the end: last.
+		int visibleEnd = count;
+		while (visibleEnd > 0 && UtxIsTrailingSpace(text.GetItem(visibleEnd - 1).character))
+		{
+			visibleEnd--;
+		}
+		std::vector<PlacedItem> placed;
+		std::vector<int> placedAt(count, -1);
+		double right = tileX;
+		for (int k : order)
+		{
+			const int32 i = k - leadCount;
+			if (i < 0 || i >= visibleEnd)
+			{
+				continue; // a lead's or hyphen's glyph, or a trailing space
+			}
+			placedAt[i] = static_cast<int>(placed.size());
+			placed.push_back(PlacedItem{i, x[k], width[k], level[k], glyphX[k], glyphWidth[k], {}});
+			right = std::max(right, x[k] + width[k]);
+		}
+		double trailing = 0.0;
+		for (int32 i = visibleEnd; i < count; i++)
+		{
+			trailing += width[leadCount + i];
+		}
+		const double room = std::max(tileX + tileWidth - right, ::ToDouble(kMinTrailingSpaceWidth));
+		const double squeeze = trailing > room ? room / trailing : 1.0;
+		// Inside the tile, as the World-Ready Composer has them (S1), over
+		// the text's end if they must be: past it, a click at the line's
+		// right edge can hit a story's end, after its last character, which
+		// crashed InDesign.
+		right = std::max(tileX, std::min(right, tileX + tileWidth - trailing * squeeze));
+		// In the paragraph's direction, so they make one run.
+		for (int32 j = visibleEnd; j < count; j++)
+		{
+			const int32 i = base % 2 == 1 ? count - 1 - (j - visibleEnd) : j;
+			const double w = width[leadCount + i] * squeeze;
+			placedAt[i] = static_cast<int>(placed.size());
+			placed.push_back(PlacedItem{i, right, w, base, right, w, {}});
+			right += w;
+		}
+
+		// Each item's own glyphs, from where they start, at its scale.
+		for (PlacedItem& item : placed)
+		{
+			const UtxItem& textItem = text.GetItem(item.item);
+			const double scale = ::ToDouble(textItem.scale);
+			if (textItem.glyphs.empty())
+			{
+				item.glyphs.push_back(PlacedGlyph{textItem.glyph, item.glyphX, 0.0, 0.0, true});
+				continue;
+			}
+			double at = item.glyphX;
+			size_t widest = 0;
+			for (size_t g = 0; g < textItem.glyphs.size(); g++)
+			{
+				const UtxGlyph& glyph = textItem.glyphs[g];
+				item.glyphs.push_back(PlacedGlyph{glyph.glyph, at, ::ToDouble(glyph.dx) * scale, ::ToDouble(glyph.dy)});
+				at += ::ToDouble(glyph.advance) * scale;
+				if (glyph.advance > textItem.glyphs[widest].advance)
+				{
+					widest = g;
+				}
+			}
+			item.glyphs[item.glyphs.size() - textItem.glyphs.size() + widest].main = true;
+		}
+		// Kashidas: tatweels between the glyphs of the two letters a kashida
+		// joins, wherever the space the solver gave it ended up.
+		for (size_t e = 0; e < line.expansions.size() && e < solution.widths.size(); e++)
+		{
+			const int32 i = line.expansions[e].after - leadCount;
+			if (line.expansions[e].kind != UtxExpansion::kKashida || solution.widths[e] < 0.05 || i < 0 || i + 1 >= count ||
+				placedAt[i] < 0 || placedAt[i + 1] < 0)
+			{
+				continue;
+			}
+			PlacedItem& before = placed[placedAt[i]];
+			const PlacedItem& after = placed[placedAt[i + 1]];
+			const PlacedItem& left = before.glyphX <= after.glyphX ? before : after;
+			const PlacedItem& rightItem = before.glyphX <= after.glyphX ? after : before;
+			const double from = left.glyphX + left.glyphWidth;
+			const double gap = rightItem.glyphX - from;
+			const UtxRun& run = text.GetRun(text.GetItem(before.item).run);
+			const Text::GlyphID tatweel = run.GetFontInstance()->GetGlyphID(UTF32TextChar(0x0640));
+			const double tatweelWidth = tatweel != kInvalidGlyphID && tatweel != 0 ? ::ToDouble(run.GetGlyphWidth(tatweel)) : 0.0;
+			if (gap >= 0.05 && tatweelWidth > 0.0) // with none in the font, the gap stays
+			{
+				AddTatweels(before.glyphs, tatweel, tatweelWidth, from, gap);
+			}
+		}
+		// A lead's glyphs go with the first character, a hyphen with the last.
+		if (placedAt[0] >= 0)
+		{
+			for (int k = 0; k < leadCount; k++)
+			{
+				placed[placedAt[0]].glyphs.push_back(PlacedGlyph{lead[k].glyph, glyphX[k], 0.0, 0.0});
+			}
+		}
+		if (hyphen != nullptr && placedAt[count - 1] >= 0)
+		{
+			placed[placedAt[count - 1]].glyphs.push_back(PlacedGlyph{hyphen->glyph, glyphX[n - 1], 0.0, 0.0});
+		}
+		for (PlacedItem& item : placed)
+		{
+			std::stable_sort(item.glyphs.begin(), item.glyphs.end(),
+							 [](const PlacedGlyph& a, const PlacedGlyph& b) { return a.x < b.x - 1e-6; });
+		}
+		return placed;
+	}
+
+	/** While ~/Library/Logs/Untext-no-wax-log exists, lines in both
+		directions get no log (below): InDesign then puts the cursor in them
+		as if they were left to right. */
+	const char* kNoWaxLogFlag = "Untext-no-wax-log";
+
+	/** While ~/Library/Logs/Untext-wax-log-unmarked exists, lines with a log
+		aren't marked as HarfBuzz's (WriteLineLog), to compare. */
+	const char* kNoHarfBuzzMarkFlag = "Untext-wax-log-unmarked";
+
+	/** TEInputOutputMapping's type for a substitution log. The World-Ready
+		Composer's lines have HarfBuzz's, 0; other lines the empty default, 2
+		(S2). */
+	const int kSubstitutionLogType = 1;
+	const int kDefaultLogType = 2;
+
+	/** Switches a line's log to an empty substitution log, which Untext can
+		write (UtxMakeWaxLog), if InDesign lets it: the log InDesign puts the
+		cursor and selects by in a line in both directions (plan-scripts.md, S2).
+		@return kTrue if it did; the line's runs then take line offsets. */
+	bool16 PrepareLineLog(const IWaxLine* waxLine)
+	{
+		if (UtxLogFlag(kNoWaxLogFlag))
+		{
+			return kFalse;
+		}
+		InterfacePtr<IWaxLineSubLog> subLog(const_cast<IWaxLine*>(waxLine), UseDefaultIID());
+		if (subLog == nil)
+		{
+			static bool logged = false;
+			if (!logged)
+			{
+				logged = true;
+				UtxLog("Wax lines have no IWaxLineSubLog: no logs, so the cursor goes left to right in right-to-left lines (logged once)\n");
+			}
+			return kFalse;
+		}
+		subLog->SetLogType(kSubstitutionLogType);
+		TEInputOutputMapping& log = subLog->GetLog();
+		log.Reset();
+		log.Resize(3);
+		const int type = log.GetMappingType();
+		const int32 size = log.GetSubsSize();
+		log.Reset();
+		if (type != kSubstitutionLogType || size != 3)
+		{
+			subLog->SetLogType(kDefaultLogType);
+			static bool logged = false;
+			if (!logged)
+			{
+				logged = true;
+				UtxLog("A line's log set to type %d is type %d, holding %d of 3 records: no logs, so the cursor goes left to right "
+					   "in right-to-left lines (logged once)\n", kSubstitutionLogType, type, size);
+			}
+			return kFalse;
+		}
+		return kTrue;
+	}
+
+	/** Empties a line's log if it is a substitution log, which only Untext
+		gives its lines: one left from before the line was rebuilt. */
+	void ClearLineLog(const IWaxLine* waxLine)
+	{
+		InterfacePtr<IWaxLineSubLog> subLog(const_cast<IWaxLine*>(waxLine), UseDefaultIID());
+		if (subLog != nil && subLog->GetLog().GetMappingType() == kSubstitutionLogType)
+		{
+			subLog->GetLog().Reset();
+			subLog->SetLogType(kDefaultLogType);
+			subLog->SetReversedOrder(kFalse);
+			const_cast<IWaxLine*>(waxLine)->SetHarfBuzzParagraphShapingEngine(false);
+		}
+	}
+
+	/** Writes the log of a line with these runs, in the order it has them,
+		into its substitution log (PrepareLineLog). */
+	bool16 WriteLineLog(const IWaxLine* waxLine, const std::vector<UtxLogRun>& runs, bool16 rightToLeft)
+	{
+		UtxWaxLog made;
+		InterfacePtr<IWaxLineSubLog> subLog(const_cast<IWaxLine*>(waxLine), UseDefaultIID());
+		if (subLog == nil || !UtxMakeWaxLog(runs, made))
+		{
+			return kFalse;
+		}
+		TEInputOutputMapping& log = subLog->GetLog();
+		log.Reset();
+		const int32 subs = static_cast<int32>(made.subs.size());
+		const int32 clusters = static_cast<int32>(made.clusters.size());
+		log.Resize(subs);
+		log.ResizeClusters(clusters);
+		if (log.GetSubsSize() != subs || log.GetClustersSize() != clusters)
+		{
+			log.Reset();
+			return kFalse;
+		}
+		for (int32 n = 0; n < subs; n++)
+		{
+			log.GetSubs(n) = made.subs[n];
+		}
+		for (int32 n = 0; n < clusters; n++)
+		{
+			log.Clusters(n) = made.clusters[n];
+		}
+		log.SetInputCount(made.inputCount);
+		log.SetOutputCount(made.outputCount);
+		subLog->SetReversedOrder(rightToLeft);
+		// As the World-Ready Composer's lines are marked. Unmarked, InDesign
+		// finds the glyph the log gives in the run that has the character of
+		// that index, as if every run had a glyph for each character, so the
+		// cursor goes astray after a character with several glyphs (S2).
+		if (!UtxLogFlag(kNoHarfBuzzMarkFlag))
+		{
+			const_cast<IWaxLine*>(waxLine)->SetHarfBuzzParagraphShapingEngine(true);
+		}
+		return kTrue;
+	}
+
+	/** A run of a line set in visual order, made but not yet in the line. */
+	struct MadeRun
+	{
+		/** Its first character's index in the line. */
+		int32 firstChar;
+		/** Its x, from the line's. */
+		double x;
+		IWaxRun* run;
+		/** Its glyphs' mark offsets and left offsets, for IWaxGlyphsME. */
+		std::vector<float> dxs;
+		std::vector<float> dys;
+		std::vector<float> lefts;
+		bool hasOffsets;
+		UtxLogRun log;
+		int32 glyphs;
+		/** The glyphs its log counts, at its start: one per character with a log. */
+		int32 logGlyphs;
+	};
+
+	/** While ~/Library/Logs/Untext-wax-log-all-glyphs exists, a line with a
+		log has each character's glyphs together, as one without, and its
+		log counts them all, to compare. */
+	const char* kAllGlyphsFlag = "Untext-wax-log-all-glyphs";
+
+	/** While ~/Library/Logs/Untext-wax-log-text-order exists, a line with a
+		log has its runs in text order, as one without, to compare. */
+	const char* kTextOrderFlag = "Untext-wax-log-text-order";
+
+	/** While ~/Library/Logs/Untext-wax-log-unrotated exists, a line with a
+		log has its runs left to right from its leftmost, to compare. */
+	const char* kUnrotatedFlag = "Untext-wax-log-unrotated";
+
+	/** Turns a line's runs, left to right, to start with the one whose left
+		edge is where the cursor goes before the line's first character, and
+		go on to the right, then from the leftmost. InDesign puts that cursor
+		at the first run's left edge, whatever the log says, and the others
+		through the log, at the left edge of the glyph after a right-to-left
+		character's: the next run's first, so each run but the last must be
+		followed by the one at its right (S2). Left as it is if the turn would
+		leave another character with no place: a right-to-left run's
+		rightmost, last. */
+	void RotateToFirstCharacter(std::vector<MadeRun>& runs)
+	{
+		if (runs.size() < 2)
+		{
+			return;
+		}
+		size_t first = 0; // the run holding the line's first character
+		for (size_t r = 1; r < runs.size(); r++)
+		{
+			if (runs[r].firstChar < runs[first].firstChar)
+			{
+				first = r;
+			}
+		}
+		// Right to left, the character is at its run's right edge: the cursor
+		// goes at the next run's left; left to right, at its own run's.
+		size_t start = runs[first].log.reversed ? first + 1 : first;
+		if (start == 0 || start >= runs.size())
+		{
+			return;
+		}
+		const MadeRun& last = runs[start - 1];
+		if (last.log.reversed && start - 1 != first)
+		{
+			return;
+		}
+		std::rotate(runs.begin(), runs.begin() + start, runs.end());
+	}
+
+	/** Adds a line's runs (AddVisualRuns), and releases them. With a log
+		(PrepareLineLog), left to right, as the World-Ready Composer's, but
+		turned to start where the line's first character's cursor goes
+		(RotateToFirstCharacter): each run then takes its first glyph and character in the line, which
+		InDesign reads the log by. Without, in text order: InDesign takes a
+		run's text origin from the characters of the runs before it in the
+		line (S2), and its x is its own.
+		@param logRuns OUT the runs for the line's log, in text order, each with its place in the line. */
+	void AddLineRuns(IWaxCollection* waxCollection, std::vector<MadeRun>& runs, bool16 withLog, std::vector<UtxLogRun>& logRuns)
+	{
+		const bool16 leftToRight = withLog && !UtxLogFlag(kTextOrderFlag);
+		std::stable_sort(runs.begin(), runs.end(), [leftToRight](const MadeRun& a, const MadeRun& b)
+		{
+			return leftToRight ? a.x < b.x : a.firstChar < b.firstChar;
+		});
+		if (leftToRight && !UtxLogFlag(kUnrotatedFlag))
+		{
+			RotateToFirstCharacter(runs);
+		}
+		int32 glyphOffset = 0;
+		for (size_t r = 0; r < runs.size(); r++)
+		{
+			MadeRun& run = runs[r];
+			InterfacePtr<IWaxGlyphsME> waxGlyphsME(run.run, UseDefaultIID());
+			if (waxGlyphsME != nil && run.glyphs > 0 && (withLog || run.hasOffsets))
+			{
+				// Marks' offsets. The third array is the glyphs' left
+				// offsets, not their widths: 0, as in the World-Ready
+				// Composer's runs (S1). The run's first glyph and character
+				// in the line only with a log: InDesign maps characters to
+				// glyphs by them, through the line's log, not by the run's
+				// mapping (S2). Without, -1, as the Adobe Paragraph
+				// Composer's runs have.
+				waxGlyphsME->AddGlyphMEData(run.glyphs, &run.dxs[0], &run.dys[0], &run.lefts[0],
+											withLog ? glyphOffset : -1, withLog ? run.firstChar : -1);
+			}
+			waxCollection->AddRun(run.run);
+			run.run->Release();
+			run.log.order = static_cast<int>(r);
+			glyphOffset += run.logGlyphs;
+		}
+		std::stable_sort(runs.begin(), runs.end(), [](const MadeRun& a, const MadeRun& b) { return a.firstChar < b.firstChar; });
+		for (const MadeRun& run : runs)
+		{
+			logRuns.push_back(run.log);
+		}
+		runs.clear();
+	}
+
+	/** Releases runs made but not added. */
+	void ReleaseRuns(std::vector<MadeRun>& runs)
+	{
+		for (MadeRun& run : runs)
+		{
+			run.run->Release();
+		}
+		runs.clear();
+	}
+
+	/** Makes the runs of a line placed in visual order (PlaceVisually), left
+		to right: a run wherever the drawing style, level, scale or baseline
+		shift changes, or the next item isn't the next character in the run's
+		direction. As the World-Ready Composer's (S1): each run's glyphs left
+		to right, each character mapped to its glyphs, in a right-to-left run
+		the last character to the first glyphs, marks' offsets in
+		IWaxGlyphsME. Added to the line once all its tiles' are made (AddLineRuns).
+		@param lineX IN the wax line's x, which run positions are from.
+		@param textOffset IN the tile's first character's index in the line.
+		@param oneEach IN whether each character stands for itself with one
+			glyph, for a line with a log (PrepareLineLog): InDesign reads a
+			substitution log's glyph indexes as characters (S2). Each
+			character's widest glyph then goes first, in order, its advance
+			to the next character, and its others after all of them, of no
+			width, moved back to where they belong.
+		@param runs IN-OUT the line's runs, to which the tile's are added.
+		@return kFalse if a run could not be made.
+	*/
+	bool16 AddVisualRuns(const UtxText& text, const std::vector<PlacedItem>& placed, double lineX, int32 textOffset,
+						 bool16 oneEach, std::vector<MadeRun>& runs)
+	{
+		const UtxTimer timer(kUtxTimeRuns);
+		const bool16 verbose = UtxLogVerbose();
+		std::string log;
+		size_t from = 0;
+		while (from < placed.size())
+		{
+			const PlacedItem& start = placed[from];
+			const UtxItem& startItem = text.GetItem(start.item);
+			if (startItem.IsInline())
+			{
+				IWaxRun* inlineRun = CreateInlineRun(startItem, text.GetRun(startItem.run).GetDrawingStyle(), start.x - lineX);
+				if (inlineRun == nil)
+				{
+					return kFalse;
+				}
+				MadeRun made{textOffset + start.item, start.x - lineX, inlineRun, {}, {}, {}, false, UtxLogRun(), 1, 1};
+				made.log.glyphCounts.push_back(1);
+				runs.push_back(made);
+				from++;
+				continue;
+			}
+			const int32 step = start.level % 2 == 1 ? -1 : 1;
+			size_t end = from + 1;
+			while (end < placed.size())
+			{
+				const PlacedItem& next = placed[end];
+				const UtxItem& item = text.GetItem(next.item);
+				if (item.IsInline() || item.run != startItem.run || next.level != start.level ||
+					next.item != placed[end - 1].item + step || !SameScale(item, startItem) || item.shift != startItem.shift)
+				{
+					break;
+				}
+				end++;
+			}
+			IWaxRun* waxRun = CreateTextRun(text, start.item, start.x - lineX, 1.0);
+			if (waxRun == nil)
+			{
+				return kFalse;
+			}
+			const int32 firstChar = std::min(placed[from].item, placed[end - 1].item);
+			runs.push_back(MadeRun{textOffset + firstChar, start.x - lineX, waxRun, {}, {}, {}, false, UtxLogRun(), 0, 0});
+			MadeRun& made = runs.back();
+			InterfacePtr<IWaxGlyphs> waxGlyphs(waxRun, IID_IWAXGLYPHS);
+			if (waxGlyphs == nil)
+			{
+				return kFalse;
+			}
+			// Characters in logical order: from the run's first.
+			const int32 chars = static_cast<int32>(end - from);
+			std::vector<PMReal> charWidth(chars);
+			std::vector<std::pair<int32, int32>> charGlyphs(chars); // first glyph, count
+			std::vector<float> widths;
+			std::vector<float>& dxs = made.dxs;
+			std::vector<float>& dys = made.dys;
+			std::vector<float>& lefts = made.lefts;
+			int32 glyphCount = 0;
+			for (size_t v = from; v < end; v++)
+			{
+				const PlacedItem& item = placed[v];
+				const int32 c = item.item - firstChar;
+				charWidth[c] = item.width;
+				const int32 count = oneEach ? 1 : static_cast<int32>(item.glyphs.size());
+				charGlyphs[c] = std::make_pair(glyphCount, count);
+				glyphCount += count;
+			}
+			// Each character's width first, which makes the run mapped, then
+			// the glyphs, then which glyphs each character has: as the lead's run.
+			for (int32 c = 0; c < chars; c++)
+			{
+				waxGlyphs->AddMappingWidth(charWidth[c]);
+			}
+			// Each glyph's advance is to the next one's x, the last's to the
+			// run's end, so the glyphs land where they were placed; one before
+			// the pen (a lead's) takes an x offset.
+			std::vector<const PlacedGlyph*> runGlyphs;
+			std::vector<double> nexts; // where each glyph's advance takes the pen
+			const double runEnd = placed[end - 1].x + placed[end - 1].width;
+			if (oneEach)
+			{
+				// Each character's main glyph, to the next character's start;
+				// then the others, at the run's end, of no width.
+				std::vector<const PlacedGlyph*> others;
+				for (size_t v = from; v < end; v++)
+				{
+					const std::vector<PlacedGlyph>& glyphs = placed[v].glyphs;
+					size_t main = 0;
+					for (size_t g = 0; g < glyphs.size(); g++)
+					{
+						if (glyphs[g].main)
+						{
+							main = g;
+							break;
+						}
+					}
+					runGlyphs.push_back(&glyphs[main]);
+					nexts.push_back(v + 1 < end ? placed[v + 1].x : runEnd);
+					for (size_t g = 0; g < glyphs.size(); g++)
+					{
+						if (g != main)
+						{
+							others.push_back(&glyphs[g]);
+						}
+					}
+				}
+				for (const PlacedGlyph* glyph : others)
+				{
+					runGlyphs.push_back(glyph);
+					nexts.push_back(runEnd);
+				}
+			}
+			else
+			{
+				for (size_t v = from; v < end; v++)
+				{
+					for (const PlacedGlyph& glyph : placed[v].glyphs)
+					{
+						runGlyphs.push_back(&glyph);
+					}
+				}
+				for (size_t g = 0; g < runGlyphs.size(); g++)
+				{
+					nexts.push_back(g + 1 < runGlyphs.size() ? runGlyphs[g + 1]->x : runEnd);
+				}
+			}
+			double pen = start.x;
+			for (size_t g = 0; g < runGlyphs.size(); g++)
+			{
+				const PlacedGlyph& glyph = *runGlyphs[g];
+				const double advance = std::max(0.0, nexts[g] - pen);
+				waxGlyphs->AddGlyph(glyph.glyph, static_cast<float>(advance), static_cast<float>(glyph.x - pen));
+				widths.push_back(static_cast<float>(advance));
+				dxs.push_back(static_cast<float>(glyph.dx));
+				dys.push_back(static_cast<float>(-glyph.dy)); // down, as InDesign's (S2)
+				lefts.push_back(0.0f);
+				pen += advance;
+			}
+			for (int32 c = 0; c < chars; c++)
+			{
+				waxGlyphs->AddMappingRange(c, charGlyphs[c].first, charGlyphs[c].second);
+				made.log.glyphCounts.push_back(charGlyphs[c].second);
+			}
+			made.log.reversed = start.level % 2 == 1;
+			made.glyphs = static_cast<int32>(widths.size());
+			made.logGlyphs = glyphCount;
+			made.hasOffsets = std::any_of(dxs.begin(), dxs.end(), [](float d) { return d != 0.0f; }) ||
+				std::any_of(dys.begin(), dys.end(), [](float d) { return d != 0.0f; });
+			if (verbose)
+			{
+				char line[160];
+				std::snprintf(line, sizeof(line), "  run x %.2f, level %d, characters %d+%d, glyphs %d, width %.2f\n",
+							  start.x - lineX, start.level, textOffset + firstChar, chars,
+							  static_cast<int32>(widths.size()), pen - start.x);
+				log += line;
+			}
+			from = end;
+		}
+		if (verbose)
+		{
+			UtxLog("Visual runs, tile at line character %d:\n%s", textOffset, log.c_str());
+		}
+		return kTrue;
+	}
 }
 
 /*
@@ -484,6 +1195,15 @@ bool16 UtxLineFitter::RebuildLineToFit(IParagraphComposer::RebuildHelper* helper
 		// Run positions are relative to the line's, the first tile's.
 		const PMReal lineX = waxLine->GetXPosition(0);
 		TextIndex index = helper->GetTextIndex();
+		// A line in both directions gets a log; one that had one, from
+		// before an edit, loses it.
+		const bool16 withLog = !settings.levels.levels.empty() && PrepareLineLog(waxLine);
+		if (settings.levels.levels.empty())
+		{
+			ClearLineLog(waxLine);
+		}
+		std::vector<UtxLogRun> logRuns;
+		std::vector<MadeRun> madeRuns;
 		bool16 runsMade = kTrue;
 		for (int32 i = 0; i < numberOfTiles && runsMade; i++)
 		{
@@ -514,6 +1234,16 @@ bool16 UtxLineFitter::RebuildLineToFit(IParagraphComposer::RebuildHelper* helper
 			}
 			UtxLeadGlyph hyphen;
 			const bool16 hyphenated = UtxHyphenAt(text, span, settings, &hyphen);
+			if (!settings.levels.levels.empty())
+			{
+				// Right-to-left text: placed and run as it reads on the page.
+				const std::vector<PlacedItem> placed = PlaceVisually(text, evaluation, settings, lead,
+																	 hyphenated ? &hyphen : nullptr, ::ToDouble(x), ::ToDouble(width));
+				runsMade = !placed.empty() && AddVisualRuns(text, placed, ::ToDouble(lineX), index - helper->GetTextIndex(),
+															 withLog && !UtxLogFlag(kAllGlyphsFlag), madeRuns);
+				index += span;
+				continue;
+			}
 			const PMReal startX = PlaceItems(text, evaluation, settings.glyphScaling, lead, hyphenated) - x;
 			FitTrailingSpaces(text, width - startX);
 			if (testGaps)
@@ -526,10 +1256,22 @@ bool16 UtxLineFitter::RebuildLineToFit(IParagraphComposer::RebuildHelper* helper
 		}
 		if (!runsMade)
 		{
+			ReleaseRuns(madeRuns);
 			waxCollection->RemoveAllRuns();
 			break;
 		}
+		AddLineRuns(waxCollection, madeRuns, withLog, logRuns);
+		if (withLog && !WriteLineLog(waxLine, logRuns, settings.style.rtl))
+		{
+			UtxLog("UtxLineFitter: could not write the log of the line at %d\n", helper->GetTextIndex());
+		}
 		waxCollection->ConstructionComplete();
+		if (!settings.levels.levels.empty() && UtxLogVerbose())
+		{
+			UtxLog("Untext's runs, read back: text %d + %d, paragraph level %d\n", helper->GetTextIndex(),
+				   waxLine->GetTextSpan(), settings.levels.level);
+			UtxLogWaxRuns(waxLine);
+		}
 		result = kTrue;
 	} while (false);
 	return result;

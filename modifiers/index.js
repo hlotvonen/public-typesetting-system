@@ -21,9 +21,11 @@ import swissRag from "./swiss-rag.js";
 import supportedRag from "./supported-rag.js";
 import tailShift from "./tail-shift.js";
 import shortLastRight from "./short-last-right.js";
+import direction from "./direction.js";
 
 // Grouped by what they do: alignment and justification; an axis down the
-// text; where lines start; where lines may break; sizes; baseline shifts.
+// text; where lines start; where lines may break; sizes; baseline shifts;
+// the paragraph's direction.
 export default [
   center, justify, semiJustify, softJustify, fuzzyD, swissRag, texJustify, sentenceJustify, alternateJustify, alternateRag, shortLastRight,
   spaceAxis, letterAxis, mesostic,
@@ -31,4 +33,5 @@ export default [
   shortWords, supportedRag,
   cascade, patternSize,
   tailShift,
+  direction,
 ];
