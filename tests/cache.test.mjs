@@ -104,10 +104,11 @@ const whole = (lines) => JSON.stringify(lines, (key, value) => (key === "font" ?
 const story = (texts, style, frame = createFrame(0, 0, 220, 2000)) => ({ texts, style, frame });
 const setStory = ({ texts, style, frame }, cache, stats, modifiers = registry) =>
   compose(storyOf(texts, style), frame, { shape, hyphenate, bidi, modifiers, cache, stats }).lines;
-const reusedIn = (given, cache) => {
+const reusedIn = (given, cache, modifiers = registry, counts = {}) => {
   const stats = {};
-  const lines = setStory(given, cache, stats);
-  assert.equal(whole(lines), whole(setStory(given)), "as without the cache");
+  const lines = setStory(given, cache, stats, modifiers);
+  assert.equal(whole(lines), whole(setStory(given, undefined, undefined, modifiers)), "as without the cache");
+  Object.assign(counts, stats);
   return stats.reused;
 };
 
@@ -122,7 +123,7 @@ test("an unchanged story: every paragraph reused, in a new frame of the same siz
   assert.equal(reusedIn({ ...given, style: { ...englishStyle, modifiers: [M("justify", { lastLine: true })] } }, cache), 0, "other params");
 });
 
-test("an edit: the paragraphs before it reused, but the one just before, which sees its text; after it, if it ends where it did", () => {
+test("an edit: the paragraphs before it reused, but the one just before, which sees its text; after it, moved if it doesn't end where it did", () => {
   const cache = {};
   reusedIn(story(english, englishStyle), cache);
   const sameLines = [...english];
@@ -136,7 +137,9 @@ test("an edit: the paragraphs before it reused, but the one just before, which s
 
   const longer = [...sameLines];
   longer[1] = `${longer[1]} And then some more words, to make another line or two.`;
-  assert.equal(reusedIn(story(longer, englishStyle), cache), 0, "the paragraphs after it start lower");
+  const stats = {};
+  assert.equal(reusedIn(story(longer, englishStyle), cache, registry, stats), english.length - 2, "the paragraphs after it start lower");
+  assert.equal(stats.moved, english.length - 2);
 });
 
 test("the story's state: a paragraph after one that ends with another state is set again", () => {
@@ -144,10 +147,18 @@ test("the story's state: a paragraph after one that ends with another state is s
   const cache = {};
   reusedIn(story(english, style), cache);
   assert.equal(reusedIn(story(english, style), cache), english.length);
-  // The first paragraph a line longer or shorter: the others start lower or
-  // higher and alternate the other way round.
-  const changed = [`${english[0]} One more sentence, long enough to need a line of its own here.`, ...english.slice(1)];
-  assert.equal(reusedIn(story(changed, style), cache), 0);
+  // The first paragraph longer: the others start lower, and by an odd
+  // number of lines, alternate the other way round.
+  const linesOf = (texts) => setStory(story(texts, style)).filter((line) => line.paragraph === 0).length;
+  const added = [1, 2, 3, 4, 5, 6].map((n) => " And then some more words, to make another line.".repeat(n))
+    .map((more) => [`${english[0]}${more}`, ...english.slice(1)])
+    .map((texts) => ({ texts, lines: linesOf(texts) - linesOf(english) }));
+  const odd = added.find(({ lines }) => lines % 2 === 1);
+  const even = added.find(({ lines }) => lines > 0 && lines % 2 === 0);
+  assert.ok(odd && even, JSON.stringify(added.map(({ lines }) => lines)));
+  assert.equal(reusedIn(story(odd.texts, style), cache), 0, "alternating the other way round");
+  reusedIn(story(english, style), cache);
+  assert.equal(reusedIn(story(even.texts, style), cache), english.length - 1, "alternating as before, lower");
 });
 
 test("a modifier loaded again is a new modifier: paragraphs it sets aren't reused", () => {
@@ -209,4 +220,56 @@ test("right to left and left to right paragraphs in turn: reused where they star
   const stats = {};
   assert.equal(whole(set(cache, stats)), whole(set()));
   assert.equal(stats.reused, paragraphs.length);
+});
+
+// Paragraphs that only moved, in a frame without wraps: their lines moved, if
+// no hook reads a line's baseline.
+const longerFirst = [`${english[0]} And then some more words, to make another line or two.`, ...english.slice(1)];
+const moves = (style, modifiers = registry, frame = undefined) => {
+  const cache = {};
+  reusedIn(story(english, style, frame), cache, modifiers);
+  const stats = {};
+  reusedIn(story(longerFirst, style, frame), cache, modifiers, stats);
+  return stats.moved;
+};
+
+test("a hook that reads or sets a line's baseline: its paragraphs set again where they moved to", () => {
+  const where = (hook) => ({ id: "where", [hook]: (subject) => {
+    const line = Array.isArray(subject) ? subject[0] : subject;
+    if (hook === "align") return line.baseline > 100 ? 0.5 : 0;
+    if (hook === "paragraphEnd") return { y: line.baseline };
+    if (hook === "glue") line.meta.glued = line.baseline;
+    else line.meta.y = line.baseline;
+    return undefined;
+  } });
+  // On the general path; align also on the fast path, where it runs as the
+  // chosen lines are built.
+  for (const [hook, fast] of [["glue", false], ["lineEnd", false], ["placeLine", true], ["paragraphEnd", true], ["align", true], ["align", false]]) {
+    const modifier = { ...where(hook), ...(fast ? { fast: () => ({}) } : {}) };
+    const modifiers = { ...registry, where: modifier };
+    assert.equal(moves({ ...englishStyle, modifiers: [M("justify"), M("where")] }, modifiers), 0, `${hook}${fast ? ", fast" : ""}`);
+  }
+  const looks = { id: "looks", placeLine: (line) => { line.meta.words = line.items.length; } };
+  assert.equal(moves({ ...englishStyle, modifiers: [M("justify"), M("looks")] }, { ...registry, looks }), english.length - 1, "only the items");
+});
+
+test("moved by firstBaseline: the lines go where the paragraph starts", () => {
+  const lower = { id: "lower", firstBaseline: (baseline) => baseline + 6 };
+  assert.equal(moves({ ...englishStyle, modifiers: [M("justify"), M("lower")] }, { ...registry, lower }), english.length - 1);
+  // Not above 200: the lines are as without the cache (moves).
+  const floor = { id: "floor", firstBaseline: (baseline) => Math.max(baseline, 200) };
+  moves({ ...englishStyle, modifiers: [M("justify"), M("floor")] }, { ...registry, floor });
+});
+
+test("not moved: around a wrap, at the story's start, over the frame's end; run-in", () => {
+  const wrapped = createFrame(0, 0, 220, 2000, { wraps: [{ points: ellipse(110, 600, 40, 30), offset: 4 }] });
+  assert.equal(moves(englishStyle, registry, wrapped), 0, "a wrap");
+  // A frame ending in the third paragraph: the lines are as without the
+  // cache, overset or not.
+  const lines = setStory(story(english, englishStyle));
+  const [third] = lines.filter((line) => line.paragraph === 2);
+  const short = createFrame(0, 0, 220, third.baseline + third.descent + 1);
+  assert.ok(moves(englishStyle, registry, short) < english.length - 1);
+  moves({ ...englishStyle, leading: "auto" });
+  moves({ ...englishStyle, modifiers: [M("justify"), M("run-in")] });
 });

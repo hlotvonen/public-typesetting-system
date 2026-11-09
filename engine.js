@@ -114,7 +114,7 @@ const NO_LINE_STATE = Object.freeze({});
 export function compose(story, frame, options) {
   const { shape, hyphenate, bidi = null, modifiers = {} } = options;
   const stats = options.stats ?? null;
-  if (stats) for (const key of ["evaluated", "fast", "copied", "nodes", "built", "cached", "reused"]) stats[key] ??= 0;
+  if (stats) for (const key of ["evaluated", "fast", "copied", "nodes", "built", "cached", "reused", "moved"]) stats[key] ??= 0;
   const cache = cacheOf(options.cache, stats);
   // What a paragraph's lines read of the frame, for its key in the cache.
   const frameKey = cache.keeps && (madeFrames.has(frame)
@@ -293,17 +293,48 @@ export function compose(story, frame, options) {
     // story's state, the next paragraph's text and its index. Hooks give the
     // same for the same (modifiers/README.md, Rules), so their lines, line
     // states and paragraphEnd's state are kept with it. Callers get copies.
+    // In a frame whose rows are all alike, a paragraph's lines are the same
+    // on any row, so where it starts is keyed without its baseline: its
+    // lines are moved to where it starts now, wherever firstBaseline hooks
+    // put that, unless a hook read a line's baseline (readsBaseline) or a
+    // line would go over or back from the frame's end.
+    const shifts = cache.keeps && paragraphFrame.uniform === true && cursor.baseline !== null;
+    const startKey = shifts ? `moved ${JSON.stringify({ ...start, baseline: null })}` : JSON.stringify(start);
     const paragraphKey = cache.keeps && [
       "paragraph", breaksKey, spacing, styleKey(style, cache), stack.map(({ modifier, params }) => `${cache.id(modifier)}:${JSON.stringify(params)}`).join(";"),
-      frameKey, JSON.stringify(start), JSON.stringify(state), paragraphIndex, nextText,
+      frameKey, startKey, JSON.stringify(state), paragraphIndex, nextText,
     ].join("\n");
     const kept = paragraphKey && cache.recall(paragraphKey);
-    if (kept) {
-      if (stats) stats.reused++;
-      for (const line of kept.lines) lines.push(copyComposed(line));
-      ({ state, cursor, lastSlot } = kept);
+    const by = kept && shifts ? start.baseline - kept.baseline : 0;
+    if (kept && (by === 0 || (!kept.readsBaseline
+      && kept.lines.every((line) => oversetAt(line.baseline + by, line, frame) === Boolean(line.meta.overset))))) {
+      if (stats) {
+        stats.reused++;
+        if (by !== 0) stats.moved++;
+      }
+      for (const line of kept.lines) {
+        const copy = copyComposed(line);
+        copy.baseline += by;
+        lines.push(copy);
+      }
+      state = kept.state;
+      cursor = by === 0 ? kept.cursor : { ...kept.cursor, baseline: kept.cursor.baseline + by };
+      lastSlot = by === 0 ? kept.lastSlot : { ...kept.lastSlot, baseline: kept.lastSlot.baseline + by };
       return;
     }
+    // Whether a hook read or set a line's baseline, while its lines may be
+    // moved later: call() with subjects' baselines watched, if the stack has
+    // any of those hooks. A watched line is slower to read after.
+    let readsBaseline = false;
+    const watched = (subjects, hooks, call) => {
+      if (!shifts || !stack.some(({ modifier }) => hooks.some((name) => modifier[name]))) return call();
+      const reads = { baseline: false };
+      for (const line of subjects) watch(line, "baseline", line.baseline, reads);
+      const result = call();
+      for (const line of subjects) settle(line, "baseline", reads);
+      if (reads.baseline) readsBaseline = true;
+      return result;
+    };
 
     // Line lineIndex of the paragraph, from item i, after cursor (where the
     // line before it went): returns its break candidates, a guess at the
@@ -394,9 +425,9 @@ export function compose(story, frame, options) {
           };
         }
         // Evaluated afresh, noting whether hooks read the line's number or
-        // baseline: if they don't, other nodes at this break may share it.
-        // On the fast path, without building it; only breakPenalty hooks
-        // see the context there.
+        // baseline: if they don't, other nodes at this break may share it,
+        // and the paragraph may be moved (shifts). On the fast path, without
+        // building it; only breakPenalty hooks see the context there.
         const measured = fast && lead.items.length === 0 && !(lead.space > 0)
           ? fast.measure(i, candidate, span.x1 - span.x0, isLastLine) : null;
         const reads = { lineIndex: false, baseline: false };
@@ -415,7 +446,7 @@ export function compose(story, frame, options) {
         } else {
           if (stats) stats.evaluated++;
           line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight, kashidaAt);
-          if (sharing) watch(line, "baseline", slot.baseline, reads);
+          if (sharing || shifts) watch(line, "baseline", slot.baseline, reads);
           ({ solution, fits } = evaluateLine(stack, line, ctx, visualOf));
         }
         let penalty = candidate.penalty;
@@ -430,8 +461,11 @@ export function compose(story, frame, options) {
           fits, allowed: penalty < FORBIDDEN, penalty, candidate, next: null,
           height: measured ?? { ascent: line.ascent, leading: line.leading }, fast: Boolean(measured),
         };
+        if (line && (sharing || shifts)) {
+          settle(line, "baseline", reads);
+          if (reads.baseline) readsBaseline = true;
+        }
         if (sharing) {
-          if (line) settle(line, "baseline", reads);
           if (ctx) settle(ctx, "lineIndex", reads);
           if (reads.lineIndex || reads.baseline) {
             evaluated.off = true; // hooks read them: no sharing in this paragraph
@@ -475,7 +509,7 @@ export function compose(story, frame, options) {
       }
       applySolution(entry.line, entry.solution, entry.penalty);
       const results = [];
-      callEach(stack, "lineEnd", (hook, params) => results.push(hook(entry.line, entry.ctx, params) ?? {}));
+      watched([entry.line], ["lineEnd"], () => callEach(stack, "lineEnd", (hook, params) => results.push(hook(entry.line, entry.ctx, params) ?? {})));
       entry.next = Object.freeze(Object.assign({}, ...results));
       return entry.next;
     };
@@ -501,8 +535,10 @@ export function compose(story, frame, options) {
       };
       const make = () => makeLine(paragraphIndex, items, i, candidate, slot.baseline, setup.span, style, spaceWidth, setup.lead, endHeight, kashidaAt);
       const line = make();
-      prepareLine(stack, line, ctx);
-      const solution = fast.solution(line, { ...entry, isLastLine: candidate.end === items.length });
+      const solution = watched([line], ["glue", "align", "pins"], () => {
+        prepareLine(stack, line, ctx);
+        return fast.solution(line, { ...entry, isLastLine: candidate.end === items.length });
+      });
       if (options.checkFast) checkPositions(solution, evaluateLine(stack, make(), ctx, visualOf), { paragraphIndex, i, candidate });
       applySolution(line, solution, penalty);
       if (stats) stats.built++;
@@ -515,8 +551,8 @@ export function compose(story, frame, options) {
       const { line, ctx } = entry;
       if (entry.overflow) line.meta.overflow = true;
       describe(line, entry.solution, style);
-      if (line.baseline + line.descent > frame.y + frame.height) line.meta.overset = true;
-      callEach(stack, "placeLine", (hook, params) => hook(line, ctx, params));
+      if (oversetAt(line.baseline, line, frame)) line.meta.overset = true;
+      watched([line], ["placeLine"], () => callEach(stack, "placeLine", (hook, params) => hook(line, ctx, params)));
       paragraphLines.push(line);
       lines.push(line);
     }
@@ -529,8 +565,8 @@ export function compose(story, frame, options) {
       span: last.line.span,
     };
     const results = [];
-    callEach(stack, "paragraphEnd", (hook, params) =>
-      results.push(hook(paragraphLines, ctx, params) ?? {}));
+    watched(paragraphLines, ["paragraphEnd"], () => callEach(stack, "paragraphEnd", (hook, params) =>
+      results.push(hook(paragraphLines, ctx, params) ?? {})));
     state = Object.freeze(Object.assign({}, ...results));
     for (const line of paragraphLines) {
       line.direction = direction;
@@ -538,7 +574,9 @@ export function compose(story, frame, options) {
       if (bidiLevels) reorderLine(line, info, bidiLevels.level, bidi.trailing);
       if (rtl) flipLine(line, axis);
     }
-    if (paragraphKey) cache.keep(paragraphKey, { lines: paragraphLines.map(copyComposed), state, cursor, lastSlot });
+    if (paragraphKey) {
+      cache.keep(paragraphKey, { lines: paragraphLines.map(copyComposed), state, cursor, lastSlot, baseline: start.baseline, readsBaseline });
+    }
   });
 
   cache.done();
@@ -1018,6 +1056,11 @@ function placeLine(frame, cursor, { ascent, leading }, style) {
     spanIndex = 0;
     spans = null;
   }
+}
+
+// Whether a line at this baseline goes past the frame's end.
+function oversetAt(baseline, line, frame) {
+  return baseline + line.descent > frame.y + frame.height;
 }
 
 // The cursor after a line set in slot.
