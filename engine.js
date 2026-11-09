@@ -114,8 +114,12 @@ const NO_LINE_STATE = Object.freeze({});
 export function compose(story, frame, options) {
   const { shape, hyphenate, bidi = null, modifiers = {} } = options;
   const stats = options.stats ?? null;
-  if (stats) for (const key of ["evaluated", "fast", "copied", "nodes", "built", "cached"]) stats[key] ??= 0;
+  if (stats) for (const key of ["evaluated", "fast", "copied", "nodes", "built", "cached", "reused"]) stats[key] ??= 0;
   const cache = cacheOf(options.cache, stats);
+  // What a paragraph's lines read of the frame, for its key in the cache.
+  const frameKey = cache.keeps && (madeFrames.has(frame)
+    ? JSON.stringify([frame.x, frame.y, frame.width, frame.height, frame.wraps, frame.side])
+    : `frame ${cache.id(frame)}`);
   const lines = [];
   let state = Object.freeze({});
   // Where the next paragraph goes: after the row and span of the last line
@@ -282,6 +286,24 @@ export function compose(story, frame, options) {
     const start = moved === proposed ? cursor : {
       baseline: moved, spans: null, spanIndex: lastSlot && moved === lastSlot.baseline ? lastSlot.spanIndex : 0, fixed: true,
     };
+
+    // The paragraph as composed before, if all that composing it reads is
+    // as it was (plan-performance.md 5.4): its text, shaping and breaks, its
+    // style, its modifiers and their params, the frame, where it starts, the
+    // story's state, the next paragraph's text and its index. Hooks give the
+    // same for the same (modifiers/README.md, Rules), so their lines, line
+    // states and paragraphEnd's state are kept with it. Callers get copies.
+    const paragraphKey = cache.keeps && [
+      "paragraph", breaksKey, spacing, styleKey(style, cache), stack.map(({ modifier, params }) => `${cache.id(modifier)}:${JSON.stringify(params)}`).join(";"),
+      frameKey, JSON.stringify(start), JSON.stringify(state), paragraphIndex, nextText,
+    ].join("\n");
+    const kept = paragraphKey && cache.recall(paragraphKey);
+    if (kept) {
+      if (stats) stats.reused++;
+      for (const line of kept.lines) lines.push(copyComposed(line));
+      ({ state, cursor, lastSlot } = kept);
+      return;
+    }
 
     // Line lineIndex of the paragraph, from item i, after cursor (where the
     // line before it went): returns its break candidates, a guess at the
@@ -516,6 +538,7 @@ export function compose(story, frame, options) {
       if (bidiLevels) reorderLine(line, info, bidiLevels.level, bidi.trailing);
       if (rtl) flipLine(line, axis);
     }
+    if (paragraphKey) cache.keep(paragraphKey, { lines: paragraphLines.map(copyComposed), state, cursor, lastSlot });
   });
 
   cache.done();
@@ -524,16 +547,27 @@ export function compose(story, frame, options) {
 
 // A cache kept in `store` (options.cache) between composes: remember(key,
 // make) gives what make() made for that key, in this compose or the one
-// before; what this compose didn't ask for is dropped at its end (done), so
-// it holds about one story. id(object): a number for each font, shaper and
-// such, for keys, held weakly. Without a store, nothing is kept.
+// before; recall(key) what keep(key, value) kept, or undefined. What this
+// compose didn't ask for is dropped at its end (done), so it holds about one
+// story. id(object): a number for each font, shaper and such, for keys, held
+// weakly. keeps: whether there's a store; without one, nothing is kept.
 function cacheOf(store, stats) {
-  if (!store) return { id: () => 0, remember: (key, make) => make(), done() {} };
+  if (!store) return { keeps: false, id: () => 0, remember: (key, make) => make(), recall: () => undefined, keep() {}, done() {} };
   store.ids ??= new WeakMap();
   store.next ??= 1;
   store.entries ??= new Map();
   const used = new Set();
   return {
+    keeps: true,
+    recall(key) {
+      if (!store.entries.has(key)) return undefined;
+      used.add(key);
+      return store.entries.get(key);
+    },
+    keep(key, value) {
+      used.add(key);
+      store.entries.set(key, value);
+    },
     id(object) {
       if (object === null || object === undefined) return 0;
       if (typeof object !== "object" && typeof object !== "function") return String(object);
@@ -1031,8 +1065,12 @@ function usableSpans(frame, spans, style) {
 // it. side, as InDesign's Wrap To: "both" (text on both sides, each span its
 // own line), "largest" (only the widest span), "left" or "right" (only that
 // side of each object).
+// Frames createFrame made: their spans come from their geometry alone, so a
+// paragraph's key in the cache can hold that rather than the frame.
+const madeFrames = new WeakSet();
+
 export function createFrame(x, y, width, height, { wraps = [], side = "both" } = {}) {
-  return {
+  const frame = {
     x, y, width, height, wraps, side,
     // Every row has the same spans: the paragraph composer may then merge
     // nodes on different rows (composeParagraph).
@@ -1057,6 +1095,8 @@ export function createFrame(x, y, width, height, { wraps = [], side = "both" } =
       return spans;
     },
   };
+  madeFrames.add(frame);
+  return frame;
 }
 
 export function rectangle(x, y, width, height) {
@@ -1622,6 +1662,24 @@ function copyLine(line, baseline, span, deep) {
     ...line, baseline, span, meta: { ...line.meta },
     ...(deep ? { items: line.items.map((item) => ({ ...item })), expansions: line.expansions.map((e) => ({ ...e })), pins: [...line.pins] } : {}),
   };
+}
+
+// A composed line as the caller gets it from the cache: its own items,
+// expansions, pins, span and meta, so changing them changes no other copy.
+function copyComposed(line) {
+  return {
+    ...line, span: { ...line.span }, meta: structuredClone(line.meta), pins: line.pins.map((pin) => ({ ...pin })),
+    items: line.items.map((item) => ({ ...item })), expansions: line.expansions.map((e) => ({ ...e })),
+  };
+}
+
+// A paragraph's style for its key in the cache: fonts by id.
+function styleKey(style, cache) {
+  return JSON.stringify(style, (key, value) => {
+    if (key === "font") return cache.id(value);
+    if (key === "fallbackFonts") return value.map((font) => cache.id(font));
+    return value;
+  });
 }
 
 // Makes object[key] note in reads[key] when it's read or set, until settled.

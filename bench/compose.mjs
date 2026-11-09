@@ -90,24 +90,30 @@ const parts = [
   ["hyphenating the english", () => hyphenate(ENGLISH)],
 ];
 for (const [name, run] of parts) {
-  if (name.includes(filter)) rows.push([name, time(run), null, ""]);
+  if (name.includes(filter)) rows.push([name, time(run), null, null, ""]);
 }
 for (const [name, { text, width, style }, more] of cases) {
   if (!name.includes(filter)) continue;
   const story = { paragraphs: [{ text, style: { ...style, ...more } }] };
-  const run = (stats, cache) => compose(story, createFrame(0, 0, width, 100000), { shape, hyphenate, bidi, modifiers: registry, stats, cache });
+  const run = (stats, cache, nudge = 0) => compose(story, createFrame(0, 0, width + nudge, 100000),
+    { shape, hyphenate, bidi, modifiers: registry, stats, cache });
   const stats = {};
   const { lines } = run(stats);
   const ms = time(() => run());
+  // Cached: the shaping and breaks kept, the paragraph set again, in a frame
+  // a thousandth of a point wider or narrower each time. Reused: set before,
+  // in the same frame.
   const cache = {};
-  const cached = time(() => run(undefined, cache));
-  rows.push([name, ms, cached, `${lines.length} lines, ${stats.fast} fast, ${stats.evaluated} general, ${stats.built} built, ${stats.copied} copied, ${stats.nodes} nodes`]);
+  let nudge = 0;
+  const cached = time(() => run(undefined, cache, (nudge = 0.001 - nudge)));
+  const reused = time(() => run(undefined, cache));
+  rows.push([name, ms, cached, reused, `${lines.length} lines, ${stats.fast} fast, ${stats.evaluated} general, ${stats.built} built, ${stats.copied} copied, ${stats.nodes} nodes`]);
 }
 
 console.log(`Arabic ${ARABIC.length} characters, English ${ENGLISH.length}; best of ${runs}, warm.\n`);
 const wide = Math.max(...rows.map(([name]) => name.length));
-console.log(`${"".padEnd(wide)}  ${"fresh".padStart(11)}  ${"cached".padStart(11)}`);
-for (const [name, ms, cached, counts] of rows) {
-  const cell = (value) => (value === null ? "" : `${value.toFixed(1)} ms`).padStart(11);
-  console.log(`${name.padEnd(wide)}  ${cell(ms)}  ${cell(cached)}  ${counts}`);
+console.log(`${"".padEnd(wide)}  ${"fresh".padStart(11)}  ${"cached".padStart(11)}  ${"reused".padStart(11)}`);
+for (const [name, ms, cached, reused, counts] of rows) {
+  const cell = (value) => (value === null ? "" : `${value.toFixed(value < 1 ? 2 : 1)} ms`).padStart(11);
+  console.log(`${name.padEnd(wide)}  ${cell(ms)}  ${cell(cached)}  ${cell(reused)}  ${counts}`);
 }

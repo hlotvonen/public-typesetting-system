@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { compose, createFrame } from "../engine.js";
+import { compose, createFrame, ellipse } from "../engine.js";
 import { loadFont, shape } from "../shaper.js";
 import { createHyphenator } from "../hyphenator.js";
 import { bidi } from "../bidi.js";
@@ -96,4 +96,117 @@ test("what a compose didn't use is dropped", () => {
   const full = cache.entries.size;
   set(storyOf(english.slice(0, 1), englishStyle), cache);
   assert.ok(cache.entries.size < full / 2, `${cache.entries.size} of ${full}`);
+});
+
+// Composed paragraphs kept: a paragraph is reused if all that composing it
+// reads is as it was, and the lines come out as without the cache.
+const whole = (lines) => JSON.stringify(lines, (key, value) => (key === "font" ? value.name : value));
+const story = (texts, style, frame = createFrame(0, 0, 220, 2000)) => ({ texts, style, frame });
+const setStory = ({ texts, style, frame }, cache, stats, modifiers = registry) =>
+  compose(storyOf(texts, style), frame, { shape, hyphenate, bidi, modifiers, cache, stats }).lines;
+const reusedIn = (given, cache) => {
+  const stats = {};
+  const lines = setStory(given, cache, stats);
+  assert.equal(whole(lines), whole(setStory(given)), "as without the cache");
+  return stats.reused;
+};
+
+test("an unchanged story: every paragraph reused, in a new frame of the same size too", () => {
+  const cache = {};
+  const given = story(english, englishStyle);
+  assert.equal(reusedIn(given, cache), 0);
+  assert.equal(reusedIn(given, cache), english.length);
+  assert.equal(reusedIn({ ...given, frame: createFrame(0, 0, 220, 2000) }, cache), english.length);
+  assert.equal(reusedIn({ ...given, frame: createFrame(0, 0, 221, 2000) }, cache), 0, "a wider frame");
+  assert.equal(reusedIn({ ...given, style: { ...englishStyle, tolerance: 300 } }, cache), 0, "another tolerance");
+  assert.equal(reusedIn({ ...given, style: { ...englishStyle, modifiers: [M("justify", { lastLine: true })] } }, cache), 0, "other params");
+});
+
+test("an edit: the paragraphs before it reused, but the one just before, which sees its text; after it, if it ends where it did", () => {
+  const cache = {};
+  reusedIn(story(english, englishStyle), cache);
+  const sameLines = [...english];
+  sameLines[1] = sameLines[1].replace("the spleen", "teh spleen"); // letters swapped: the same lines
+  assert.notEqual(sameLines[1], english[1]);
+  const kept = setStory(story(english, englishStyle));
+  const edited = setStory(story(sameLines, englishStyle));
+  const after = (lines) => whole(lines.filter((line) => line.paragraph > 1));
+  assert.equal(after(edited), after(kept), "the edit didn't move what follows it");
+  assert.equal(reusedIn(story(sameLines, englishStyle), cache), english.length - 2);
+
+  const longer = [...sameLines];
+  longer[1] = `${longer[1]} And then some more words, to make another line or two.`;
+  assert.equal(reusedIn(story(longer, englishStyle), cache), 0, "the paragraphs after it start lower");
+});
+
+test("the story's state: a paragraph after one that ends with another state is set again", () => {
+  const style = { ...englishStyle, modifiers: [M("alternate-rag", { count: "story" })] };
+  const cache = {};
+  reusedIn(story(english, style), cache);
+  assert.equal(reusedIn(story(english, style), cache), english.length);
+  // The first paragraph a line longer or shorter: the others start lower or
+  // higher and alternate the other way round.
+  const changed = [`${english[0]} One more sentence, long enough to need a line of its own here.`, ...english.slice(1)];
+  assert.equal(reusedIn(story(changed, style), cache), 0);
+});
+
+test("a modifier loaded again is a new modifier: paragraphs it sets aren't reused", () => {
+  const cache = {};
+  const given = story(english, { ...englishStyle, modifiers: [M("center")] });
+  setStory(given, cache);
+  const stats = {};
+  setStory(given, cache, stats, { ...registry, center: { ...registry.center } });
+  assert.equal(stats.reused, 0);
+});
+
+test("lines the caller changes don't change those it gets next time", () => {
+  const cache = {};
+  const given = story(english, { ...englishStyle, modifiers: [M("justify"), M("tail-shift")] });
+  const first = setStory(given, cache);
+  const before = whole(first);
+  for (const line of first) {
+    line.baseline += 100;
+    line.span.x0 = -1;
+    line.meta.changed = true;
+    line.items[0].x = -1;
+    line.pins.length = 0;
+  }
+  assert.equal(whole(setStory(given, cache)), before);
+});
+
+test("what hooks see of the story: a paragraph is set again when the state before it or the next paragraph's text changes", () => {
+  // Aligns right after a paragraph with "teh" in it, and centers before one.
+  const peek = {
+    id: "peek",
+    align: (line, ctx) => (ctx.nextText?.includes("teh") ? 0.5 : ctx.state.teh ? 1 : 0),
+    paragraphEnd: (lines, ctx) => ({ teh: ctx.text.includes("teh") }),
+  };
+  const style = { ...englishStyle, modifiers: [M("peek")] };
+  const modifiers = { ...registry, peek };
+  const reused = (texts, cache) => {
+    const stats = {};
+    const lines = setStory(story(texts, style), cache, stats, modifiers);
+    assert.equal(whole(lines), whole(setStory(story(texts, style), undefined, undefined, modifiers)));
+    return { stats, lines };
+  };
+  const cache = {};
+  reused(english, cache);
+  const edited = [...english];
+  edited[1] = edited[1].replace("the spleen", "teh spleen");
+  const { stats } = reused(edited, cache);
+  assert.equal(stats.reused, english.length - 3, "the edited one, the one before (next text) and the one after (state)");
+});
+
+test("right to left and left to right paragraphs in turn: reused where they start as before", () => {
+  const arabic = SAMPLES.arabic.text.split("\n");
+  const rtl = { font: naskh, fontSize: 12, leading: 18, direction: "rtl", composer: "paragraph", modifiers: [M("justify", { kashida: 1 })] };
+  const paragraphs = [[arabic[0], rtl], [english[0], englishStyle], [arabic[1], rtl], [english[1], englishStyle]];
+  const given = { paragraphs: paragraphs.map(([text, style]) => ({ text, style })) };
+  const frame = createFrame(10, 10, 260, 2000, { wraps: [{ points: ellipse(140, 120, 50, 40), offset: 4 }] });
+  const set = (cache, stats) => compose(given, frame, { shape, hyphenate, bidi, modifiers: registry, cache, stats }).lines;
+  const cache = {};
+  set(cache);
+  const stats = {};
+  assert.equal(whole(set(cache, stats)), whole(set()));
+  assert.equal(stats.reused, paragraphs.length);
 });
