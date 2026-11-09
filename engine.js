@@ -1661,14 +1661,17 @@ function evaluateLine(stack, line, ctx, visualOf) {
 }
 
 // options.checkFast: a line measured on the fast path against the same line
-// built, glued, pinned and solved.
+// built, glued, pinned and solved: the same fitness, feasibility, dropped
+// pins and height, and a cost within a billionth.
 function checkFast(measured, line, { solution, fits }, where) {
   const general = {
     cost: solution.cost.total, fitness: solution.fitness, feasible: fits, dropped: solution.dropped.length > 0,
     ascent: line.ascent, leading: line.leading,
   };
+  // Costs from running totals may differ in their last bits (fast.js).
+  const close = (a, b) => Object.is(a, b) || Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
   for (const key of Object.keys(general)) {
-    if (Object.is(general[key], measured[key])) continue;
+    if (key === "cost" ? close(general.cost, measured.cost) : Object.is(general[key], measured[key])) continue;
     const { paragraphIndex, i, candidate, span } = where;
     throw new Error(`Fast path differs on ${key}: ${measured[key]}, solver ${general[key]}. `
       + `Paragraph ${paragraphIndex}, items ${i} to ${candidate.end} (${candidate.kind}), span ${span.x0} to ${span.x1}; `
