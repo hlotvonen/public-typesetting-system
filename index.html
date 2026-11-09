@@ -223,6 +223,8 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   const PATTERNS = "hyphenation/hyph-en-us.pat.txt";
   const EXCEPTIONS = "hyphenation/hyph-en-us.hyp.txt";
   const registry = Object.fromEntries(modifiers.map((modifier) => [modifier.id, modifier]));
+  // Shaping and break candidates kept between redraws (compose's options.cache).
+  const composeCache = {};
 
   const $ = (id) => document.getElementById(id);
   const form = $("controls");
@@ -317,7 +319,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     const frame = createFrame(MARGIN, MARGIN, width, height, wrapOptions());
 
     try {
-      const result = compose(story, frame, { shape, hyphenate, bidi, modifiers: registry });
+      const result = compose(story, frame, { shape, hyphenate, bidi, modifiers: registry, cache: composeCache });
       output.innerHTML = render(result, story, frame, overlays(result, story, frame, overlaysHidden ? new Set() : enabledOverlays));
     } catch (error) {
       output.textContent = error.message;

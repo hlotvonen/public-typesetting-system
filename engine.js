@@ -21,11 +21,17 @@
 //                                // the general path (fast.js)
 //   checkFast: false,            // optional, for tests: evaluates each line
 //                                // on both paths and throws if they differ
+//   cache: {},                   // optional: kept by the caller between
+//                                // composes, the paragraphs' shaping, break
+//                                // candidates and the fast path's arrays, for
+//                                // as long as what they're made from stays
+//                                // the same (cacheOf)
 //   stats: {},                   // optional: counts of the composers' work,
 //                                // added to (bench/compose.mjs, tests):
 //                                // lines evaluated on the general path, on
 //                                // the fast path, copies shared, nodes,
-//                                // chosen lines built after the fast path
+//                                // chosen lines built after the fast path,
+//                                // paragraph parts taken from the cache
 // }
 
 import { findExpansions, solve } from "./solver.js";
@@ -108,7 +114,8 @@ const NO_LINE_STATE = Object.freeze({});
 export function compose(story, frame, options) {
   const { shape, hyphenate, bidi = null, modifiers = {} } = options;
   const stats = options.stats ?? null;
-  if (stats) for (const key of ["evaluated", "fast", "copied", "nodes", "built"]) stats[key] ??= 0;
+  if (stats) for (const key of ["evaluated", "fast", "copied", "nodes", "built", "cached"]) stats[key] ??= 0;
+  const cache = cacheOf(options.cache, stats);
   const lines = [];
   let state = Object.freeze({});
   // Where the next paragraph goes: after the row and span of the last line
@@ -139,7 +146,11 @@ export function compose(story, frame, options) {
         directed = true;
       }
     });
-    const bidiLevels = bidi ? bidi.levels(paragraph.text, asked) : null;
+    // The text's bidi levels and script runs.
+    const textKey = `${cache.id(bidi)}|${asked}|${paragraph.text}`;
+    const { bidiLevels, scripts } = cache.remember(`text|${textKey}`, () => ({
+      bidiLevels: bidi ? bidi.levels(paragraph.text, asked) : null, scripts: scriptRuns(paragraph.text),
+    }));
     const direction = bidiLevels ? (bidiLevels.level % 2 ? "rtl" : "ltr")
       : asked === "auto" ? directionOf(paragraph.text) : asked;
     const rtl = direction === "rtl";
@@ -182,7 +193,7 @@ export function compose(story, frame, options) {
     const base = { paragraphIndex, text: paragraph.text, nextText, style, frame: paragraphFrame, state, measure };
 
     // The paragraph's text with its script runs and bidi levels.
-    const info = { text: paragraph.text, scripts: scriptRuns(paragraph.text), levels: bidiLevels?.levels ?? null, direction };
+    const info = { text: paragraph.text, scripts, levels: bidiLevels?.levels ?? null, direction };
 
     // Text the font can't set goes in the first fallback font that can. Then
     // modifiers may restyle the runs before they're shaped. Each gets the
@@ -192,13 +203,23 @@ export function compose(story, frame, options) {
       givenRuns = coverRuns(paragraph.text, hook(givenRuns.map((run) => ({ ...run })), base, params) ?? givenRuns, style);
     });
     const runs = givenRuns.map(resolveRun);
-    const items = shapeRuns(paragraph, info, runs, style, shape, givenRuns);
+    // The items, from the cache if what shaping reads is as it was: the text
+    // and its levels, the runs, and the style's language, width axis and
+    // font, and the anchored objects. Items aren't changed after shaping.
+    const shapeKey = [
+      textKey, cache.id(shape), style.language, JSON.stringify(style.widthAxis), cache.id(style.font),
+      runs.map((run, r) => `${run.start},${run.end},${cache.id(run.font)},${run.fontSize},${run.leading},${givenRuns[r].leading}`).join(";"),
+      JSON.stringify(paragraph.objects ?? []),
+    ].join("|");
+    const items = cache.remember(`items|${shapeKey}`, () => shapeRuns(paragraph, info, runs, style, shape, givenRuns));
     const spaceWidth = spaceWidthsOf(usesLetterSpacing(style), runs, shapeText);
-    const candidates = breakCandidates(paragraph, items, runs, info.scripts, style, shapeText, hyphenate);
-    const widths = naturalWidths(items, style, spaceWidth);
     // Kashida points, even with the paragraph's kashida off, as a modifier
     // may turn it on (Justify's Kashida).
-    const kashidaAt = kashidaItems(info.text, items);
+    const breaksKey = `${shapeKey}|${cache.id(hyphenate)}|${JSON.stringify(style.hyphenation)}`;
+    const { candidates, kashidaAt } = cache.remember(`breaks|${breaksKey}`, () => ({
+      candidates: breakCandidates(paragraph, items, runs, info.scripts, style, shapeText, hyphenate),
+      kashidaAt: kashidaItems(info.text, items),
+    }));
     // The tatweel a kashida is drawn with, in an item's font and size.
     const tatweels = new Map();
     const tatweelOf = (item) => {
@@ -236,10 +257,16 @@ export function compose(story, frame, options) {
     // engine can work out (fast.js). Only the lines a composer chooses are
     // built, after it's done (build).
     const effect = options.fast === false ? null : fastEffect(stack);
-    const fast = effect && fastLines({
-      items, style, spaceWidth, kashidaAt, levels: bidiLevels?.levels ?? null, level: bidiLevels?.level ?? 0,
-      letters: usesLetterSpacing(style), glyphs: usesGlyphExpansions(style),
-    }, effect);
+    // Natural widths for the width search, and the fast path's arrays: what
+    // the spacing settings and the stack's effect make of the items.
+    const spacing = ["wordSpacing", "letterSpacing", "glyphScaling", "kashida"].map((key) => JSON.stringify(style[key])).join("|");
+    const { widths, fast } = cache.remember(`widths|${breaksKey}|${spacing}|${JSON.stringify(effect)}`, () => ({
+      widths: naturalWidths(items, style, spaceWidth),
+      fast: effect && fastLines({
+        items, style, spaceWidth, kashidaAt, levels: bidiLevels?.levels ?? null, level: bidiLevels?.level ?? 0,
+        letters: usesLetterSpacing(style), glyphs: usesGlyphExpansions(style),
+      }, effect),
+    }));
 
     callEach(stack, "paragraphStart", (hook, params) => hook(paragraphCtx, params));
 
@@ -491,7 +518,42 @@ export function compose(story, frame, options) {
     }
   });
 
+  cache.done();
   return { lines, items: [] };
+}
+
+// A cache kept in `store` (options.cache) between composes: remember(key,
+// make) gives what make() made for that key, in this compose or the one
+// before; what this compose didn't ask for is dropped at its end (done), so
+// it holds about one story. id(object): a number for each font, shaper and
+// such, for keys, held weakly. Without a store, nothing is kept.
+function cacheOf(store, stats) {
+  if (!store) return { id: () => 0, remember: (key, make) => make(), done() {} };
+  store.ids ??= new WeakMap();
+  store.next ??= 1;
+  store.entries ??= new Map();
+  const used = new Set();
+  return {
+    id(object) {
+      if (object === null || object === undefined) return 0;
+      if (typeof object !== "object" && typeof object !== "function") return String(object);
+      if (!store.ids.has(object)) store.ids.set(object, store.next++);
+      return store.ids.get(object);
+    },
+    remember(key, make) {
+      used.add(key);
+      if (store.entries.has(key)) {
+        if (stats) stats.cached++;
+        return store.entries.get(key);
+      }
+      const value = make();
+      store.entries.set(key, value);
+      return value;
+    },
+    done() {
+      for (const key of store.entries.keys()) if (!used.has(key)) store.entries.delete(key);
+    },
+  };
 }
 
 // Some text with its script runs and bidi levels, in a paragraph of the

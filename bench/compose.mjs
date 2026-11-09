@@ -1,5 +1,7 @@
 // Composing long paragraphs, timed (plan-performance.md, 5.0): each case
-// composed warm, best of N runs, with the composers' counts of their work.
+// composed warm, best of N runs, with the composers' counts of their work:
+// fresh, and with options.cache kept between runs, as the demo keeps it
+// between redraws.
 // Not part of npm test: timings are too noisy to assert.
 //
 // Run with: npm run bench [-- N] [-- filter]
@@ -87,20 +89,24 @@ const parts = [
   ["hyphenating the english", () => hyphenate(ENGLISH)],
 ];
 for (const [name, run] of parts) {
-  if (name.includes(filter)) rows.push([name, time(run), ""]);
+  if (name.includes(filter)) rows.push([name, time(run), null, ""]);
 }
 for (const [name, { text, width, style }, more] of cases) {
   if (!name.includes(filter)) continue;
   const story = { paragraphs: [{ text, style: { ...style, ...more } }] };
-  const run = (stats) => compose(story, createFrame(0, 0, width, 100000), { shape, hyphenate, bidi, modifiers: registry, stats });
+  const run = (stats, cache) => compose(story, createFrame(0, 0, width, 100000), { shape, hyphenate, bidi, modifiers: registry, stats, cache });
   const stats = {};
   const { lines } = run(stats);
   const ms = time(() => run());
-  rows.push([name, ms, `${lines.length} lines, ${stats.fast} fast, ${stats.evaluated} general, ${stats.built} built, ${stats.copied} copied, ${stats.nodes} nodes`]);
+  const cache = {};
+  const cached = time(() => run(undefined, cache));
+  rows.push([name, ms, cached, `${lines.length} lines, ${stats.fast} fast, ${stats.evaluated} general, ${stats.built} built, ${stats.copied} copied, ${stats.nodes} nodes`]);
 }
 
 console.log(`Arabic ${ARABIC.length} characters, English ${ENGLISH.length}; best of ${runs}, warm.\n`);
 const wide = Math.max(...rows.map(([name]) => name.length));
-for (const [name, ms, counts] of rows) {
-  console.log(`${name.padEnd(wide)}  ${ms.toFixed(1).padStart(8)} ms  ${counts}`);
+console.log(`${"".padEnd(wide)}  ${"fresh".padStart(11)}  ${"cached".padStart(11)}`);
+for (const [name, ms, cached, counts] of rows) {
+  const cell = (value) => (value === null ? "" : `${value.toFixed(1)} ms`).padStart(11);
+  console.log(`${name.padEnd(wide)}  ${cell(ms)}  ${cell(cached)}  ${counts}`);
 }
