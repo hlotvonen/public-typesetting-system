@@ -44,15 +44,19 @@ export function render(result, story, frame, overlayMarkup = "") {
   }
   for (const item of result.items) drawItem(item, item.baseline);
 
-  const width = frame.x + frame.width + META_WIDTH;
-  const bottom = lines.reduce((max, line) => Math.max(max, line.baseline + line.descent), frame.y + frame.height);
-  const height = bottom + MARGIN * 2;
-
+  const { width, height } = pageSize(result, frame);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${n(width)}pt" height="${n(height)}pt" viewBox="0 0 ${n(width)} ${n(height)}">`
     + `<defs>${[...defs.values()].join("")}</defs>`
     + `<g id="text">${marks.join("")}</g>`
     + overlayMarkup
     + `</svg>`;
+}
+
+// The page's size in points: the frame with its margin, room for the meta
+// overlay on the right, and as far down as the lines go.
+export function pageSize({ lines }, frame) {
+  const bottom = lines.reduce((max, line) => Math.max(max, line.baseline + line.descent), frame.y + frame.height);
+  return { width: frame.x + frame.width + META_WIDTH, height: bottom + MARGIN * 2 };
 }
 
 export function n(value) {
@@ -65,7 +69,7 @@ function n4(value) {
 
 // A suffix for path ids that tells instances apart, e.g. "v80.5" for wdth
 // 80.5; "" at the font's defaults. Values are rounded to 0.1.
-function variationIds(variations) {
+export function variationIds(variations) {
   if (!variations) return "";
   return Object.keys(variations).sort()
     .map((tag) => `-${tag}${Math.round(variations[tag] * 10) / 10}`.replace(/\./g, "_"))

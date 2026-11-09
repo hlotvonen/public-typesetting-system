@@ -58,6 +58,13 @@
   .justification > input { width: 100%; box-sizing: border-box; }
 
   #toggleOverlays { position: fixed; top: 0.5rem; right: 0.5rem; font: inherit; }
+  #timing { position: fixed; bottom: 0.5rem; right: 0.5rem; color: #888; }
+
+  /* The text drawn on a canvas by the worker, the overlays in SVG over it. */
+  #page { position: relative; }
+  #page canvas { display: block; }
+  #overlayLayer { position: absolute; left: 0; top: 0; pointer-events: none; }
+  #message { white-space: pre-wrap; margin: 1rem; }
 </style>
 </head>
 <body>
@@ -67,6 +74,7 @@
     <button type="button" id="copySettings">Copy text and settings as JSON</button>
     <output id="copySettingsNote"></output>
     <button type="button" id="resetSettings">Reset all settings</button>
+    <button type="button" id="downloadSVG">Download SVG</button>
   </fieldset>
 
   <fieldset>
@@ -206,35 +214,81 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   </fieldset>
 </form>
 
-<div id="output"></div>
+<div id="output">
+  <div id="page"><canvas id="glyphs"></canvas><svg id="overlayLayer" xmlns="http://www.w3.org/2000/svg"></svg></div>
+  <div id="svgPage"></div>
+  <div id="message"></div>
+</div>
 <button type="button" id="toggleOverlays"></button>
+<output id="timing"></output>
 
 <script type="module">
-  import { compose, createFrame, ellipse, OBJECT_CHARACTER, paramDefaults, rectangle } from "./engine.js";
-  import { loadFont, shape } from "./shaper.js";
-  import { createHyphenator } from "./hyphenator.js";
-  import { render, MARGIN } from "./render.js";
-  import { overlays, OVERLAYS } from "./overlays.js";
+  import { ellipse, OBJECT_CHARACTER, paramDefaults, rectangle } from "./engine.js";
+  import { MARGIN } from "./render.js";
+  import { OVERLAYS } from "./overlays.js";
   import modifiers from "./modifiers/index.js";
   import { SAMPLES } from "./samples.js";
-  import { bidi } from "./bidi.js";
   import { loadModifierFiles } from "./modifier-files.js";
 
-  const PATTERNS = "hyphenation/hyph-en-us.pat.txt";
-  const EXCEPTIONS = "hyphenation/hyph-en-us.hyp.txt";
+  // The modifiers, for their names and settings here; the worker has its own.
   const registry = Object.fromEntries(modifiers.map((modifier) => [modifier.id, modifier]));
-  // Shaping and break candidates kept between redraws (compose's options.cache).
-  const composeCache = {};
 
   const $ = (id) => document.getElementById(id);
   const form = $("controls");
-  const output = $("output");
 
+  // Composing and drawing happen in a worker (demo-worker.js), so the
+  // controls stay responsive while it works. It draws on the canvas, handed
+  // over to it, if the browser can; else it sends the page as SVG.
+  const worker = new Worker(new URL("./demo-worker.js", import.meta.url), { type: "module" });
+  // A message sent before the worker has loaded its modules can be lost, so
+  // messages wait for its ready, and go in the order sent.
+  const ready = new Promise((resolve) => {
+    worker.addEventListener("message", ({ data }) => { if (data.type === "ready") resolve(); });
+  });
+  const post = (message, transfer = []) => ready.then(() => worker.postMessage(message, transfer));
+  if ("transferControlToOffscreen" in HTMLCanvasElement.prototype) {
+    const canvas = $("glyphs").transferControlToOffscreen();
+    post({ type: "canvas", canvas }, [canvas]);
+  } else {
+    $("page").hidden = true;
+  }
+  // Answers to font and svg requests, by id or type.
+  const waiting = new Map();
+  let nextRequest = 0;
+  const ask = (message, transfer = []) => new Promise((resolve) => {
+    const id = nextRequest++;
+    waiting.set(message.type === "svg" ? "svg" : id, resolve);
+    post({ ...message, id }, transfer);
+  });
+  worker.addEventListener("message", ({ data }) => {
+    if (data.type === "frame") {
+      const { width, height } = data.size;
+      for (const element of [$("glyphs"), $("overlayLayer")]) {
+        element.style.width = `${width}pt`;
+        element.style.height = `${height}pt`;
+      }
+      $("overlayLayer").setAttribute("viewBox", `0 0 ${width} ${height}`);
+      $("overlayLayer").innerHTML = data.overlays;
+      $("message").textContent = "";
+      showTimes(data.times);
+    } else if (data.type === "page") {
+      $("svgPage").innerHTML = data.markup;
+      $("message").textContent = "";
+      showTimes(data.times);
+    } else if (data.type === "error") {
+      $("message").textContent = data.message;
+    } else if (data.type === "font" || data.type === "svg") {
+      const key = data.type === "svg" ? "svg" : data.id;
+      waiting.get(key)?.(data);
+      waiting.delete(key);
+    }
+  });
+  function showTimes({ compose, draw }) {
+    $("timing").value = `composed in ${compose.toFixed(1)} ms, drawn in ${draw.toFixed(1)} ms`;
+  }
+
+  // The font in use, as the worker loaded it: { name, axes }.
   let font = null;
-  // The bundled fonts, for text the chosen font has no glyphs for.
-  const FALLBACKS = ["fonts/EBGaramond.ttf", "fonts/NotoNaskhArabic-wght.ttf"];
-  let fallbackFonts = [];
-  let hyphenate = null;
   let stack = modifiers.map((modifier) => ({
     id: modifier.id,
     enabled: modifier.id === "semi-justify",
@@ -270,6 +324,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     return { side: $("wrapSide").value, wraps: [{ points, offset: Math.max(offset || 0, 0) }] };
   }
 
+  // Sends the worker the text and settings to set.
   function update() {
     if (!font) return;
     const numbers = ["frameWidth", "frameHeight", "fontSize", "leading"].map((id) => $(id).valueAsNumber);
@@ -296,9 +351,8 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     $("text").dir = $("direction").value; // the text box reads as the text is set
 
     const style = {
-      font, fontSize, leading,
+      fontSize, leading,
       direction: $("direction").value,
-      fallbackFonts,
       ...($("language").value.trim() ? { language: $("language").value.trim() } : {}),
       wordSpacing, letterSpacing, glyphScaling, widthAxis,
       kashida: { enabled: $("kashida").checked, max: Math.max($("kashidaMax").valueAsNumber || 0, 0) },
@@ -315,16 +369,14 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     // Anchored objects: each object character in the text, all at one size.
     const object = { width: Math.max($("objectWidth").valueAsNumber || 0, 0), height: Math.max($("objectHeight").valueAsNumber || 0, 0) };
     const objectsIn = (text) => [...text.matchAll(new RegExp(OBJECT_CHARACTER, "g"))].map((m) => ({ char: m.index, ...object }));
-    const story = { paragraphs: $("text").value.split(/\r?\n/).map((text) => ({ text, style, objects: objectsIn(text) })) };
-    const frame = createFrame(MARGIN, MARGIN, width, height, wrapOptions());
-
-    try {
-      const result = compose(story, frame, { shape, hyphenate, bidi, modifiers: registry, cache: composeCache });
-      output.innerHTML = render(result, story, frame, overlays(result, story, frame, overlaysHidden ? new Set() : enabledOverlays));
-    } catch (error) {
-      output.textContent = error.message;
-      console.error(error);
-    }
+    post({
+      type: "compose",
+      paragraphs: $("text").value.split(/\r?\n/).map((text) => ({ text, objects: objectsIn(text) })),
+      style,
+      frame: { x: MARGIN, y: MARGIN, width, height, ...wrapOptions() },
+      overlays: overlaysHidden ? [] : [...enabledOverlays],
+      pixelRatio: window.devicePixelRatio || 1,
+    });
   }
 
   // Modifier stack UI, generated from each modifier's params declaration.
@@ -433,6 +485,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       builtIn: new URL("./modifiers/", import.meta.url),
       toURL: (source) => URL.createObjectURL(new Blob([source], { type: "text/javascript" })),
     });
+    post({ type: "modifiers", files, taken });
     for (const { modifier, file } of loaded) {
       registry[modifier.id] = modifier;
       userFiles.set(modifier.id, file);
@@ -486,15 +539,17 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 
   // Fonts.
 
+  // The worker loads the font; the page keeps its name and axes.
   async function useFont(data, name) {
-    try {
-      font = loadFont(data, name);
-      $("fontName").value = name;
-      showWidthAxis(font.axes.wdth);
-      scheduleUpdate();
-    } catch (error) {
-      $("fontName").value = `Could not load ${name}: ${error.message}`;
+    const answer = await ask({ type: "font", data, name }, [data]);
+    if (answer.error) {
+      $("fontName").value = `Could not load ${name}: ${answer.error}`;
+      return;
     }
+    font = { name: answer.name, axes: answer.axes };
+    $("fontName").value = name;
+    showWidthAxis(font.axes.wdth);
+    scheduleUpdate();
   }
 
   // The width axis controls take the font's own range, or are off for a
@@ -598,20 +653,17 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     }
   });
 
-  // Hyphenation patterns. Without them, text just isn't hyphenated.
-  async function loadHyphenator() {
-    try {
-      const [patterns, exceptions] = await Promise.all([PATTERNS, EXCEPTIONS].map(async (url) => {
-        const response = await fetch(url);
-        if (!response.ok) throw new Error(`Could not fetch ${url}`);
-        return response.text();
-      }));
-      hyphenate = createHyphenator(patterns, exceptions);
-      scheduleUpdate();
-    } catch (error) {
-      console.error(error);
-    }
-  }
+  // The page as SVG, from the worker: the text as glyph outlines, with the
+  // overlays shown.
+  $("downloadSVG").addEventListener("click", async () => {
+    const { markup } = await ask({ type: "svg" });
+    if (!markup) return;
+    const link = Object.assign(document.createElement("a"), {
+      href: URL.createObjectURL(new Blob([markup], { type: "image/svg+xml" })), download: "untext.svg",
+    });
+    link.click();
+    URL.revokeObjectURL(link.href);
+  });
 
   // The settings are kept in localStorage, as "Copy text and settings as
   // JSON" has them, and set again when the page opens. A font or modifier
@@ -676,11 +728,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   const saved = savedSettings();
   if (saved) restoreSettings(saved);
   buildStack();
-  loadHyphenator();
   await useBundledFont($("bundledFont").value);
-  Promise.all(FALLBACKS.map(async (url) => loadFont(await (await fetch(url)).arrayBuffer(), url.split("/").pop())))
-    .then((fonts) => { fallbackFonts = fonts; scheduleUpdate(); })
-    .catch((error) => console.warn("No fallback fonts:", error));
   // Loading the font set the width axis controls to its range: the saved
   // values go back over it.
   if (saved) {

@@ -1,0 +1,149 @@
+// The demo's worker: fonts, hyphenation, modifiers, compose() and drawing,
+// off the page's main thread, so the controls stay responsive while a slow
+// stack composes. The page (index.html) sends it what to set; it draws the
+// text on the canvas the page gave it (an OffscreenCanvas) and sends back
+// the overlays as SVG, or, without a canvas, the whole page as SVG.
+//
+// Messages in, each { type, ... }, handled in order:
+//   canvas    { canvas }: the OffscreenCanvas to draw on
+//   font      { id, data, name }: the font to set the text in; answered with
+//             font { id, name, axes } or { id, error }
+//   modifiers { files, taken }: users' modifier files (modifier-files.js),
+//             loaded as the page loaded them
+//   compose   { paragraphs, style, frame, overlays, pixelRatio }: what to
+//             set. Only the latest is composed when several are waiting.
+//   svg       {}: answered with svg { markup }, the page last drawn as SVG
+// Messages out: ready {} once loaded (messages sent before then may be lost),
+// frame { size, overlays, times } after drawing on the canvas, page
+// { markup, times } without one, error { message }.
+
+import { compose, createFrame } from "./engine.js";
+import { loadFont, shape } from "./shaper.js";
+import { createHyphenator } from "./hyphenator.js";
+import { bidi } from "./bidi.js";
+import { render } from "./render.js";
+import { drawCanvas } from "./render-canvas.js";
+import { overlays } from "./overlays.js";
+import modifiers from "./modifiers/index.js";
+import { loadModifierFiles } from "./modifier-files.js";
+
+const PATTERNS = "hyphenation/hyph-en-us.pat.txt";
+const EXCEPTIONS = "hyphenation/hyph-en-us.hyp.txt";
+// The bundled fonts, for text the chosen font has no glyphs for.
+const FALLBACKS = ["fonts/EBGaramond.ttf", "fonts/NotoNaskhArabic-wght.ttf"];
+// CSS pixels a point.
+const PX = 96 / 72;
+
+const registry = Object.fromEntries(modifiers.map((modifier) => [modifier.id, modifier]));
+// Shaping and break candidates kept between composes (compose's options.cache).
+const cache = {};
+let canvas = null;
+let font = null;
+let fallbackFonts = [];
+let hyphenate = null;
+let last = null; // the last page drawn, for svg
+let latest = null; // the compose request waiting, if any
+let requested = null; // the last compose request, to compose again when something arrives
+
+// Messages are handled one after another, each after the one before has
+// finished (a font loads, modifier files import), so a compose never runs
+// ahead of the font or modifiers sent before it. Compose requests only note
+// the latest and queue one compose for it.
+let queue = Promise.resolve();
+const next = (task) => {
+  queue = queue.then(task).catch((error) => postMessage({ type: "error", message: error.message ?? String(error) }));
+};
+let scheduled = false;
+function scheduleCompose() {
+  if (scheduled) return;
+  scheduled = true;
+  // A turn of the event loop first, so requests sent meanwhile replace this one.
+  next(() => new Promise((resolve) => setTimeout(resolve, 0)).then(() => {
+    scheduled = false;
+    if (latest) composeAndDraw(latest);
+    latest = null;
+  }));
+}
+
+self.onmessage = ({ data }) => {
+  if (data.type === "compose") {
+    latest = data;
+    requested = data;
+    scheduleCompose();
+    return;
+  }
+  next(() => handle(data));
+};
+postMessage({ type: "ready" });
+
+async function handle(message) {
+  if (message.type === "canvas") {
+    canvas = message.canvas;
+  } else if (message.type === "font") {
+    try {
+      font = loadFont(message.data, message.name);
+      postMessage({ type: "font", id: message.id, name: font.name, axes: font.axes });
+    } catch (error) {
+      postMessage({ type: "font", id: message.id, error: error.message ?? String(error) });
+    }
+  } else if (message.type === "modifiers") {
+    const { modifiers: loaded } = await loadModifierFiles(message.files, {
+      taken: message.taken,
+      builtIn: new URL("./modifiers/", import.meta.url),
+      toURL: (source) => URL.createObjectURL(new Blob([source], { type: "text/javascript" })),
+    });
+    for (const { modifier } of loaded) registry[modifier.id] = modifier;
+  } else if (message.type === "svg") {
+    postMessage({ type: "svg", markup: last ? render(last.result, last.story, last.frame, last.overlays) : "" });
+  }
+}
+
+function composeAndDraw({ paragraphs, style, frame: frameOptions, overlays: shown, pixelRatio }) {
+  if (!font) return;
+  const paragraphStyle = { ...style, font, fallbackFonts };
+  const story = { paragraphs: paragraphs.map(({ text, objects }) => ({ text, style: paragraphStyle, objects })) };
+  const { x, y, width, height, ...wrap } = frameOptions;
+  const frame = createFrame(x, y, width, height, wrap);
+  const t0 = performance.now();
+  let result;
+  try {
+    result = compose(story, frame, { shape, hyphenate, bidi, modifiers: registry, cache });
+  } catch (error) {
+    postMessage({ type: "error", message: error.message });
+    console.error(error);
+    return;
+  }
+  const t1 = performance.now();
+  const overlayMarkup = overlays(result, story, frame, new Set(shown));
+  last = { result, story, frame, overlays: overlayMarkup };
+  if (canvas) {
+    const size = drawCanvas(canvas, result, frame, PX * pixelRatio);
+    const t2 = performance.now();
+    postMessage({ type: "frame", size, overlays: overlayMarkup, times: { compose: t1 - t0, draw: t2 - t1 } });
+  } else {
+    const markup = render(result, story, frame, overlayMarkup);
+    const t2 = performance.now();
+    postMessage({ type: "page", markup, times: { compose: t1 - t0, draw: t2 - t1 } });
+  }
+}
+
+// Hyphenation patterns and fallback fonts, while the first font loads.
+// Without the patterns text just isn't hyphenated; without the fallback
+// fonts, text the font lacks shows as missing glyphs. Each composes the
+// last request again when it arrives.
+const composeAgain = () => {
+  if (!requested) return;
+  latest = requested;
+  scheduleCompose();
+};
+const fetched = async (url, as) => {
+  const response = await fetch(new URL(url, import.meta.url));
+  if (!response.ok) throw new Error(`Could not fetch ${url}`);
+  return response[as]();
+};
+Promise.all([fetched(PATTERNS, "text"), fetched(EXCEPTIONS, "text")])
+  .then(([patterns, exceptions]) => { hyphenate = createHyphenator(patterns, exceptions); composeAgain(); })
+  .catch((error) => console.error(error));
+Promise.all(FALLBACKS.map(async (url) => loadFont(await fetched(url, "arrayBuffer"), url.split("/").pop())))
+  .then((fonts) => { fallbackFonts = fonts; composeAgain(); })
+  .catch((error) => console.warn("No fallback fonts:", error));
