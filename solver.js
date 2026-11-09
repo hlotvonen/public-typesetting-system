@@ -78,6 +78,9 @@ export const RAG_ZONE = 0.25;
 // kept the pins applied, ratios each glued segment's expansion width over its
 // natural width, cost { total, glue, ragged, dropped }, and fitness TeX's
 // class for the line: 0 tight, 1 decent, 2 loose, 3 very loose.
+//
+// options.positions: false leaves out xs and widths, for a line only tried:
+// its cost, fitness, pins and parts are as with them.
 export function solve(line, groups, options = {}) {
   const model = modelOf(line);
   const points = (pins) => pins.map((pin) => pointOf(model, pin)).filter(Boolean);
@@ -103,7 +106,7 @@ export function solve(line, groups, options = {}) {
     kept = [];
   }
 
-  const { xs, widths, parts, segments, unused } = layout(model, sorted(kept), line.align ?? 0);
+  const { xs, widths, parts, segments, unused } = layout(model, sorted(kept), line.align ?? 0, options.positions !== false);
   const ratios = segments
     .filter((s) => s.glue > EPSILON)
     .map((s) => (s.glue + s.diff) / s.glue);
@@ -171,9 +174,6 @@ function modelOf(line) {
   const { items, expansions, span } = line;
   const byAfter = expansionsByAfter(expansions);
   const inside = insideOf(items, expansions);
-  // Natural x of each item, with the items inside an expansion spread over
-  // its natural width, and the natural x where each expansion starts.
-  const { xs: itemX, starts: expansionX } = walk(items, expansions, byAfter, inside, (e) => expansions[e].natural);
 
   // Each expansion's parts: the primary one (shrink, stretch, priority) and
   // any more. An expansion holding items can't shrink below zero.
@@ -187,7 +187,8 @@ function modelOf(line) {
       });
   });
   return {
-    items, span, expansions, itemX, expansionX, byAfter, inside, parts,
+    items, span, expansions, byAfter, inside, parts,
+    natural: null, // naturally()
     start: { id: "start", key: -1, pos: 0 },
     end: { id: "end", key: items.length, pos: line.naturalWidth },
     shrink: parts.map((list) => list.reduce((sum, part) => sum + part.shrink, 0)),
@@ -249,6 +250,15 @@ function spread(items, expansion, x, width, out) {
   return count === 0 ? x + width : x;
 }
 
+// Natural x of each item, with the items inside an expansion spread over
+// its natural width, and the natural x where each expansion starts: { xs,
+// starts }, made once, for pins on items and expansions.
+function naturally(model) {
+  const { items, expansions, byAfter, inside } = model;
+  model.natural ??= walk(items, expansions, byAfter, inside, (e) => expansions[e].natural);
+  return model.natural;
+}
+
 // The pin as a point: { ...pin, id, key, pos }, pos being its natural x from
 // the line's first item. Null for a pin to nothing.
 function pointOf(model, pin) {
@@ -260,7 +270,7 @@ function pointOf(model, pin) {
     if (!Number.isInteger(i) || i < 0 || i >= expansions.length) return null;
     return {
       ...pin, id: `expansion ${i}`, key: expansionKey(expansions[i]),
-      pos: model.expansionX[i] + expansions[i].natural / 2,
+      pos: naturally(model).starts[i] + expansions[i].natural / 2,
     };
   }
   if (pin.at === "item") {
@@ -271,10 +281,10 @@ function pointOf(model, pin) {
     if (e >= 0) {
       return {
         ...pin, id: `item ${k}`, key: expansionKey(expansions[e]), within: e,
-        pos: model.expansionX[e] + expansions[e].natural / 2,
+        pos: naturally(model).starts[e] + expansions[e].natural / 2,
       };
     }
-    return { ...pin, id: `item ${k}`, key: k, pos: model.itemX[k] + items[k].width / 2 };
+    return { ...pin, id: `item ${k}`, key: k, pos: naturally(model).xs[k] + items[k].width / 2 };
   }
   return null;
 }
@@ -416,7 +426,7 @@ function proportional(weights, amount) {
   return weights.map((w) => amount * w / total);
 }
 
-function layout(model, points, align) {
+function layout(model, points, align, positions) {
   const { span, expansions } = model;
   const halves = { left: expansions.map(() => 0), right: expansions.map(() => 0) };
   const partDeltas = model.parts.map((list) => list.map(() => 0));
@@ -461,6 +471,8 @@ function layout(model, points, align) {
     anchor = first;
     unused = Math.max(first.x - leftLength - span.x0, 0) + Math.max(span.x1 - last.x - rightLength, 0);
   }
+
+  if (!positions) return { xs: null, widths: null, parts: partDeltas, segments, unused };
 
   // Positions relative to the first item, then shifted onto the anchor.
   const { items, byAfter, inside } = model;

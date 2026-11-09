@@ -297,3 +297,17 @@ test("a new paragraph: those after it reused, at their new index, unless a hook 
     assert.equal(stats.reused, 0, hook.id);
   }
 });
+
+test("no built-in modifier changes the paragraph's items, which tried lines share", () => {
+  const cache = {};
+  const items = () => whole([...cache.entries].filter(([key]) => key.startsWith("items|")));
+  setStory(story(english, englishStyle), cache);
+  const before = items();
+  for (const modifier of modifierList) {
+    // Kept in the cache by setting the same paragraphs, each with the modifier.
+    const style = { ...englishStyle, modifiers: [M("justify"), M(modifier.id)] };
+    compose(storyOf(english, style), createFrame(0, 0, 220, 2000), { shape, hyphenate, bidi, modifiers: registry, cache, fast: false });
+    if (["cascade", "pattern-size", "direction"].includes(modifier.id)) setStory(story(english, englishStyle), cache);
+    assert.equal(items(), before, modifier.id);
+  }
+});

@@ -256,13 +256,18 @@ export function compose(story, frame, options) {
     // evaluated (alternate-rag, fuzzy-d and those that ask for the first line
     // do), since lines then differ by them.
     const evaluated = { at: -1, lines: new Map(), off: false, ends: new Map() };
-    // A line's visual order and levels, when its text runs both ways.
-    const visualOf = bidiLevels ? (line) => {
+    // A line's visual order and levels, when its text runs both ways: never
+    // in a paragraph whose text is all at its own level.
+    const mixed = bidiLevels !== null && bidiLevels.levels.some((value) => value !== bidiLevels.level);
+    const visualOf = mixed ? (line) => {
       const level = lineLevels(line, info, bidiLevels.level, bidi.trailing);
       const order = visualOrder(level, bidiLevels.level);
       return order && { order, level };
     } : null;
-    const deepCopies = stack.some(({ modifier }) => modifier.lineEnd);
+    // lineEnd hooks may change a line's items, so lines that share an
+    // evaluation get their own copies of them (deepCopies).
+    const lineEnds = stack.some(({ modifier }) => modifier.lineEnd);
+    const deepCopies = lineEnds;
     const narrows = stack.some(({ modifier }) => modifier.lineSpan);
     const penalizes = stack.some(({ modifier }) => modifier.breakPenalty);
     // Lines evaluated without being built, if the stack's effect is one the
@@ -438,7 +443,7 @@ export function compose(story, frame, options) {
           return {
             i, line, ctx: line ? contextOf() : null, lineState, lineIndex, slot, setup, solution: was.solution,
             cost: was.cost, fitness: was.fitness, dropped: was.dropped, fits: was.fits, allowed: was.allowed, penalty: was.penalty,
-            candidate, next: null, height: was.height, fast: was.fast,
+            candidate, next: null, height: was.height, fast: was.fast, owned: deepCopies, // a deep copy has its own items
           };
         }
         // Evaluated afresh, noting whether hooks read the line's number or
@@ -465,7 +470,7 @@ export function compose(story, frame, options) {
           line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight, kashidaAt);
           if (sharing || shifts) watch(line, "baseline", slot.baseline, reads);
           if (tracks) watch(line, "paragraph", paragraphIndex, reads);
-          ({ solution, fits } = evaluateLine(stack, line, ctx, visualOf));
+          ({ solution, fits } = evaluateLine(stack, line, ctx, visualOf, lineEnds));
         }
         let penalty = candidate.penalty;
         callEach(stack, "breakPenalty", (hook, params) => {
@@ -494,7 +499,10 @@ export function compose(story, frame, options) {
             evaluated.lines.clear();
           } else {
             if (!evaluated.lines.has(candidate)) evaluated.lines.set(candidate, new Map());
-            evaluated.lines.get(candidate).set(key, { entry, line: line && copyLine(line, line.baseline, span, deepCopies) });
+            // Without lineEnd, nothing changes the line until it's chosen, after
+            // the paragraph is composed: copies are made from it as nodes take it.
+            const kept = line && (lineEnds ? copyLine(line, line.baseline, span, true) : line);
+            evaluated.lines.get(candidate).set(key, { entry, line: kept });
           }
         }
         return entry;
@@ -521,15 +529,25 @@ export function compose(story, frame, options) {
       return { ends, guess, evaluate };
     };
 
-    // Applies a tentative line's solution and runs lineEnd, which gives the
-    // next line's state. Returns that state.
+    // A tentative line's solution with positions, applied to it.
+    const place = (entry) => {
+      if (entry.placed) return;
+      if (!entry.owned) ownItems(entry.line);
+      entry.solution = placed(entry.solution);
+      applySolution(entry.line, entry.solution, entry.penalty);
+      entry.placed = true;
+    };
+
+    // Places a tentative line and runs lineEnd, which gives the next line's
+    // state. Returns that state. Without lineEnd hooks, there's nothing to
+    // run, and the line is placed only if it's chosen.
     const finish = (entry) => {
       if (entry.next) return entry.next;
-      if (entry.fast) {
+      if (entry.fast || !lineEnds) {
         entry.next = NO_LINE_STATE; // no lineEnd on the fast path
         return entry.next;
       }
-      applySolution(entry.line, entry.solution, entry.penalty);
+      place(entry);
       const results = [];
       watched([entry.line], ["lineEnd"], () => callEach(stack, "lineEnd", (hook, params) => results.push(hook(entry.line, entry.ctx, params) ?? {})));
       entry.next = Object.freeze(Object.assign({}, ...results));
@@ -557,21 +575,23 @@ export function compose(story, frame, options) {
       });
       const make = () => makeLine(paragraphIndex, items, i, candidate, slot.baseline, setup.span, style, spaceWidth, setup.lead, endHeight, kashidaAt);
       const line = make();
+      ownItems(line);
       // With an axis, set as on the general path, from its hooks.
       const solution = watched([line], ["glue", "align", "pins"], () => {
-        if (!fast.solves) return evaluateLine(stack, line, ctx, visualOf).solution;
+        if (!fast.solves) return placed(evaluateLine(stack, line, ctx, visualOf).solution);
         prepareLine(stack, line, ctx);
         return fast.solution(line, { ...entry, isLastLine: candidate.end === items.length });
       });
-      if (options.checkFast && fast.solves) checkPositions(solution, evaluateLine(stack, make(), ctx, visualOf), { paragraphIndex, i, candidate });
+      if (options.checkFast && fast.solves) checkPositions(solution, { solution: placed(evaluateLine(stack, make(), ctx, visualOf).solution) }, { paragraphIndex, i, candidate });
       applySolution(line, solution, penalty);
       if (stats) stats.built++;
-      Object.assign(entry, { line, ctx, solution, fast: false });
+      Object.assign(entry, { line, ctx, solution, fast: false, placed: true });
     };
 
     const paragraphLines = [];
     for (const entry of entries) {
       if (entry.fast) build(entry);
+      else place(entry);
       const { line, ctx } = entry;
       if (entry.overflow) line.meta.overflow = true;
       describe(line, entry.solution, style);
@@ -770,7 +790,7 @@ function solveVisually(line, groups, options, { order, level }) {
   const solution = solve({ ...line, items: order.map((k) => line.items[k]), expansions }, visualPins, options);
   const back = ({ logical, ...pin }) => (pin.at === "item" ? { ...pin, item: logical } : pin);
   return {
-    ...solution, xs: line.items.map((_, k) => solution.xs[at[k]]),
+    ...solution, xs: solution.xs && line.items.map((_, k) => solution.xs[at[k]]),
     kept: solution.kept.map(back), dropped: solution.dropped.map(back), visual: true,
   };
 }
@@ -1556,7 +1576,6 @@ function makeLine(paragraph, items, start, candidate, baseline, span, style, spa
   let tailAt = lineItems.length;
   while (tailAt > 0 && lineItems[tailAt - 1].isSpace) tailAt--;
   if (atEnd) lineItems.splice(tailAt, 0, ...lead.items);
-  lineItems.forEach((item, k) => { lineItems[k] = { ...item, x: 0 }; });
   const indent = !(lead.space > 0 || lead.items.length > 0) ? []
     : [{ after: atEnd ? tailAt - 1 : leadLength - 1, count: 0, kind: "indent", natural: lead.space, shrink: 0, stretch: 0 }];
   // No letter spacing beside the indent: the space is the gap.
@@ -1769,7 +1788,7 @@ function settle(object, key, reads) {
 
 // Glue, align, pins and solve for one tentative line. It fits if the solver
 // can set it and every fitsLine agrees.
-function evaluateLine(stack, line, ctx, visualOf) {
+function evaluateLine(stack, line, ctx, visualOf, positions = false) {
   prepareLine(stack, line, ctx);
   const groups = [];
   // Each modifier's pins are a group, kept or dropped together, but for those
@@ -1779,9 +1798,18 @@ function evaluateLine(stack, line, ctx, visualOf) {
     groups.push(pins.filter((pin) => !pin.alone));
     for (const pin of pins) if (pin.alone) groups.push([pin]);
   });
-  const options = { isLastLine: ctx.isLastLine };
+  // Costs only, unless positions: the composer reads none. place() solves
+  // it again with them, once, for the line and the copies that share its
+  // solution, once it's chosen. With lineEnd hooks, which read them, every
+  // line finished is placed: those are solved with positions at once.
   const visual = visualOf?.(line);
-  const solution = (visual && solveVisually(line, groups, options, visual)) || solve(line, groups, options);
+  const solveWith = (withPositions) => {
+    const options = { isLastLine: ctx.isLastLine, positions: withPositions };
+    return (visual && solveVisually(line, groups, options, visual)) || solve(line, groups, options);
+  };
+  const solution = solveWith(positions);
+  let placed = null;
+  if (!positions) solution.place = () => (placed ??= solveWith(true));
   const fits = solution.feasible && stack.every(({ modifier, params }) =>
     !modifier.fitsLine || modifier.fitsLine(line, ctx, params));
   return { solution, fits };
@@ -1844,6 +1872,18 @@ function checkPositions(fast, { solution }, where) {
 
 // Positions, pins and cost: what lineEnd may read. The paragraph composer
 // applies this to every tentative line it may choose, so it's kept small.
+// A line's own copies of its items, to place: a tentative line's are the
+// paragraph's, which aren't changed (modifiers/README.md, Rules).
+function ownItems(line) {
+  line.items = line.items.map((item) => ({ ...item, x: 0 }));
+}
+
+// A solution with positions: as it is, or placed (evaluateLine's are
+// costs only until then).
+function placed(solution) {
+  return solution.xs ? solution : solution.place();
+}
+
 function applySolution(line, solution, penalty) {
   line.items.forEach((item, k) => { item.x = solution.xs[k]; });
   if (solution.visual) line.solvedVisually = true;
