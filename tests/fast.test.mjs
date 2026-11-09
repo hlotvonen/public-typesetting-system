@@ -1,15 +1,15 @@
-// The fast path (fast.js, plan-performance.md 5.1) against the solver: 200
-// random paragraphs, each composed with options.checkFast, which evaluates
-// every line on both paths and throws if their cost, fitness, feasibility,
-// dropped pins or height differ. Random text from the samples, widths,
-// spacing ranges, glyph scaling, the width axis, kashida, hyphenation,
-// indents and wraps, on both composers, with stacks the fast path takes.
+// The fast path (fast.js, plan-performance.md 5.1, 5.8) against the solver:
+// 200 random paragraphs, each composed with options.checkFast, which
+// evaluates every line both ways, from the paragraph's totals and built, and
+// throws if their cost, fitness, feasibility, dropped pins or height differ.
+// Random text from the samples, widths, spacing ranges, glyph scaling, the
+// width axis, kashida, hyphenation, indents and wraps, on both composers,
+// with stacks of the built-in modifiers.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { compose, createFrame, ellipse } from "../engine.js";
-import { fastEffect } from "../fast.js";
 import { loadFont, shape } from "../shaper.js";
 import { createHyphenator } from "../hyphenator.js";
 import { bidi } from "../bidi.js";
@@ -61,6 +61,20 @@ const stacks = [
   [M("justify"), M("letter-axis")],
   [M("letter-axis", { letter: "E", matchCase: true, position: 40 })],
   [M("justify", { kashida: 2 }), M("letter-axis", { letter: "\u0644" })], // lam, which kashida may stretch before
+  [M("tex-justify")],
+  [M("tex-justify", { frenchSpacing: true }), M("center")],
+  [M("sentence-justify")],
+  [M("sentence-justify", { fallback: "justify" })],
+  [M("soft-justify")],
+  [M("soft-justify", { lastLine: true, zone: 12 }), M("center")],
+  [M("soft-justify"), M("space-axis")],
+  [M("alternate-justify")],
+  [M("fuzzyD")],
+  [M("soft-justify"), M("fuzzyD", { form: "round", shape: 100, lastLine: true })],
+  [M("swiss-rag")],
+  [M("soft-justify", { zone: 3 }), M("swiss-rag", { pattern: "0 18 6", strength: 100 })],
+  [M("alternate-rag"), M("swiss-rag")],
+  [M("continue-x"), M("justify")],
 ];
 
 function paragraphFor(seed) {
@@ -127,23 +141,18 @@ test("the fast path and the general path choose the same lines", () => {
   }
 });
 
-test("which stacks the fast path takes", () => {
-  const defaults = (id) => Object.fromEntries(Object.entries(registry[id].params ?? {}).map(([key, param]) => [key, param.default]));
-  const stack = (...ids) => ids.map((id) => ({ modifier: registry[id], params: defaults(id) }));
-  assert.ok(fastEffect(stack()));
-  assert.deepEqual(fastEffect(stack("justify", "center")), {
-    limits: true, overstretch: true, kashida: 0, pins: "edges", lastLine: "align", align: 0.5, axis: null,
-  });
-  assert.ok(fastEffect(stack("justify", "short-words")), "breakPenalty alone doesn't touch the line");
-  for (const id of ["semi-justify", "alternate-rag", "short-last-right", "space-axis", "letter-axis"]) assert.ok(fastEffect(stack(id)), id);
-  assert.equal(fastEffect(stack("justify", "semi-justify")), null, "two modifiers that pin");
-  assert.equal(fastEffect(stack("space-axis", "letter-axis")), null, "two axes");
-  assert.deepEqual(fastEffect(stack("justify", "space-axis")).axis, { at: 0.5, letter: null, matchCase: false });
-  for (const id of ["mesostic", "run-in", "supported-rag", "continue-x", "tex-justify", "alternate-justify", "soft-justify"]) {
-    assert.equal(fastEffect(stack("justify", id)), null, id);
+test("which stacks the fast path takes: all but those with lineEnd or fitsLine", () => {
+  const text = long(SAMPLES.english.text).slice(0, 1500);
+  // Direction sets the English right to left: every line runs against the
+  // paragraph, so all are built.
+  for (const modifier of modifierList.filter(({ id }) => id !== "direction")) {
+    const stats = {};
+    const style = { font: garamond, fontSize: 12, leading: 15, composer: "paragraph", modifiers: [M("justify"), M(modifier.id)] };
+    compose({ paragraphs: [{ text, style }] }, createFrame(0, 0, 250, 1e5), { shape, hyphenate, bidi, modifiers: registry, stats });
+    const general = Boolean(modifier.lineEnd || modifier.fitsLine);
+    assert.equal(stats.fast === 0, general, `${modifier.id}: ${stats.fast} fast, ${stats.evaluated} on the general path`);
+    if (!general) assert.ok(stats.fast > 10 * stats.evaluated, `${modifier.id}: ${stats.fast} fast, ${stats.evaluated} on the general path`);
   }
-  const twice = [{ modifier: registry.justify, params: {} }, { modifier: registry.justify, params: { lastLine: true } }];
-  assert.equal(fastEffect(twice), null, "two modifiers that pin");
 });
 
 test("a breakPenalty hook that reads the line number: nodes aren't merged, the lines are those of full nodes", () => {

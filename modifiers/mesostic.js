@@ -1,4 +1,4 @@
-import { AXIS_POSITION, axisOf, eachNaturalCenter, isWordSpace } from "./util.js";
+import { AXIS_POSITION, axisOf } from "./util.js";
 
 // A mesostic: the string reads down an axis, at the position's share of the
 // span (the center at 50%). Each line is anchored on the string's next
@@ -26,11 +26,11 @@ export default {
   },
 
   pins(line, ctx, params) {
-    const axis = axisOf(line, params);
     const char = currentChar(ctx, params);
-    const anchor = char === null ? null : anchorFor(line, ctx.text, char, axis.fraction);
-    if (!anchor) return [];
-    return [{ ...anchor, x: axis.x, required: true }];
+    if (char === null) return [];
+    const axis = axisOf(line, params);
+    const anchor = char.trim() === "" ? { at: "space" } : { at: "letter", letter: char };
+    return [{ ...anchor, near: axis.fraction, x: axis.x, required: true }];
   },
 
   // A line its pin holds doesn't use align, so it needn't know whether it has one.
@@ -42,8 +42,7 @@ export default {
   lineEnd(line, ctx, params) {
     const index = position(ctx, params);
     const char = currentChar(ctx, params);
-    const found = char !== null && anchorFor(line, ctx.text, char, axisOf(line, params).fraction) !== null;
-    return { mesosticIndex: found ? index + 1 : index };
+    return { mesosticIndex: char !== null && has(line, ctx.text, char) ? index + 1 : index };
   },
 
   // Carries the position in the string to the next paragraph, across
@@ -66,28 +65,11 @@ function currentChar(ctx, params) {
   return chars[position(ctx, params) % chars.length];
 }
 
-// The pin target for `char` nearest the fraction of the line's natural width
-// (its middle at 0.5): a word space
-// for a space, otherwise an item whose character matches ignoring case. Or
-// null.
-function anchorFor(line, text, char, fraction) {
-  const isSpace = char.trim() === "";
-  const target = char.toLowerCase();
-  const middle = line.naturalWidth * fraction;
+// Whether the line has an anchor for `char`: a word space for a space,
+// otherwise an item whose character matches ignoring case.
+function has(line, text, char) {
   const { items, expansions } = line;
-  let best = -1;
-  let bestDistance = Infinity;
-  eachNaturalCenter(line, (item, expansion, center) => {
-    const matches = isSpace
-      ? expansion >= 0 && isWordSpace(expansions[expansion])
-      : item >= 0 && (text[items[item].char] ?? "").toLowerCase() === target;
-    if (!matches) return;
-    const distance = Math.abs(center - middle);
-    if (distance < bestDistance) {
-      best = isSpace ? expansion : item;
-      bestDistance = distance;
-    }
-  });
-  if (best < 0) return null;
-  return isSpace ? { at: "expansion", expansion: best } : { at: "item", item: best };
+  if (char.trim() === "") return expansions.some((e) => e.count > 0 && items[e.after + 1].isSpace);
+  const target = char.toLowerCase();
+  return items.some((item) => !item.isSpace && item.char >= 0 && (text[item.char] ?? "").toLowerCase() === target);
 }

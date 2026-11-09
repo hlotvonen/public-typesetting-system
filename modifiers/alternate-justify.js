@@ -16,17 +16,20 @@ export default {
     },
   },
 
-  glue(line, ctx, params) {
-    if (!justified(ctx, params)) return;
-    for (const e of line.expansions) {
-      applyLimits(e);
-      if (isWordSpace(e)) e.overstretch = true;
-    }
+  // Every line's spaces as Justify's.
+  glue(space) {
+    applyLimits(space);
+    if (isWordSpace(space)) space.overstretch = true;
   },
 
+  // A justified line's ends at the span's; a ragged one's where align puts
+  // it at its natural width, required, so its spaces don't shrink and a line
+  // too long doesn't fit.
   pins(line, ctx, params) {
-    if (!justified(ctx, params)) return [];
-    return [{ at: "start", x: line.span.x0 }, { at: "end", x: line.span.x1 }];
+    const { x0, x1 } = line.span;
+    if (justified(ctx, params)) return [{ at: "start", x: x0 }, { at: "end", x: x1 }];
+    const start = x0 + Math.min(Math.max(line.align, 0), 1) * (x1 - x0 - line.naturalWidth);
+    return [{ at: "start", x: start, required: true }, { at: "end", x: start + line.naturalWidth, required: true }];
   },
 
   // Across paragraphs, carries whether an odd number of lines came before,

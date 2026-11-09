@@ -16,11 +16,9 @@ export default {
   id: "last-right",
   name: "Last line right",
 
-  glue(line) {
-    for (const e of line.expansions) {
-      applyLimits(e);
-      if (isWordSpace(e)) e.overstretch = true;
-    }
+  glue(space) {
+    applyLimits(space);
+    if (isWordSpace(space)) space.overstretch = true;
   },
 
   align() {
@@ -34,7 +32,7 @@ export default {
 };
 ```
 
-- `glue` lets every word space, letter spacing and glyph scaling shrink and stretch according to the paragraph's Justification settings (uses the values from InDesign's paragraph options -> Justification). `overstretch` allows word spaces to stretch further (a justification "violation") to force justification. Without it, a line that can't be justified within the settings stays ragged, as with Semi justify.
+- `glue` is called for each space in the paragraph: word spaces, letter spacing and glyph scaling. Here it lets each one shrink and stretch according to the paragraph's Justification settings (InDesign's Paragraph options › Justification). `overstretch` lets word spaces stretch further (a justification "violation") to force justification. Without it, a line that can't be justified within the settings stays ragged, as with Semi justify.
 - `pins` holds the line's start at the left edge and its end at the right edge, so the spaces stretch to fill it: justified. Not on the last line, which gets no pins.
 - `align` places a line no pin holds: 0 is flush left, 0.5 centered, 1 flush right. Here that's the last line.
 
@@ -76,15 +74,16 @@ In InDesign, a number outside `min` and `max` isn't taken, and a setting left at
 
 ## How a line is set
 
-Untext tries lines of different lengths for each line of a paragraph and keeps the best ones (one at a time, or the best set of breaks for the whole paragraph, as the paragraph's composer setting says). For each line it tries, it asks the modifiers about it, in their order in the stack:
+Untext tries lines of different lengths for each line of a paragraph and keeps the best ones (one at a time, or the best set of breaks for the whole paragraph, as the paragraph's composer setting says). The modifiers describe each line, in their order in the stack:
 
-1. **Glue:** how far each space may shrink and stretch. A line starts with every space at its desired width, none able to change: ragged.
-2. **Align:** where the line sits if nothing holds it in place.
-3. **Pins:** points of the line held at an x, such as its start at the left edge and its end at the right. The spaces between two pins shrink or stretch to fit.
+1. **Glue:** how far each space may shrink and stretch. Asked once for each space in the paragraph, not for each line, so a space is the same on every line it's on. Without glue, every space stays at its desired width: ragged.
+2. **Rag:** for a ragged line, how much room it may or should leave at its end.
+3. **Align:** where the line sits if nothing holds it in place.
+4. **Pins:** points of the line held at an x, such as its start at the left edge and its end at the right. The spaces between two pins shrink or stretch to fit.
 
 Untext then works out the positions, and how bad the line is: its **cost** goes up the further its spaces stretch or shrink, and with ragged space left over. Pins that can't be met, with the spaces only able to go so far, are dropped, and the line costs a lot more. That's how semi-justify works: it pins both ends, and a line that can't be justified within the Justification settings stays ragged.
 
-Modifiers don't move glyphs themselves. Because they only describe the line, several of them combine: one sets how spaces stretch, another where lines sit, a third where they may break.
+Modifiers don't move glyphs themselves. Because they only describe the line, several of them combine: one sets how spaces stretch, another where lines sit, a third where they may break. And because they describe it in a form Untext can add up (a space's glue, a line's natural width and stretch, pins at an edge or on a space or letter), it works out what most lines cost from the paragraph's totals, without building them: only the lines kept are built.
 
 ## Hooks
 
@@ -92,9 +91,10 @@ Each hook is called with what it's about, then `ctx` (below), then `params`. Imp
 
 | Hook | Called | Returns |
 | --- | --- | --- |
-| `glue(line, ctx, params)` | For each line tried | Nothing. Sets `shrink` and `stretch` of `line.expansions` |
-| `align(line, ctx, params)` | For each line tried, after `glue` | 0 to 1: where the line sits when no pin holds it. The first modifier in the stack to return a number wins |
-| `pins(line, ctx, params)` | For each line tried, after `align` | A list of pins. Each modifier's list is kept or dropped as a whole; an earlier modifier's wins over a later one's |
+| `glue(space, ctx, params)` | For each space in the paragraph, once; and again for the last line, if a `glue` reads `ctx.isLastLine` | Nothing. Sets the space's `shrink` and `stretch` (below) |
+| `rag(line, ctx, params)` | For each line tried | `{ zone, target, lastLine }`, any of them: how a ragged line's leftover room costs (below). Each `rag` sees the line as the ones before left it |
+| `align(line, ctx, params)` | For a line tried, when `line.align` is first read: by `pins`, or for a line built | 0 to 1: where the line sits when no pin holds it. The first modifier in the stack to return a number wins |
+| `pins(line, ctx, params)` | For each line tried | A list of pins. Each modifier's list is kept or dropped as a whole; an earlier modifier's wins over a later one's |
 | `breakPenalty(candidate, ctx, params)` | For each line tried, about the break at its end | A number added to the break's cost. 10000 or more forbids it, unless nothing else fits |
 | `lineSpan(span, items, ctx, params)` | Before each line is tried | A new `{ x0, x1 }`: where the line may go across the frame. `items` are the paragraph's items still to set |
 | `lineStart(ctx, params)` | Before each line is tried | `{ text, space, at }`: text drawn at the line's start, such as a mark, then a fixed space; with `at: "end"`, a fixed space and then the text at the line's end, after its last word. The first one returned wins |
@@ -106,38 +106,65 @@ Each hook is called with what it's about, then `ctx` (below), then `params`. Imp
 | `paragraphEnd(lines, ctx, params)` | Once, after the paragraph's last line | An object: the next paragraph's `ctx.state` |
 | `paragraphStart(ctx, params)`, `fitsLine(line, ctx, params)` | Demo only, for now | |
 
-When several modifiers have the same hook, each is called in stack order: `glue` hooks work on the same expansions, one after another; `lineSpan` and `styleRuns` each get the one before's result; `lineEnd` and `paragraphEnd` results are merged.
+When several modifiers have the same hook, each is called in stack order: `glue` hooks work on the same space, one after another; `rag` settings each override the one before's; `lineSpan` and `styleRuns` each get the one before's result; `lineEnd` and `paragraphEnd` results are merged.
 
-### The line
+`glue`, `rag`, `align` and `pins` see only what Untext can work out without building the line: a space, or the line's widths and stretch. `lineEnd`, `placeLine`, `paragraphEnd` and `fitsLine` get the built line, with its items and expansions. A stack with `lineEnd` or `fitsLine` has every line it tries built, which is several times slower; so has a line with `lineStart` text.
 
-| Field | |
-| --- | --- |
-| `items` | The glyphs and spaces on the line, in order: `{ char, width, isSpace, x }`. `char` is the index in `ctx.text`, -1 for a hyphen or `lineStart` text Untext added. `x` is set once the line is worked out (in `lineEnd`, `placeLine` and `paragraphEnd`). `placeLine` may set `baselineShift`: points to draw the item up (positive) or down, as InDesign's Baseline Shift. It moves only where the item is drawn: the line keeps its breaks, positions and height, so a big shift can reach into the next line |
-| `expansions` | What can shrink and stretch, below |
-| `span` | `{ x0, x1 }`: where the line goes, in the frame's coordinates |
-| `naturalWidth` | The line's width with every expansion at its natural width, trailing spaces left out |
-| `align` | The `align` result |
-| `ragZone` | Points of room a ragged line may leave unused at the usual cost. `glue` may set it; room past it then costs more, steeply: `100 · (past / ragZone)³`, so 100 at one zone's width past it, without limit, so a line far past its zone costs far more than one just past it. Soft justify sets its tolerance zone; a `glue` after another may read the zone it set and widen it, as Fuzzy D and Swiss rag, which have no zone setting of their own, do with Soft justify's |
-| `ragTarget` | Points of room a ragged line should leave. `glue` may set it; the cost is then for the line's distance from it, either way, so a line too full costs as one too short: 100 at the room between the target and `ragZone`, if that's wider, else at the usual quarter of the span. 0 is no target. Room past `ragZone` still costs its steep extra. Fuzzy D sets it by its form and ramp, Swiss rag from its pattern |
-| `baseline` | Its baseline |
-| `pins`, `cost`, `penalty`, `fitness` | Once worked out: the pins kept, how bad the line is, its break's penalty, and TeX's fitness class (0 tight, 1 decent, 2 loose, 3 very loose) |
-| `meta` | Notes for later hooks, such as `paragraphEnd`. The demo shows them over the line |
-
-An **expansion** is a space that can change width:
+### A space, for `glue`
 
 | Field | |
 | --- | --- |
-| `kind` | `"space"` (between words), `"letter"` (letter spacing, between two letters), `"glyph"` (a glyph's own width, by glyph scaling or a width axis), `"kashida"` (Arabic's lengthened join, drawn as a stretched tatweel; it stretches before word spaces) or `"indent"` (after `lineStart` text). `glue` may set a word space's kind to `"sentence"`, or another name of your own, for later modifiers to tell apart |
-| `after`, `count` | It follows `items[after]` and holds the `count` items after that (a word space's spaces, a glyph) |
+| `kind` | `"space"` (a run of word spaces), `"letter"` (letter spacing, between two letters), `"glyph"` (a glyph's own width, by glyph scaling or a width axis), `"kashida"` (Arabic's lengthened join, drawn as a stretched tatweel; it stretches before word spaces) or `"indent"` (after `lineStart` text). `glue` may set a word space's kind to `"sentence"`, or another name of your own, for later modifiers to tell apart |
+| `char` | Where the space is in `ctx.text`: the character after it. So `ctx.text.slice(0, space.char)` is the text before a word space. -1 when it's before Untext's own text (a hyphen) |
 | `natural` | Its width before it shrinks or stretches |
-| `shrink`, `stretch` | How much narrower or wider it may get, in points. 0 at first. `stretch` may be `Infinity` |
-| `limits` | `{ shrink, stretch }`: what the Justification settings allow. `applyLimits(e)` copies them. A kashida's stretch is 0 unless the paragraph's settings turn kashida on; `glue` may give it one, as Justify's Kashida does |
+| `shrink`, `stretch` | How much narrower or wider it may get, in points. 0 at first. `stretch` may be `Infinity`: such spaces take all the stretch their line needs, before any other, the lowest `priority` first |
+| `limits` | `{ shrink, stretch }`: what the Justification settings allow. `applyLimits(space)` copies them. A kashida's stretch is 0 unless the paragraph's settings turn kashida on; `glue` may give it one, as Justify's Kashida does |
 | `em` | A kashida's letter's size in points, for a limit in ems |
 | `priority` | Lower priorities change first: word spaces 0, letter spacing 1, glyphs 2 and 3 |
 | `more` | Further parts that change after the first, each `{ priority, shrink, stretch }`: a glyph's scaling after its width axis. `applyLimits` sets them too |
 | `overstretch` | `true` lets it stretch past `stretch` when nothing else is left, at a high cost, rather than give up the pins. Justify sets it on word spaces |
 
-A **pin**: `{ at, x }`, with `at` one of `"start"`, `"end"`, `"expansion"` (with `expansion`, an index in `line.expansions`; its center is held) or `"item"` (with `item`, an index in `line.items`; its center). `required: true` makes the line not fit at all unless the pin is met, instead of dropping it. A dropped modifier's pins cost the line a million, so that they're given up only when nothing else fits; `dropCost` sets that cost instead (the highest in the list), 0 for a pin held only if it fits. `alone: true` makes a pin kept or dropped on its own, not with the modifier's others. Soft justify's pins have both, so with Space axis holding a space where they can't both be met, the end that can still reach its place does.
+Its `ctx` has only `text`, `style`, `measure` and `isLastLine`: a space is glued once, whatever line it ends up on, so there's no line number or span. A `glue` that reads `ctx.isLastLine` has the paragraph glued twice, once for its last line.
+
+### A line tried, for `rag`, `align` and `pins`
+
+| Field | |
+| --- | --- |
+| `span` | `{ x0, x1 }`: where the line goes, in the frame's coordinates |
+| `naturalWidth` | The line's width with every space at its natural width, trailing spaces left out |
+| `shrink`, `stretch` | How much its spaces may shrink and stretch in all, as `glue` left them. `stretch` is `Infinity` if any space's is |
+| `endChar` | Where the next line starts in `ctx.text` |
+| `align` | The `align` result, asked for when first read |
+| `ragZone`, `ragTarget`, `ragLastLine` | What `rag` hooks returned, as far as they've run |
+| `baseline` | Its baseline |
+| `paragraph` | The paragraph's index in the story |
+
+`rag` returns any of:
+
+- `zone`: points of room a ragged line may leave unused at the usual cost. Room past it costs more, steeply: `100 · (past / zone)³`, so 100 at one zone's width past it, without limit, so a line far past its zone costs far more than one just past it. Soft justify returns its tolerance zone; a `rag` after another may read `line.ragZone` and widen it, as Fuzzy D and Swiss rag, which have no zone setting of their own, do with Soft justify's.
+- `target`: points of room a ragged line should leave. The cost is then for the line's distance from it, either way, so a line too full costs as one too short: 100 at the room between the target and the zone, if that's wider, else at the usual quarter of the span. 0 is no target. Room past the zone still costs its steep extra. Fuzzy D sets it by its form and ramp, Swiss rag from its pattern.
+- `lastLine: true`: the last line's room costs as the others' do. Otherwise the last line's room costs nothing, as it's expected to be short.
+
+### A line built, for `lineEnd`, `placeLine`, `paragraphEnd` and `fitsLine`
+
+The fields of a line tried, and:
+
+| Field | |
+| --- | --- |
+| `items` | The glyphs and spaces on the line, in order: `{ char, width, isSpace, x }`. `char` is the index in `ctx.text`, -1 for a hyphen or `lineStart` text Untext added. `x` is set once the line is worked out (in `lineEnd`, `placeLine` and `paragraphEnd`). `placeLine` may set `baselineShift`: points to draw the item up (positive) or down, as InDesign's Baseline Shift. It moves only where the item is drawn: the line keeps its breaks, positions and height, so a big shift can reach into the next line |
+| `expansions` | Its spaces as `glue` left them, each with `after` and `count`: it follows `items[after]` and holds the `count` items after that (a word space's spaces, a glyph) |
+| `pins`, `cost`, `penalty`, `fitness` | Once worked out: the pins kept, how bad the line is, its break's penalty, and TeX's fitness class (0 tight, 1 decent, 2 loose, 3 very loose) |
+| `meta` | Notes for later hooks, such as `paragraphEnd`. The demo shows them over the line |
+
+### Pins
+
+A **pin**: `{ at, x }`, `at` being one of:
+
+- `"start"`, `"end"`: the line's start or end.
+- `"space"`, with `near` (0 to 1): of the line's word spaces, the one whose center, at natural widths, is nearest that share of the line's natural width, the first of two as near; its center is held. A line without a word space has no such pin.
+- `"letter"`, with `letter` (one character), `matchCase` and `near`: the same, of the line's letters that are `letter`, lower or upper case alike unless `matchCase`.
+
+`required: true` makes the line not fit at all unless the pin is met, instead of dropping it. A dropped modifier's pins cost the line a million, so that they're given up only when nothing else fits; `dropCost` sets that cost instead (the highest in the list), 0 for a pin held only if it fits. `alone: true` makes a pin kept or dropped on its own, not with the modifier's others. Soft justify's pins have both, so with Space axis holding a space where they can't both be met, the end that can still reach its place does.
 
 A **break candidate**, for `breakPenalty`: `{ kind, char, penalty }`, `penalty` being its own (a hyphen's, from the Hyphenation settings). `kind` is `"space"`, `"hyphen"` or `"end"` (the paragraph's end); in the demo also `"dash"` (after a hyphen, en or em dash between two words); in InDesign also `"line-end"` (a forced line break) and `"inside"` (inside a word, when nothing else fits). `char` is where the next line would start in `ctx.text`.
 
@@ -222,12 +249,12 @@ Name the keys after your modifier: every modifier's results are merged into the 
 
 | Export | |
 | --- | --- |
-| `applyLimits(expansion, { shrink, stretch })` | Lets an expansion shrink and stretch as far as the Justification settings allow. `{ stretch: false }` lets it only shrink |
-| `isWordSpace(expansion)` | Whether it's a space between words (kind `"space"` or `"sentence"`), not letter spacing or a glyph |
+| `applyLimits(space, { shrink, stretch })` | Lets a space shrink and stretch as far as the Justification settings allow. `{ stretch: false }` lets it only shrink |
+| `isWordSpace(space)` | Whether it's a space between words (kind `"space"` or `"sentence"`), not letter spacing or a glyph |
 | `lastVisible(line)` | The index of the line's last item that isn't a trailing space, or -1 |
 | `inkExtent(line)` | `{ left, right }`: the x of the line's first and last visible items' edges, once worked out; `null` for an empty line |
-| `naturalCenters(line)` | Every visible item's and expansion's center at natural width, from the line's start, as `{ item, center }` or `{ expansion, center }`: for choosing what to pin |
-| `eachNaturalCenter(line, visit)` | The same, without making a list: calls `visit(item, expansion, center)` for each, with the other index -1. Quicker in a hook that runs for every line tried |
+| `naturalCenters(line)` | For a built line: every visible item's and expansion's center at natural width, from the line's start, as `{ item, center }` or `{ expansion, center }` |
+| `eachNaturalCenter(line, visit)` | The same, without making a list: calls `visit(item, expansion, center)` for each, with the other index -1 |
 | `axisOf(line, params)`, `AXIS_POSITION` | A position across the span from `params.position` (0 to 100%) as `{ fraction, x }`, and the setting for it, as the axis modifiers use |
 | `restyle(runs, start, end, attributes)` | For `styleRuns`: the runs with the text from `start` to `end` given `attributes`, such as `{ fontSize: 24 }` |
 | `RUN_LEADING`, `leadingFor(params)` | For `styleRuns`: a setting for the leading of resized text, auto or the paragraph's, and the attributes it gives |
@@ -245,28 +272,12 @@ export default { ...semiJustify, id: "semi-center", name: "Semi justify, centere
 
 Or use it beside yours in the stack: put Justify first and your modifier after it, and yours only needs what's different.
 
-## Faster: `fast(params)`
-
-Untext sets a long paragraph many times faster when it can work out what each line tried costs without calling `glue`, `align` and `pins`; then they run only for the lines kept. It can when no modifier in the stack has `lineSpan`, `lineStart`, `lineEnd` or `fitsLine`, and each one with `glue`, `align` or `pins` says what they do with `fast(params)`:
-
-| Field | Means |
-| --- | --- |
-| `limits: true` | `glue` applies every expansion's limits, as `applyLimits` does |
-| `overstretch: true` | and lets word spaces stretch past them |
-| `kashida: em` | and gives kashida that limit, in ems, as Justify's Kashida does |
-| `pins: "edges"` | `pins` holds the line's start at the span's start and its end at the span's end |
-| `lastLine: "pins"` | the last line too; otherwise the last line gets no pins |
-| `axis: f` | `pins` holds one anchor of the line, required, at the share `f` of the span (0 to 1): the anchor whose center, at natural spacing, is nearest that share of the line's natural width, the first of equals |
-| `letter`, `matchCase` | with `axis`, the anchors are the items with this letter; without, each run of word spaces |
-
-Return `{}` for a modifier whose hooks don't change what a line costs. `align` never does, so one that only aligns returns `{}`, whatever it reads. Return `null` (or leave `fast` out) to have the hooks called for every line tried. At most one modifier in a stack may pin the edges, and one an axis. Untext doesn't check a declaration while it sets text: one that isn't exactly what the hooks do sets the text wrongly. Justify, Semi justify, Center, Alternate rag, Short last line to end, Space axis and Letter axis declare theirs. With an axis, the lines kept are set with the hooks, as without `fast`. Demo only, for now.
-
 ## Rules
 
 - **Same input, same output.** Untext calls hooks many times, in any order, for lines it may not keep, and again when the text is set again. No randomness, no clocks, no counters or caches kept between calls in the file. What carries over goes through `lineState` and `state`. A paragraph whose text, settings, start and `state` are as before may not be set again: its lines, and what its hooks returned, are kept from last time. In a frame without text wrap, one that only moved up or down is moved, unless a hook read or set `line.baseline`: so don't work out a line's position from anything else, such as `ctx.frame` and `ctx.lineIndex`. Likewise one that only got another index, after a paragraph was added or removed before it, keeps its lines, unless a hook read `ctx.paragraphIndex` or `line.paragraph`.
 - **No browser or system.** Hooks run in plain JavaScript: no DOM, no `fetch`, no files, no timers.
-- **Change only what the hook is for.** `glue` may change expansions' `natural`, `shrink`, `stretch`, `more`, `priority`, `overstretch` and `kind`, and set `line.ragZone` and `line.ragTarget`; `placeLine` may write `line.meta` and items' `baselineShift`; `lineSpan` and `styleRuns` return new spans and runs. The other hooks only read what they're given and return something. Lines tried share their items with each other and with later sets of the text, so an item changed in `glue`, `pins` or `align` changes them all.
-- **Be quick.** `glue`, `align`, `pins` and `breakPenalty` run for every line tried (`glue`, `align` and `pins` only for lines kept, with `fast`), several per line set, each time the text is set again (in InDesign, as you drag a frame). A loop over the line's expansions is fine; searching the whole paragraph's text on every call isn't. Don't work something out twice for one line: `align` runs before `pins`, and a line a pin holds doesn't use `align` at all. A `paragraphEnd` result that changes makes InDesign set the paragraphs after it again, so return only what later paragraphs need (`{}` when they need nothing).
+- **Change only what the hook is for.** `glue` may change its space's `natural`, `shrink`, `stretch`, `limits`, `more`, `priority`, `overstretch` and `kind`; `placeLine` may write `line.meta` and items' `baselineShift`; `lineSpan` and `styleRuns` return new spans and runs. The other hooks only read what they're given and return something. Lines tried share their items with each other and with later sets of the text, so an item changed in `lineEnd` changes them all.
+- **Be quick.** `rag`, `align`, `pins` and `breakPenalty` run for every line tried, a few thousand in a long paragraph, each time the text is set again (in InDesign, as you drag a frame); `glue` for every space. Searching the whole paragraph's text on every call is too slow. A line a pin holds doesn't use `align`, so it's asked for only when read. A `paragraphEnd` result that changes makes InDesign set the paragraphs after it again, so return only what later paragraphs need (`{}` when they need nothing).
 - **Errors.** In InDesign, a hook that throws is skipped (and logged once), and one that runs for more than a second is stopped. In the demo, the error shows in place of the text.
 
 ## When something's wrong

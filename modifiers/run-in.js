@@ -27,7 +27,7 @@ export default {
   // The last line, if the next paragraph will run into it, starts one indent
   // in. A paragraph that ran in on its only line is already the shared line.
   pins(line, ctx, params) {
-    if (!ctx.isLastLine || line.items.length === 0) return [];
+    if (!ctx.isLastLine || !(line.naturalWidth > 0)) return [];
     if (ctx.lineIndex === 0 && runIn(ctx, params)) return [];
     const x = line.span.x0 + params.indent;
     if (!fits(x + line.naturalWidth, ctx.nextText, line.span.x1, ctx, params)) return [];

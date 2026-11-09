@@ -177,23 +177,41 @@ function modelOf(line) {
 
   // Each expansion's parts: the primary one (shrink, stretch, priority) and
   // any more. An expansion holding items can't shrink below zero.
-  const parts = expansions.map((e) => {
+  const count = expansions.length;
+  const parts = new Array(count);
+  const shrink = new Float64Array(count);
+  const stretch = new Float64Array(count);
+  const overstretch = new Uint8Array(count);
+  const keys = new Float64Array(count);
+  for (let i = 0; i < count; i++) {
+    const e = expansions[i];
     let room = e.count > 0 ? Math.max(e.natural, 0) : Infinity;
-    return [{ priority: e.priority ?? 0, shrink: e.shrink, stretch: e.stretch }, ...(e.more ?? [])]
-      .map((part) => {
-        const shrink = Math.min(Math.max(part.shrink ?? 0, 0), room);
-        room -= shrink;
-        return { priority: part.priority ?? 0, shrink, stretch: Math.max(part.stretch ?? 0, 0) };
-      });
-  });
+    const part = (priority, partShrink, partStretch) => {
+      const s = Math.min(Math.max(partShrink ?? 0, 0), room);
+      room -= s;
+      return { priority: priority ?? 0, shrink: s, stretch: Math.max(partStretch ?? 0, 0) };
+    };
+    const list = [part(e.priority, e.shrink, e.stretch)];
+    if (e.more) for (const more of e.more) list.push(part(more.priority, more.shrink, more.stretch));
+    let shrinkSum = 0;
+    let stretchSum = 0;
+    for (const p of list) {
+      shrinkSum += p.shrink;
+      stretchSum += p.stretch;
+    }
+    parts[i] = list;
+    shrink[i] = shrinkSum;
+    stretch[i] = stretchSum;
+    overstretch[i] = e.overstretch ? 1 : 0;
+    keys[i] = expansionKey(e);
+  }
   return {
-    items, span, expansions, byAfter, inside, parts,
+    items, span, expansions, byAfter, inside, parts, keys,
     natural: null, // naturally()
+    segments: new Map(), // segment(), by the points' ids
     start: { id: "start", key: -1, pos: 0 },
     end: { id: "end", key: items.length, pos: line.naturalWidth },
-    shrink: parts.map((list) => list.reduce((sum, part) => sum + part.shrink, 0)),
-    stretch: parts.map((list) => list.reduce((sum, part) => sum + part.stretch, 0)),
-    overstretch: expansions.map((e) => Boolean(e.overstretch)),
+    shrink, stretch, overstretch,
   };
 }
 
@@ -201,20 +219,24 @@ function modelOf(line) {
 // before an expansion that holds the next items.
 function expansionsByAfter(expansions) {
   const byAfter = new Map();
-  expansions.forEach((e, i) => {
-    if (!byAfter.has(e.after)) byAfter.set(e.after, []);
-    byAfter.get(e.after).push(i);
-  });
-  for (const list of byAfter.values()) list.sort((a, b) => expansions[a].count - expansions[b].count);
+  for (let i = 0; i < expansions.length; i++) {
+    const list = byAfter.get(expansions[i].after);
+    if (list) list.push(i);
+    else byAfter.set(expansions[i].after, [i]);
+  }
+  for (const list of byAfter.values()) if (list.length > 1) list.sort((a, b) => expansions[a].count - expansions[b].count);
   return byAfter;
 }
 
+const NONE = [];
+
 // For each item, the expansion it's inside, if any.
 function insideOf(items, expansions) {
-  const inside = new Array(items.length).fill(-1);
-  expansions.forEach((e, i) => {
+  const inside = new Int32Array(items.length).fill(-1);
+  for (let i = 0; i < expansions.length; i++) {
+    const e = expansions[i];
     for (let j = 1; j <= e.count; j++) inside[e.after + j] = i;
-  });
+  }
   return inside;
 }
 
@@ -229,7 +251,7 @@ function walk(items, expansions, byAfter, inside, widthOf) {
       xs[k] = x;
       x += items[k].width;
     }
-    for (const e of byAfter.get(k) ?? []) {
+    for (const e of byAfter.get(k) ?? NONE) {
       starts[e] = x;
       x = spread(items, expansions[e], x, widthOf(e), xs);
     }
@@ -291,26 +313,31 @@ function pointOf(model, pin) {
 
 // Expansions between points a and b: whole ones strictly between, half of a
 // pinned one at either end. Returns { natural, glue, shrink, stretch, soft,
-// pieces }; soft if any of them may stretch past its stretch.
+// pieces }; soft if any of them may stretch past its stretch. Made once
+// for each pair of points: don't change it.
 function segment(model, a, b) {
+  const id = `${a.id}|${b.id}`;
+  let s = model.segments.get(id);
+  if (s) return s;
+  const { expansions, keys } = model;
   const pieces = [];
-  model.expansions.forEach((e, i) => {
-    const key = expansionKey(e);
-    if (key < a.key || key > b.key) return;
-    if (key === a.key) pieces.push({ i, f: 0.5, half: "right" });
-    else if (key === b.key) pieces.push({ i, f: 0.5, half: "left" });
-    else pieces.push({ i, f: 1 });
-  });
   let glue = 0;
   let shrink = 0;
   let stretch = 0;
-  for (const { i, f } of pieces) {
-    glue += model.expansions[i].natural * f;
-    shrink += model.shrink[i] * f;
-    stretch += model.stretch[i] * f;
+  let soft = false;
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    if (key < a.key || key > b.key) continue;
+    const piece = key === a.key ? { i, f: 0.5, half: "right" } : key === b.key ? { i, f: 0.5, half: "left" } : { i, f: 1 };
+    pieces.push(piece);
+    glue += expansions[i].natural * piece.f;
+    shrink += model.shrink[i] * piece.f;
+    stretch += model.stretch[i] * piece.f;
+    if (model.overstretch[i]) soft = true;
   }
-  const soft = pieces.some(({ i }) => model.overstretch[i]);
-  return { natural: b.pos - a.pos, glue, shrink, stretch, soft, pieces };
+  s = { natural: b.pos - a.pos, glue, shrink, stretch, soft, pieces };
+  model.segments.set(id, s);
+  return s;
 }
 
 function sorted(points) {
@@ -398,9 +425,12 @@ function shares(model, s, diff) {
     // Past every shrink: only an overflowing line, set fully shrunk.
     if (Math.abs(remaining) > EPSILON) share(parts, parts.map((part) => part.shrink), remaining);
   } else if (s.stretch === Infinity) {
-    // Infinite stretch is shared by natural width, or equally if the infinite
-    // expansions have none (letterspacing).
-    const infinite = parts.filter((part) => part.stretch === Infinity);
+    // Infinite stretch is taken by the lowest priority that has it, shared by
+    // natural width, or equally if those expansions have none
+    // (letterspacing).
+    const unlimited = parts.filter((part) => part.stretch === Infinity);
+    const lowest = Math.min(...unlimited.map((part) => part.priority));
+    const infinite = unlimited.filter((part) => part.priority === lowest);
     const natural = infinite.map((part) => model.expansions[part.i].natural * part.piece.f);
     const equal = infinite.map((part) => part.piece.f);
     if (!share(infinite, natural.some((w) => w > 0) ? natural : equal, diff)) return null;

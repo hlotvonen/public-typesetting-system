@@ -71,6 +71,9 @@ for (const composer of ["paragraph", "single-line"]) {
 cases.push(["english, paragraph, justify + alternate-rag", english, { composer: "paragraph", modifiers: [M("justify"), M("alternate-rag")] }]);
 cases.push(["english, paragraph, semi-justify + short last line to end", english, { composer: "paragraph", modifiers: [M("short-last-right"), M("semi-justify")] }]);
 cases.push(["english, paragraph, justify + space axis", english, { composer: "paragraph", modifiers: [M("justify"), M("space-axis")] }]);
+for (const id of ["tex-justify", "soft-justify", "sentence-justify", "alternate-justify", "fuzzyD", "swiss-rag", "mesostic", "supported-rag"]) {
+  cases.push([`english, paragraph, ${id}`, english, { composer: "paragraph", modifiers: [M(id)] }]);
+}
 
 // Best of `runs`, after one run to warm up, in ms.
 function time(run) {

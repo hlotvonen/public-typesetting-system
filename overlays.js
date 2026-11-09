@@ -101,7 +101,7 @@ function drawSlack(lines) {
   }).join("");
 }
 
-// Each line's tolerance zone, line.ragZone as a modifier's glue set it (Soft
+// Each line's tolerance zone, line.ragZone as a modifier's rag set it (Soft
 // justify, Fuzzy D), at its ragged side: split between the two sides as its
 // align says, as Soft justify places it, with a dashed mark where its
 // line.ragTarget, if any, puts the line's end. Not on a paragraph's last

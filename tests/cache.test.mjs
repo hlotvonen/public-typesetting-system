@@ -236,18 +236,19 @@ const moves = (style, modifiers = registry, frame = undefined) => {
 test("a hook that reads or sets a line's baseline: its paragraphs set again where they moved to", () => {
   const where = (hook) => ({ id: "where", [hook]: (subject) => {
     const line = Array.isArray(subject) ? subject[0] : subject;
-    if (hook === "align") return line.baseline > 100 ? 0.5 : 0;
-    if (hook === "paragraphEnd") return { y: line.baseline };
-    if (hook === "glue") line.meta.glued = line.baseline;
-    else line.meta.y = line.baseline;
-    return undefined;
+    const y = line.baseline;
+    if (hook === "align") return y > 100 ? 0.5 : 0;
+    if (hook === "paragraphEnd") return { y };
+    if (hook === "pins") return [];
+    if (hook === "rag") return {};
+    line.meta.y = y;
+    return hook === "lineEnd" ? {} : undefined;
   } });
-  // On the general path; align also on the fast path, where it runs as the
-  // chosen lines are built.
-  for (const [hook, fast] of [["glue", false], ["lineEnd", false], ["placeLine", true], ["paragraphEnd", true], ["align", true], ["align", false]]) {
-    const modifier = { ...where(hook), ...(fast ? { fast: () => ({}) } : {}) };
-    const modifiers = { ...registry, where: modifier };
-    assert.equal(moves({ ...englishStyle, modifiers: [M("justify"), M("where")] }, modifiers), 0, `${hook}${fast ? ", fast" : ""}`);
+  // Light lines (pins, rag) as lines are tried; align as the chosen ones are
+  // set; lineEnd on the general path.
+  for (const hook of ["pins", "rag", "align", "lineEnd", "placeLine", "paragraphEnd"]) {
+    const modifiers = { ...registry, where: where(hook) };
+    assert.equal(moves({ ...englishStyle, modifiers: [M("justify"), M("where")] }, modifiers), 0, hook);
   }
   const looks = { id: "looks", placeLine: (line) => { line.meta.words = line.items.length; } };
   assert.equal(moves({ ...englishStyle, modifiers: [M("justify"), M("looks")] }, { ...registry, looks }), english.length - 1, "only the items");
@@ -291,8 +292,8 @@ test("a new paragraph: those after it reused, at their new index, unless a hook 
   const odd = { id: "odd", align: (line, ctx) => (ctx.paragraphIndex % 2 ? 1 : 0) };
   const shifted = { id: "shifted", placeLine: (line) => { line.meta.index = line.paragraph; } };
   const marked = { id: "marked", paragraphEnd: (lines) => ({ seen: lines[0].paragraph >= 0 }) }; // read, but the same for any
-  const glued = { id: "glued", glue: (line) => { line.meta.odd = line.paragraph % 2 === 1; } };
-  for (const hook of [odd, shifted, marked, glued]) {
+  const pinned = { id: "pinned", pins: (line) => { void line.paragraph; return []; } };
+  for (const hook of [odd, shifted, marked, pinned]) {
     const stats = counts({ ...englishStyle, modifiers: [M("justify"), M(hook.id)] }, { ...registry, [hook.id]: hook });
     assert.equal(stats.reused, 0, hook.id);
   }

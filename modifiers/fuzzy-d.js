@@ -49,17 +49,19 @@ export default {
     lastLine: { type: "boolean", default: false, label: "Last line too" },
   },
 
-  glue(line, ctx, params) {
-    const middle = Number.isFinite(line.ragZone) ? line.ragZone : ALONE;
-    const zone = zoneOf(line, ctx, { ...params, zone: middle });
-    softJustify.glue(line, ctx, { zone, lastLine: params.lastLine });
-    line.ragTarget = (params.shape / 100) * Math.max(zone - middle, 0);
+  glue(space, ctx, params) {
+    softJustify.glue(space, ctx, { lastLine: params.lastLine });
   },
 
-  // The zone glue set, unless a later modifier's glue took it out.
+  rag(line, ctx, params) {
+    const middle = Number.isFinite(line.ragZone) ? line.ragZone : ALONE;
+    const zone = zoneOf(line, ctx, { ...params, zone: middle });
+    return { zone, target: (params.shape / 100) * Math.max(zone - middle, 0), lastLine: Boolean(params.lastLine) };
+  },
+
+  // The zone rag set, unless a later modifier's rag changed it.
   pins(line, ctx, params) {
-    const zone = Number.isFinite(line.ragZone) ? line.ragZone : zoneOf(line, ctx, { ...params, zone: ALONE });
-    return softJustify.pins(line, ctx, { zone, lastLine: params.lastLine });
+    return softJustify.pins(line, ctx, { zone: line.ragZone, lastLine: params.lastLine });
   },
 };
 
@@ -89,10 +91,8 @@ function zoneOf(line, ctx, params) {
 // Where the line is, 0 at the first line to 1 at the last: the last the one
 // before the paragraph's own, as that is never stretched, unless Last line too.
 function placeOf(line, ctx, params) {
-  let end = -1;
-  for (const item of line.items) if (item.char > end) end = item.char;
-  const perLine = (end + 1) / (ctx.lineIndex + 1);
-  const left = ctx.text.length - (end + 1);
+  const perLine = line.endChar / (ctx.lineIndex + 1);
+  const left = ctx.text.length - line.endChar;
   const after = ctx.isLastLine || perLine <= 0 ? 0 : Math.max(Math.ceil(left / perLine), 1);
   let last = ctx.lineIndex + after;
   if (!params.lastLine) {

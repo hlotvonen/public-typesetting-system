@@ -138,10 +138,10 @@ test("the paragraph composer stays bounded when kashida lets every line stretch 
 
 test("nodes at one break share their tentative lines, unless a hook reads the line's number", () => {
   // A hook that only reads ctx.lineIndex changes nothing in the lines, but
-  // stops the sharing, so lines are evaluated (glue runs) once a node.
+  // stops the sharing, so lines are tried (pins runs) once a node.
   const run = (reads) => {
     let evaluations = 0;
-    const count = { id: "count", glue: (line, ctx) => { evaluations++; if (reads) void ctx.lineIndex; } };
+    const count = { id: "count", pins: (line, ctx) => { evaluations++; if (reads) void ctx.lineIndex; return []; } };
     const text = Array(30).fill(TEXT).join(" ");
     const lines = set(text, { width: 100, composer: "paragraph", kashida: { enabled: true, max: 20 }, modifiers: ["justify", "count"], extra: { count } });
     return { evaluations, lines: lines.map((line) => [line.baseline, line.items.map((item) => [item.char, item.x])]) };

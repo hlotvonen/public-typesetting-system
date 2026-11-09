@@ -1,135 +1,170 @@
-// The fast path (plan-performance.md, 5.1, 5.2): a tentative line's cost,
-// fitness and whether it fits, worked out from per-paragraph arrays without
-// building the line or calling the solver. Only for a stack whose effect on
-// a line the engine knows: each modifier's glue, align and pins replaced by
-// what its fast(params) declares, and no hook that reads or changes the line
-// otherwise. The paragraph composer evaluates a few thousand tentative lines
-// a paragraph and chooses a few dozen; only those are built (engine.js),
-// and positioned here too, without the solver's model and pin checks.
+// Tried lines measured from totals (plan-performance.md 5.1, 5.8): a line's
+// cost, fitness and whether it fits, worked out from per-paragraph running
+// totals of what the stack's glue made of each expansion, without building
+// the line or calling the solver. The paragraph composer tries a few
+// thousand lines a paragraph and chooses a few dozen; only those are built
+// (engine.js) and set by the solver.
 //
-// A tentative line's sums are differences of running totals, so its cost
-// may differ from the solver's in its last bits (plan-performance.md 7.2),
-// which can flip a choice between lines that cost the same. A chosen line's
-// positions and cost are the solver's bit for bit: worked out from its own
-// sums, in the order makeLine (engine.js) and solve (solver.js) take them.
-// options.checkFast compares both with the solver's.
+// Each expansion the paragraph's items make (a run of word spaces, a letter
+// gap, a glyph, a kashida) is glued once, as a built line's are, and its
+// values go in a slot: 2p for the gap before item p (letter spacing after
+// item p - 1, a kashida before p), 2p + 1 for item p (its glyph's expansion,
+// or a run of word spaces starting there). Slots are in the order of the
+// solver's keys, so a line's expansions are a range of slots, and so are
+// those before an anchor on it.
 //
-// A modifier's declaration, fast(params) → effect or null (null: not this
-// time, the general path):
-//   limits: true       its glue applies every expansion's limits (applyLimits)
-//   overstretch: true  and lets word spaces stretch past them
-//   kashida: ems       and gives kashida that limit, in ems of its letter's
-//                      size, over the paragraph's (Justify's Kashida); 0: not
-//   pins: "edges"      its pins hold the line's start at the span's start and
-//                      its end at its end, as one group, preferred
-//   lastLine: "pins"   on the last line too; "align" (or left out): the last
-//                      line gets no pins
-//   align: a           its align is a on every line (0 start, 1 end)
-//   axis: f            its pins hold one anchor of the line, required, at
-//                      the share f of the span: the anchor whose natural
-//                      center is nearest that share of the line's natural
-//                      width (Space axis, Letter axis); the line is then
-//                      two segments, either side of it
-//   letter, matchCase  the anchors: items with this letter, matching case
-//                      or not; without letter, each run of word spaces
-// A declared effect with nothing in it is a modifier whose glue, align and
-// pins don't change what a line costs. Align never does: it only places a
-// line no pin holds, and a chosen line is built with its align hooks, so a
-// modifier that only aligns, whatever it reads, declares {}.
+// A line's sums are differences of running totals, so its cost may differ
+// from the solver's in its last bits (7.2), which can flip a choice between
+// lines that cost the same. options.checkFast compares both.
 
 import { DROPPED_PENALTY, badness, fitnessOf, raggedCost } from "./solver.js";
-import { isJoiningScript } from "./scripts.js";
 
 const EPSILON = 1e-6;
 
-// Hooks a declaration stands in for, and hooks that always need the line.
-const DECLARED_HOOKS = ["glue", "align", "pins"];
-const LINE_HOOKS = ["fitsLine", "lineSpan", "lineStart", "lineEnd"];
-
-// The stack's effect on its lines, or null if the engine can't work it out:
-// a modifier with a hook it can't read, a declaration of null, or more than
-// one modifier that pins the edges or an axis. Later kashida limits win, as
-// later glue does; the earliest align wins, as in evaluateLine.
-export function fastEffect(stack) {
-  const effect = { limits: false, overstretch: false, kashida: 0, pins: null, lastLine: "align", align: undefined, axis: null };
-  for (const { modifier, params } of stack) {
-    if (LINE_HOOKS.some((name) => modifier[name])) return null;
-    if (typeof modifier.fast !== "function") {
-      if (DECLARED_HOOKS.some((name) => modifier[name])) return null;
-      continue;
-    }
-    const declared = modifier.fast(params);
-    if (!declared) return null;
-    if (declared.limits) effect.limits = true;
-    if (declared.overstretch) effect.overstretch = true;
-    if (declared.kashida > 0) effect.kashida = declared.kashida;
-    if (declared.pins) {
-      if (declared.pins !== "edges" || effect.pins) return null;
-      effect.pins = declared.pins;
-      effect.lastLine = declared.lastLine === "pins" ? "pins" : "align";
-    }
-    if (effect.align === undefined && declared.align !== undefined) effect.align = declared.align;
-    if (declared.axis !== undefined) {
-      if (effect.axis || !(declared.axis >= 0 && declared.axis <= 1)) return null;
-      effect.axis = { at: declared.axis, letter: declared.letter ?? null, matchCase: Boolean(declared.matchCase) };
-    }
+// What a range of expansions adds up to: natural widths, the widths of the
+// items they hold, shrink and stretch as the solver's model has them (each
+// part's clamped to 0 and, in an expansion holding items, the shrink to
+// what's left of its natural width: modelOf), how many stretch without limit
+// (left out of stretch), how many may overstretch and their natural widths,
+// and shrink and stretch as glue left them, which hooks see (light lines,
+// engine.js).
+class Sums {
+  constructor() {
+    this.natural = 0;
+    this.held = 0;
+    this.shrink = 0;
+    this.stretch = 0;
+    this.infinite = 0;
+    this.soft = 0;
+    this.softNatural = 0;
+    this.rawShrink = 0;
+    this.rawStretch = 0;
   }
-  return effect;
+
+  // Adds f of other.
+  add(other, f = 1) {
+    this.natural += other.natural * f;
+    this.held += other.held * f;
+    this.shrink += other.shrink * f;
+    this.stretch += other.stretch * f;
+    this.infinite += other.infinite * f;
+    this.soft += other.soft * f;
+    this.softNatural += other.softNatural * f;
+    this.rawShrink += other.rawShrink * f;
+    this.rawStretch += other.rawStretch * f;
+    return this;
+  }
+}
+const FIELDS = 9;
+const ZERO = Object.freeze(new Sums());
+
+// One glued expansion's values.
+function valuesOf(e, held) {
+  let room = e.count > 0 ? Math.max(e.natural, 0) : Infinity;
+  const values = new Sums();
+  values.natural = e.natural;
+  values.held = held;
+  const add = (part) => {
+    const shrink = Math.min(Math.max(part.shrink ?? 0, 0), room);
+    room -= shrink;
+    values.shrink += shrink;
+    const stretch = Math.max(part.stretch ?? 0, 0);
+    if (stretch === Infinity) values.infinite = 1;
+    else values.stretch += stretch;
+    values.rawShrink += part.shrink ?? 0;
+    if (part.stretch !== Infinity) values.rawStretch += part.stretch ?? 0;
+  };
+  add(e);
+  for (const part of e.more ?? []) add(part);
+  if (e.overstretch) {
+    values.soft = 1;
+    values.softNatural = e.natural;
+  }
+  return values;
 }
 
-// One expansion's natural width, and its shrink and stretch as the solver's
-// model has them (modelOf): each part's clamped to 0 and, in an expansion
-// holding items, the shrink to what's left of its natural width, summed.
-function partsOf(natural, count, parts) {
-  let room = count > 0 ? Math.max(natural, 0) : Infinity;
-  let shrink = 0;
-  let stretch = 0;
-  for (const part of parts) {
-    const s = Math.min(Math.max(part.shrink ?? 0, 0), room);
-    room -= s;
-    shrink += s;
-    stretch += Math.max(part.stretch ?? 0, 0);
-  }
-  return { natural, shrink, stretch };
-}
-
-// The paragraph's arrays, and measure(i, candidate, width, isLastLine) → {
-// cost, fitness, feasible, dropped, ascent, leading } for the line from item i
-// to the candidate in a span `width` wide, or null for a line the general
-// path must evaluate: one whose text runs both ways, or that the arithmetic
-// here can't be sure of. setting: { items, text, style, spaceWidth,
-// kashidaAt, levels, level, letters, glyphs } as the engine has them; letters
-// and glyphs whether the paragraph has letter-spacing and glyph expansions.
-// solves: whether solution() positions chosen lines; not with an axis,
-// whose chosen lines the engine sets with their hooks and the solver.
-export function fastLines(setting, effect) {
-  const { items, text, style, spaceWidth, kashidaAt, levels, level, letters, glyphs } = setting;
+// The paragraph's totals, and:
+//   lineSums(i, candidate, isLastLine) → the line's sums, or null for one
+//     the engine must build: text running both ways, or a tail it can't add;
+//   anchor(sums, pin) → the point an anchor pin holds, undefined if the line
+//     has none, null if two are too near equally near to tell;
+//   solve(sums, groups, pointOf, rag, isLastLine, span) → { cost, fitness,
+//     feasible, dropped }.
+// setting: { items, text, levels, level, expansions, glue(e, isLastLine) →
+//   the expansion glued, sameLast() whether the last line's glue is the
+//   others', tailOf(candidate) → the expansions a candidate's added items
+//   make with the line's last item }.
+export function fastLines(setting) {
+  const { items, text, levels, level, expansions, glue, sameLast, tailOf } = setting;
   const n = items.length;
-  const { limits } = effect;
-
-  // Each expansion's values, as makeLine makes them and the declared glue
-  // changes them.
-  const letterOf = (a, b) => {
-    if (a.isSpace || b.isSpace || b.width === 0 || (a.char === b.char && b.char >= 0)) return null;
-    if (a.kind === "box" || b.kind === "box") return null;
-    if (isJoiningScript(a.script) && isJoiningScript(b.script)) return null;
-    const { min, desired, max } = style.letterSpacing;
-    const unit = spaceWidth(a);
-    const part = limits ? { shrink: Math.max(desired - min, 0) * unit, stretch: Math.max(max - desired, 0) * unit } : {};
-    return partsOf(desired * unit, 0, [part]);
-  };
-  const glyphOf = (item) => {
-    if (item.isSpace || item.width === 0 || item.kind === "box") return null;
-    const { min, desired, max } = style.glyphScaling;
-    const range = item.widthRange ?? { min: item.width, max: item.width };
-    const parts = limits ? [
-      { shrink: Math.max(item.width - range.min, 0) * desired, stretch: Math.max(range.max - item.width, 0) * desired },
-      { shrink: range.min * Math.max(desired - min, 0), stretch: range.max * Math.max(max - desired, 0) },
-    ] : [{}, {}];
-    return { ...partsOf(item.width * desired, 1, parts), width: item.width };
+  const slots = 2 * n + 1;
+  const slotOf = (e) => 2 * (e.after + 1) + (e.count > 0 ? 1 : 0);
+  const heldOf = (e) => {
+    let held = 0;
+    for (let j = 1; j <= e.count; j++) held += items[e.after + j].width;
+    return held;
   };
 
-  const width = new Float64Array(n);
+  // Expansions by slot (in their order), and each one's values glued for a
+  // line that isn't the last.
+  const bySlot = Array.from({ length: slots }, () => []);
+  for (const e of expansions) bySlot[slotOf(e)].push(e);
+  const values = new Map(); // expansion → [not last, last]
+  const valueOf = (e, isLastLine) => {
+    let pair = values.get(e);
+    if (!pair) values.set(e, (pair = [null, null]));
+    const k = isLastLine && !sameLast() ? 1 : 0;
+    pair[k] ??= valuesOf(glue(e, k === 1), heldOf(e));
+    return pair[k];
+  };
+  // Running totals by slot, FIELDS to a slot, in Sums' order.
+  const totals = new Float64Array((slots + 1) * FIELDS);
+  for (let s = 0; s < slots; s++) {
+    const sum = new Sums();
+    for (const e of bySlot[s]) sum.add(valueOf(e, false));
+    const at = s * FIELDS;
+    const to = at + FIELDS;
+    totals[to] = totals[at] + sum.natural;
+    totals[to + 1] = totals[at + 1] + sum.held;
+    totals[to + 2] = totals[at + 2] + sum.shrink;
+    totals[to + 3] = totals[at + 3] + sum.stretch;
+    totals[to + 4] = totals[at + 4] + sum.infinite;
+    totals[to + 5] = totals[at + 5] + sum.soft;
+    totals[to + 6] = totals[at + 6] + sum.softNatural;
+    totals[to + 7] = totals[at + 7] + sum.rawShrink;
+    totals[to + 8] = totals[at + 8] + sum.rawStretch;
+  }
+  // What slots from s to t hold, for a line that is or isn't the last: from
+  // the totals, or for the last line, if its glue differs, slot by slot.
+  const sumOf = (s, t, isLastLine) => {
+    const sum = new Sums();
+    if (t <= s) return sum;
+    if (!isLastLine || sameLast()) {
+      const a = s * FIELDS;
+      const b = t * FIELDS;
+      sum.natural = totals[b] - totals[a];
+      sum.held = totals[b + 1] - totals[a + 1];
+      sum.shrink = totals[b + 2] - totals[a + 2];
+      sum.stretch = totals[b + 3] - totals[a + 3];
+      sum.infinite = totals[b + 4] - totals[a + 4];
+      sum.soft = totals[b + 5] - totals[a + 5];
+      sum.softNatural = totals[b + 6] - totals[a + 6];
+      sum.rawShrink = totals[b + 7] - totals[a + 7];
+      sum.rawStretch = totals[b + 8] - totals[a + 8];
+      return sum;
+    }
+    for (let k = s; k < t; k++) for (const e of bySlot[k]) sum.add(valueOf(e, true));
+    return sum;
+  };
+  // One slot's values, for half of it either side of an anchor on it.
+  const slotValues = (s, isLastLine) => {
+    if (!isLastLine || sameLast()) return sumOf(s, s + 1, false);
+    const sum = new Sums();
+    for (const e of bySlot[s]) sum.add(valueOf(e, isLastLine));
+    return sum;
+  };
+
+  const width = new Float64Array(n + 1); // running total of the items' widths
   const space = new Uint8Array(n);
   const ascent = new Float64Array(n);
   const leading = new Float64Array(n);
@@ -137,120 +172,21 @@ export function fastLines(setting, effect) {
   // paragraph (a level above its own).
   const against = new Int32Array(n + 1);
   items.forEach((item, p) => {
-    width[p] = item.width;
+    width[p + 1] = width[p] + item.width;
     space[p] = item.isSpace ? 1 : 0;
     ascent[p] = item.ascent;
     leading[p] = item.leading;
     against[p + 1] = against[p] + (levels && item.char >= 0 && levels[item.char] > level ? 1 : 0);
   });
-
-  // A run of word spaces starting at p: where it ends (its last item), and
-  // its expansion (wordSpaces in engine.js), in its own arrays.
-  const runEnd = new Int32Array(n).fill(-1);
-  const runNatural = new Float64Array(n);
-  const runShrink = new Float64Array(n);
-  const runStretch = new Float64Array(n);
-  const { min: wordMin, desired: words, max: wordMax } = style.wordSpacing;
-  for (let p = 0; p < n; p++) {
-    if (!space[p] || (p > 0 && space[p - 1])) continue;
-    let end = p;
-    while (end + 1 < n && space[end + 1]) end++;
-    let sum = 0;
-    for (let k = p; k <= end; k++) sum += width[k];
-    const natural = sum * words;
-    const unit = words > 0 ? natural / words : 0;
-    const e = partsOf(natural, end - p + 1, [limits
-      ? { shrink: unit * Math.max(words - wordMin, 0), stretch: unit * Math.max(wordMax - words, 0) } : {}]);
-    runEnd[p] = end;
-    runNatural[p] = e.natural;
-    runShrink[p] = e.shrink;
-    runStretch[p] = e.stretch;
-  }
-
-  // Letter spacing between p and p + 1, each glyph's own expansion, and a
-  // kashida before p: NaN where there's none.
-  const letterNatural = new Float64Array(n).fill(NaN);
-  const letterShrink = new Float64Array(n);
-  const letterStretch = new Float64Array(n);
-  if (letters) {
-    for (let p = 0; p + 1 < n; p++) {
-      const e = letterOf(items[p], items[p + 1]);
-      if (!e) continue;
-      letterNatural[p] = e.natural;
-      letterShrink[p] = e.shrink;
-      letterStretch[p] = e.stretch;
-    }
-  }
-  const glyphNatural = new Float64Array(n).fill(NaN);
-  const glyphShrink = new Float64Array(n);
-  const glyphStretch = new Float64Array(n);
-  if (glyphs) {
-    items.forEach((item, p) => {
-      const e = glyphOf(item);
-      if (!e) return;
-      glyphNatural[p] = e.natural;
-      glyphShrink[p] = e.shrink;
-      glyphStretch[p] = e.stretch;
-    });
-  }
-  const kashidaStretch = new Float64Array(n).fill(NaN);
-  for (const p of kashidaAt) {
-    const size = items[p].size;
-    const stretch = !limits ? 0
-      : effect.kashida > 0 && size > 0 ? effect.kashida * size
-      : style.kashida.enabled ? style.kashida.max * size : 0;
-    kashidaStretch[p] = partsOf(0, 0, [{ shrink: 0, stretch }]).stretch;
-  }
-
-  // Running totals by item, so a line's sums are differences (7.2): before
-  // item p, the items' natural widths (a glyph's expansion's in place of
-  // its width); the word-space runs starting before p, their widths,
-  // naturals, shrink, stretch and count; the glyphs' naturals, shrink and
-  // stretch; the letter gaps after items before p; the kashidas before
-  // items before p.
-  const total = () => new Float64Array(n + 1);
-  const base = total();
-  const runWidth = total();
-  const runNaturals = total();
-  const runShrinks = total();
-  const runStretches = total();
-  const runCount = new Int32Array(n + 1);
-  const glyphNaturals = total();
-  const glyphShrinks = total();
-  const glyphStretches = total();
-  const letterNaturals = total();
-  const letterShrinks = total();
-  const letterStretches = total();
-  const kashidaStretches = total();
-  for (let p = 0; p < n; p++) {
-    const glyph = !Number.isNaN(glyphNatural[p]);
-    const letter = !Number.isNaN(letterNatural[p]);
-    const run = runEnd[p] >= 0;
-    let runSum = 0;
-    if (run) for (let k = p; k <= runEnd[p]; k++) runSum += width[k];
-    base[p + 1] = base[p] + (glyph ? glyphNatural[p] : width[p]);
-    runWidth[p + 1] = runWidth[p] + runSum;
-    runNaturals[p + 1] = runNaturals[p] + (run ? runNatural[p] : 0);
-    runShrinks[p + 1] = runShrinks[p] + (run ? runShrink[p] : 0);
-    runStretches[p + 1] = runStretches[p] + (run ? runStretch[p] : 0);
-    runCount[p + 1] = runCount[p] + (run ? 1 : 0);
-    glyphNaturals[p + 1] = glyphNaturals[p] + (glyph ? glyphNatural[p] : 0);
-    glyphShrinks[p + 1] = glyphShrinks[p] + (glyph ? glyphShrink[p] : 0);
-    glyphStretches[p + 1] = glyphStretches[p] + (glyph ? glyphStretch[p] : 0);
-    letterNaturals[p + 1] = letterNaturals[p] + (letter ? letterNatural[p] : 0);
-    letterShrinks[p + 1] = letterShrinks[p] + (letter ? letterShrink[p] : 0);
-    letterStretches[p + 1] = letterStretches[p] + (letter ? letterStretch[p] : 0);
-    kashidaStretches[p + 1] = kashidaStretches[p] + (Number.isNaN(kashidaStretch[p]) ? 0 : kashidaStretch[p]);
-  }
   // The first visible item from p on (n if none), and one past the last
-  // visible item before e (0 if none).
+  // visible item before p (0 if none).
   const firstVisible = new Int32Array(n + 1).fill(n);
   for (let p = n - 1; p >= 0; p--) firstVisible[p] = space[p] ? firstVisible[p + 1] : p;
   const visibleEnd = new Int32Array(n + 1);
   for (let p = 0; p < n; p++) visibleEnd[p + 1] = space[p] ? visibleEnd[p] : p + 1;
   // The greatest ascent and leading over any range of items (sparse tables).
-  const highest = (values) => {
-    const tables = [values];
+  const highest = (list) => {
+    const tables = [list];
     for (let size = 2; size <= n; size *= 2) {
       const previous = tables[tables.length - 1];
       const table = new Float64Array(n - size + 1);
@@ -262,430 +198,392 @@ export function fastLines(setting, effect) {
       return Math.max(tables[k][from], tables[k][to - (1 << k)]);
     };
   };
-  // With an axis, the items a line may pin to it, and the next one from p.
-  const { axis } = effect;
-  const nextAnchor = new Int32Array(n + 2).fill(n);
-  if (axis) {
-    const normalize = (value) => (axis.matchCase ? value : value.toLowerCase());
-    const target = axis.letter === null ? null : normalize(axis.letter);
-    for (let p = n - 1; p >= 0; p--) {
-      const anchor = target === null ? runEnd[p] >= 0
-        : !space[p] && items[p].char >= 0 && normalize(text[items[p].char] ?? "") === target;
-      nextAnchor[p] = anchor ? p : nextAnchor[p + 1];
-    }
-  }
   const ascentOver = highest(ascent);
   const leadingOver = highest(leading);
-  const between = (sums, from, to) => (to > from ? sums[to] - sums[from] : 0);
 
-  // What a candidate adds after the paragraph's items (a hyphen): its items'
-  // widths, heights and expansions, by candidate.
-  const tails = new Map();
-  const tailOf = (candidate) => {
-    if (tails.has(candidate)) return tails.get(candidate);
+  // What a candidate adds after the paragraph's items (a hyphen), as a tail:
+  // its items' widths and heights, and its expansions' values. Null for one
+  // that ends in spaces.
+  const tails = [new Map(), new Map()];
+  const tailFor = (candidate, isLastLine) => {
+    const k = isLastLine && !sameLast() ? 1 : 0;
+    if (tails[k].has(candidate)) return tails[k].get(candidate);
     const { pre, end } = candidate;
     let tail = null;
     if (pre.every((item) => !item.isSpace) && !(pre.length > 0 && space[end - 1])) {
-      const all = [items[end - 1], ...pre];
-      tail = { natural: 0, glue: 0, shrink: 0, stretch: 0, ascent: -Infinity, leading: -Infinity };
+      tail = { sums: new Sums(), items: 0, ascent: -Infinity, leading: -Infinity };
       for (const item of pre) {
-        tail.natural += item.width;
+        tail.items += item.width;
         tail.ascent = Math.max(tail.ascent, item.ascent);
         tail.leading = Math.max(tail.leading, item.leading);
       }
-      const expansions = [
-        ...(letters ? pre.map((item, k) => letterOf(all[k], item)).filter(Boolean) : []),
-        ...(glyphs ? pre.map(glyphOf).filter(Boolean) : []),
-      ];
-      for (const e of expansions) {
-        tail.natural += e.natural - (e.width ?? 0);
-        tail.glue += e.natural;
-        tail.shrink += e.shrink;
-        tail.stretch += e.stretch;
-      }
+      for (const e of tailOf(candidate)) tail.sums.add(valuesOf(glue(e, k === 1), e.held));
     }
-    tails.set(candidate, tail);
+    tails[k].set(candidate, tail);
     return tail;
   };
 
-  // A line's cost from its sums, as solve works it out for the whole line
-  // as one segment: pinned at both ends if its pins are met, else as a line
-  // no pin holds. Its sums here come from the running totals, so they may
-  // differ from the solver's in their last bits; a chosen line's cost is
-  // worked out again from its own (layoutWhole).
-  const measure = (i, candidate, spanWidth, isLastLine) => {
+  // A line from item i to the candidate, as sums: its first and last
+  // visible items (last one past), its natural width, the totals of its
+  // expansions (slots from), its height, and where its next line starts.
+  const lineSums = (i, candidate, isLastLine) => {
     const { end } = candidate;
     if (end <= i || against[end] - against[i] > 0) return null;
-    const tail = candidate.pre.length > 0 ? tailOf(candidate) : null;
+    const tail = candidate.pre.length > 0 ? tailFor(candidate, isLastLine) : null;
     if (candidate.pre.length > 0 && !tail) return null;
-
-    // The first and last visible items; word spaces between them.
     const first = Math.min(firstVisible[i], end);
     const visible = Math.max(visibleEnd[end], i);
     const last = tail ? end : visible; // spaces before a hyphen are inside the line
-    const runs = [first + 1, last];
-    const spaceNatural = between(runNaturals, ...runs);
-    const spaceStretch = between(runStretches, ...runs);
-    const natural = between(base, i, last) - between(runWidth, ...runs) + spaceNatural
-      + (letters ? between(letterNaturals, i, end - 1) : 0) + (tail ? tail.natural : 0);
-    const glue = spaceNatural + between(letterNaturals, i, end - 1) + between(glyphNaturals, i, end) + (tail ? tail.glue : 0);
-    const shrink = between(runShrinks, ...runs) + between(letterShrinks, i, end - 1) + between(glyphShrinks, i, end)
-      + (tail ? tail.shrink : 0);
-    const stretch = spaceStretch + between(letterStretches, i, end - 1) + between(glyphStretches, i, end)
-      + between(kashidaStretches, i + 1, last) + (tail ? tail.stretch : 0);
-    const soft = effect.overstretch && between(runCount, ...runs) > 0;
-    const height = {
+    const from = 2 * first + 1;
+    const total = sumOf(from, Math.max(2 * last, from), isLastLine);
+    let natural = width[last] - width[i] + total.natural - total.held;
+    if (tail) {
+      natural += tail.items + tail.sums.natural - tail.sums.held;
+      total.add(tail.sums);
+    }
+    return {
+      i, end, first, last, from, natural, total, isLastLine,
       ascent: Math.max(ascentOver(i, end), tail ? tail.ascent : -Infinity),
       leading: Math.max(leadingOver(i, end), tail ? tail.leading : -Infinity),
     };
-    if (axis) {
-      const anchored = measureAxis({ i, end, first, last, natural, glue, shrink, stretch, runs }, spanWidth, isLastLine);
-      if (anchored === null) return null;
-      if (anchored) return { ...anchored, ...height };
-    }
-    const decided = decide({ natural, glue, shrink, stretch, soft }, spanWidth, pinned(isLastLine));
-    // Stretch past the limits that nothing can take: the solver gives up
-    // on it (shares) in a way not worth working out here.
-    if (decided.held && decided.diff >= EPSILON && soft && !(spaceStretch > 0) && !(spaceNatural > 0)) return null;
-    return {
-      cost: costOf(decided, decided.diff, spanWidth, isLastLine), fitness: fitnessOf([decided.segment(decided.diff)]),
-      feasible: decided.feasible, dropped: decided.dropped, ...height,
-    };
   };
 
-  // A line with an axis, as solve sets it: the anchor whose natural center
-  // is nearest the axis's share of the natural width, the first of equals,
-  // pinned at that share of the span (required); the edges, if pinned, as
-  // a group kept only if both sides fit. Without the required pin, as a
-  // line no pin holds. Returns undefined for a line without an anchor (as
-  // without the axis), null for one to leave to the general path: anchors
-  // too near equally near to be sure which the solver's sums pick, or a
-  // side that must stretch without stretch, which solve gives up on.
-  const measureAxis = ({ i, end, first, last, natural, glue, shrink, stretch, runs }, spanWidth, isLastLine) => {
-    const spaces = axis.letter === null;
-    const from = spaces ? first + 1 : i;
-    const to = spaces ? last : end;
-    // Where item p starts at natural widths, from the line's first item;
-    // the anchor's own natural width, half of it on either side.
-    const startOf = (p) => between(base, i, p) - between(runWidth, first + 1, p) + between(runNaturals, first + 1, p)
-      + between(letterNaturals, i, p);
-    const glyphAt = (p) => !Number.isNaN(glyphNatural[p]);
-    const ownOf = (p) => (spaces ? runNatural[p] : glyphAt(p) ? glyphNatural[p] : width[p]);
-    const middle = natural * axis.at;
+  // The items an anchor pin may hold, and the next one from p: word-space
+  // runs, or each letter's items, made as pins ask for them.
+  const anchors = new Map();
+  const nextAnchor = (pin) => {
+    const spaces = pin.at === "space";
+    const letter = spaces ? "" : String(pin.letter ?? "").slice(0, 1);
+    const key = spaces ? " " : `${pin.matchCase ? "=" : "~"}${letter}`;
+    if (anchors.has(key)) return anchors.get(key);
+    const normalize = (value) => (pin.matchCase ? value : value.toLowerCase());
+    const target = normalize(letter);
+    const next = new Int32Array(n + 1).fill(n);
+    for (let p = n - 1; p >= 0; p--) {
+      const anchor = spaces ? space[p] && (p === 0 || !space[p - 1]) && bySlot[2 * p + 1].length > 0
+        : letter !== "" && !space[p] && items[p].char >= 0 && normalize(text[items[p].char] ?? "") === target;
+      next[p] = anchor ? p : next[p + 1];
+    }
+    anchors.set(key, next);
+    return next;
+  };
+
+  // Where an anchor at item a is: its natural center from the line's first
+  // item; with point, also the totals of the expansions before it, half of
+  // its own.
+  const centerOf = (sums, a) => {
+    const { i, from, isLastLine } = sums;
+    const t = 2 * a + 1;
+    if (isLastLine && !sameLast()) return pointAt(sums, a).pos;
+    const s = from * FIELDS;
+    const b = Math.max(t, from) * FIELDS;
+    const own = bySlot[t].length > 0 ? totals[(t + 1) * FIELDS] - totals[t * FIELDS] : width[a + 1] - width[a];
+    return width[a] - width[i] + (totals[b] - totals[s]) - (totals[b + 1] - totals[s + 1]) + own / 2;
+  };
+  const pointAt = (sums, a) => {
+    const { i, from, isLastLine } = sums;
+    const t = 2 * a + 1;
+    const before = sumOf(from, Math.max(t, from), isLastLine);
+    const own = slotValues(t, isLastLine);
+    const start = width[a] - width[i] + before.natural - before.held;
+    const pos = start + (bySlot[t].length > 0 ? own.natural : width[a + 1] - width[a]) / 2;
+    return { id: t, key: t, pos, sums: before.add(own, 0.5) };
+  };
+
+  // The anchor a pin holds: of those on the line, the one whose natural
+  // center is nearest the share pin.near of its natural width, the first of
+  // equals.
+  const anchor = (sums, pin) => {
+    if (pin.at !== "space" && pin.at !== "letter") return undefined;
+    const next = nextAnchor(pin);
+    const spaces = pin.at === "space";
+    const from = spaces ? sums.first + 1 : sums.i;
+    const to = spaces ? sums.last : sums.end;
+    const middle = sums.natural * Math.min(Math.max(Number(pin.near) || 0, 0), 1);
     let best = -1;
     let bestDistance = Infinity;
-    let next = Infinity;
-    for (let p = nextAnchor[from]; p < to; p = nextAnchor[p + 1]) {
-      const distance = Math.abs(startOf(p) + ownOf(p) / 2 - middle);
+    let second = Infinity;
+    for (let p = next[from]; p < to; p = next[p + 1]) {
+      const distance = Math.abs(centerOf(sums, p) - middle);
       if (distance < bestDistance) {
-        next = bestDistance;
+        second = bestDistance;
         bestDistance = distance;
         best = p;
-      } else if (distance < next) {
-        next = distance;
+      } else if (distance < second) {
+        second = distance;
       }
     }
     if (best < 0) return undefined;
-    if (next - bestDistance < 1e-9) return null;
+    return second - bestDistance < 1e-9 ? null : pointAt(sums, best);
+  };
 
-    // The two sides: what's before the anchor, what's after, half of the
-    // anchor's expansion (a run of word spaces, or a glyph's own) in each.
-    const a = best;
-    const half = spaces ? { natural: runNatural[a] / 2, shrink: runShrink[a] / 2, stretch: runStretch[a] / 2 }
-      : glyphAt(a) ? { natural: glyphNatural[a] / 2, shrink: glyphShrink[a] / 2, stretch: glyphStretch[a] / 2 }
-        : { natural: 0, shrink: 0, stretch: 0 };
-    const left = {
-      natural: startOf(a) + ownOf(a) / 2,
-      glue: between(runNaturals, first + 1, a) + between(letterNaturals, i, a) + between(glyphNaturals, i, a) + half.natural,
-      shrink: between(runShrinks, first + 1, a) + between(letterShrinks, i, a) + between(glyphShrinks, i, a) + half.shrink,
-      stretch: between(runStretches, first + 1, a) + between(letterStretches, i, a) + between(glyphStretches, i, a)
-        + between(kashidaStretches, i + 1, a + 1) + half.stretch,
-    };
-    const right = {
-      natural: natural - left.natural, glue: glue - left.glue, shrink: shrink - left.shrink, stretch: stretch - left.stretch,
-    };
-    const runsBefore = between(runCount, first + 1, a);
-    left.soft = effect.overstretch && runsBefore + (spaces ? 1 : 0) > 0;
-    right.soft = effect.overstretch && between(runCount, ...runs) - runsBefore > 0;
+  return { lineSums, anchor, solve: solveSums };
+}
 
-    const x = axis.at * spanWidth;
-    const feasible = x - (left.natural - left.shrink) >= -EPSILON && x + (right.natural - right.shrink) <= spanWidth + EPSILON;
-    if (!feasible) {
-      const decided = decide({ natural, glue, shrink, stretch, soft: false }, spanWidth, false);
-      return {
-        cost: costOf(decided, decided.diff, spanWidth, isLastLine), fitness: fitnessOf([decided.segment(decided.diff)]),
-        feasible: false, dropped: false,
-      };
+// solve (solver.js) for a line from its sums. groups are the pins hooks
+// gave, as solve takes them; pointOf(pin) is an anchor pin as a point, {
+// id, key, pos, sums }: its natural position and the totals of the
+// expansions before it; null for a pin to nothing. rag: the line's
+// ragZone, ragTarget and ragLastLine.
+export function solveSums(line, groups, pointOf, rag, isLastLine, span) {
+  const width = span.x1 - span.x0;
+  const whole = segmentOf(ZERO, line.total, line.natural);
+  const ragged = (unused) => ((isLastLine && !rag.ragLastLine) || width <= 0 ? 0 : raggedCost(unused, width, rag.ragZone, rag.ragTarget));
+
+  // No pins, or the edges alone (Justify's): the line as one segment.
+  const edges = edgesOf(groups);
+  if (edges) {
+    const feasible = whole.natural - whole.shrink <= width + EPSILON;
+    let held = false;
+    let dropped = false;
+    if (feasible && edges.pinned) {
+      const length = edges.end - edges.start;
+      const longest = whole.soft ? Infinity : whole.natural + whole.stretch;
+      held = length >= whole.natural - whole.shrink - EPSILON && length <= longest + EPSILON
+        && edges.start >= span.x0 - EPSILON && edges.end <= span.x1 + EPSILON;
+      dropped = !held;
     }
-    const fits = (side, length) => length >= side.natural - side.shrink - EPSILON
-      && length <= (side.soft ? Infinity : side.natural + side.stretch) + EPSILON;
-    const edges = pinned(isLastLine);
-    const held = edges && fits(left, x) && fits(right, spanWidth - x);
-    let leftDiff;
-    let rightDiff;
-    let unused = 0;
+    let segment;
+    let unused;
     if (held) {
-      leftDiff = x - left.natural;
-      rightDiff = spanWidth - x - right.natural;
+      segment = distributed(whole, edges.end - edges.start - whole.natural);
+      unused = Math.max(edges.start - span.x0, 0) + Math.max(span.x1 - edges.end, 0);
     } else {
-      leftDiff = -Math.max(0, Math.min(left.natural - x, left.shrink));
-      rightDiff = -Math.max(0, Math.min(x + right.natural - spanWidth, right.shrink));
-      unused = Math.max(x - (left.natural + leftDiff), 0) + Math.max(spanWidth - x - (right.natural + rightDiff), 0);
+      const length = Math.max(Math.min(whole.natural, width), whole.natural - whole.shrink);
+      segment = distributed(whole, length - whole.natural);
+      unused = Math.max(width - length, 0);
+    }
+    return {
+      feasible, cost: badness(segment) + ragged(unused) + (dropped ? edges.dropCost : 0), fitness: fitnessOf([segment]), dropped,
+    };
+  }
+
+  // One required pin on an anchor, and maybe the edges (an axis's): as
+  // below, without the lists.
+  const axis = axisOf(groups);
+  const held = axis && pointOf(axis.pin);
+  if (held) {
+    const x = axis.pin.x;
+    const left = segmentOf(ZERO, held.sums, held.pos);
+    const right = segmentOf(held.sums, line.total, line.natural - held.pos);
+    const feasible = x - (left.natural - left.shrink) >= span.x0 - EPSILON && x + (right.natural - right.shrink) <= span.x1 + EPSILON;
+    let edges = false;
+    let dropped = false;
+    if (feasible && axis.edges) {
+      const fits = (s, length) => length >= s.natural - s.shrink - EPSILON && length <= (s.soft ? Infinity : s.natural + s.stretch) + EPSILON;
+      edges = fits(left, x - axis.edges.start) && fits(right, axis.edges.end - x)
+        && axis.edges.start >= span.x0 - EPSILON && axis.edges.end <= span.x1 + EPSILON;
+      dropped = !edges;
     }
     const segments = [];
-    for (const [side, diff] of [[left, leftDiff], [right, rightDiff]]) {
-      if ((diff >= EPSILON && !(side.stretch > EPSILON)) || (diff <= -EPSILON && !(side.shrink > EPSILON))) return null;
-      segments.push({ glue: side.glue, shrink: side.shrink, stretch: side.stretch, diff: Math.abs(diff) < EPSILON ? 0 : diff });
+    let unused;
+    if (!feasible) {
+      const length = Math.max(Math.min(whole.natural, width), whole.natural - whole.shrink);
+      segments.push(distributed(whole, length - whole.natural));
+      unused = Math.max(width - length, 0);
+    } else if (edges) {
+      const { start, end } = axis.edges;
+      segments.push(distributed(left, x - start - left.natural), distributed(right, end - x - right.natural));
+      unused = Math.max(start - 0 - span.x0, 0) + Math.max(span.x1 - end - 0, 0);
+    } else {
+      const sLeft = distributed(left, -Math.max(0, Math.min(span.x0 - (x - left.natural), left.shrink)));
+      const sRight = distributed(right, -Math.max(0, Math.min(x + right.natural - span.x1, right.shrink)));
+      segments.push(sLeft, sRight);
+      const leftLength = left.natural + sLeft.diff;
+      const rightLength = right.natural + sRight.diff;
+      unused = Math.max(x - leftLength - span.x0, 0) + Math.max(span.x1 - x - rightLength, 0);
     }
-    const dropped = edges && !held;
-    const ragged = isLastLine || spanWidth <= 0 ? 0 : raggedCost(unused, spanWidth, undefined, undefined);
+    let glue = 0;
+    for (const s of segments) glue += badness(s);
     return {
-      cost: badness(segments[0]) + badness(segments[1]) + ragged + (dropped ? DROPPED_PENALTY : 0),
-      fitness: fitnessOf(segments), feasible: true, dropped,
+      feasible, cost: glue + ragged(unused) + (dropped ? axis.edges.dropCost : 0), fitness: fitnessOf(segments), dropped,
     };
+  }
+
+  const start = { id: "start", key: -1, pos: 0, sums: ZERO };
+  const end = { id: "end", key: Infinity, pos: line.natural, sums: line.total };
+  // A group's required pins, or its preferred ones, as points, onto out.
+  const points = (pins, required, out) => {
+    for (const pin of pins) {
+      if (Boolean(pin.required) !== required) continue;
+      const point = pin.at === "start" ? start : pin.at === "end" ? end : pointOf(pin);
+      if (point) out.push({ id: point.id, key: point.key, pos: point.pos, sums: point.sums, x: pin.x });
+    }
+    return out;
+  };
+  const segment = (a, b) => segmentOf(a.sums, b.sums, b.pos - a.pos);
+  // In place, by key, then position: an insertion sort, as there are few.
+  const sorted = (list) => {
+    for (let k = 1; k < list.length; k++) {
+      const point = list[k];
+      let j = k;
+      for (; j > 0 && (list[j - 1].key - point.key || list[j - 1].pos - point.pos) > 0; j--) list[j] = list[j - 1];
+      list[j] = point;
+    }
+    return list;
+  };
+  const check = (list) => {
+    if (list.length === 0) return whole.natural - whole.shrink <= width + EPSILON;
+    for (let k = 1; k < list.length; k++) {
+      const a = list[k - 1];
+      const b = list[k];
+      if (a.id === b.id) {
+        if (Math.abs(a.x - b.x) > EPSILON) return false;
+        continue;
+      }
+      const s = segment(a, b);
+      const length = b.x - a.x;
+      const longest = s.soft ? Infinity : s.natural + s.stretch;
+      if (length < s.natural - s.shrink - EPSILON || length > longest + EPSILON) return false;
+    }
+    const first = list[0];
+    const last = list[list.length - 1];
+    const left = segment(start, first);
+    const right = segment(last, end);
+    return first.x - (left.natural - left.shrink) >= span.x0 - EPSILON
+      && last.x + (right.natural - right.shrink) <= span.x1 + EPSILON;
   };
 
-  // Whether a line's pins apply: the declared edges, but on the last line
-  // only if declared so.
-  const pinned = (isLastLine) => effect.pins !== null && !(isLastLine && effect.lastLine !== "pins");
-
-  // A chosen line's solution (5.2), built, with its glue and align applied:
-  // positioned and costed as solve would, from its own sums in the solver's
-  // order, so bit for bit.
-  const solution = (line, { isLastLine }) => {
-    const spanWidth = line.span.x1 - line.span.x0;
-    const { xs, widths, parts, decided, shared } = layoutWhole(line, pinned(isLastLine));
-    const diff = shared ? decided.diff : 0;
-    return {
-      feasible: decided.feasible, xs, widths, parts,
-      kept: decided.held ? [{ at: "start", x: line.span.x0 }, { at: "end", x: line.span.x1 }] : [],
-      dropped: decided.dropped ? [{ at: "start", id: "start" }, { at: "end", id: "end" }] : [],
-      cost: { total: costOf(decided, diff, spanWidth, isLastLine) }, fitness: fitnessOf([decided.segment(diff)]),
-    };
-  };
-
-  return { measure, solution, solves: !axis };
-}
-
-// What solve decides for a line set as one segment, from its sums:
-// whether it fits its span (feasible), whether its edge pins are held or
-// dropped, how far its expansions go (diff: stretch above 0) and the room it
-// leaves. segment(diff) is the segment for badness and fitness, diff 0 if
-// it's within EPSILON.
-function decide({ natural, glue, shrink, stretch, soft }, spanWidth, pinned) {
-  const feasible = natural - shrink <= spanWidth + EPSILON;
-  let held = false;
+  let kept = [];
+  for (const group of groups) points(group, true, kept);
+  sorted(kept);
   let dropped = false;
-  let diff;
-  let unused = 0;
-  if (feasible && pinned) {
-    const longest = soft ? Infinity : natural + stretch;
-    if (spanWidth < natural - shrink - EPSILON || spanWidth > longest + EPSILON) dropped = true;
-    else held = true;
-  }
-  let length = null;
-  if (held) {
-    diff = spanWidth - natural;
+  let droppedCost = 0;
+  const feasible = check(kept);
+  if (feasible) {
+    const preferred = [];
+    for (const group of groups) {
+      preferred.length = 0;
+      points(group, false, preferred);
+      if (preferred.length === 0) continue;
+      const tried = sorted(kept.concat(preferred));
+      if (!check(tried)) {
+        dropped = true;
+        droppedCost += dropCostOf(group);
+        continue;
+      }
+      const before = kept.length;
+      for (const point of preferred) {
+        let isNew = true;
+        for (let k = 0; k < before; k++) {
+          if (kept[k].id === point.id && Math.abs(kept[k].x - point.x) <= EPSILON) {
+            isNew = false;
+            break;
+          }
+        }
+        if (isNew) kept.push(point);
+      }
+      sorted(kept);
+    }
   } else {
-    length = Math.max(Math.min(natural, spanWidth), natural - shrink);
-    diff = length - natural;
-    unused = Math.max(spanWidth - length, 0);
+    kept = [];
   }
-  return {
-    feasible, held, dropped, diff, unused, length,
-    segment: (d) => ({ glue, shrink, stretch, diff: Math.abs(d) < EPSILON ? 0 : d }),
-  };
-}
 
-// A decided line's cost, with its expansions gone `diff` (0 if the solver
-// couldn't share it out).
-function costOf(decided, diff, spanWidth, isLastLine) {
-  const ragged = isLastLine || spanWidth <= 0 ? 0 : raggedCost(decided.unused, spanWidth, undefined, undefined);
-  return badness(decided.segment(diff)) + ragged + (decided.dropped ? DROPPED_PENALTY : 0);
-}
+  // layout (solver.js), costs only.
+  const segments = [];
+  let unused;
+  if (kept.length === 0) {
+    const length = Math.max(Math.min(whole.natural, width), whole.natural - whole.shrink);
+    segments.push(distributed(whole, length - whole.natural));
+    unused = Math.max(width - length, 0);
+  } else {
+    const first = kept[0];
+    const last = kept[kept.length - 1];
+    let leftLength = 0;
+    if (first.id !== "start") {
+      const left = segment(start, first);
+      const overflow = span.x0 - (first.x - left.natural);
+      const s = distributed(left, -Math.max(0, Math.min(overflow, left.shrink)));
+      segments.push(s);
+      leftLength = left.natural + s.diff;
+    }
+    for (let k = 1; k < kept.length; k++) {
+      const a = kept[k - 1];
+      const b = kept[k];
+      if (a.id === b.id) continue;
+      const s = segment(a, b);
+      segments.push(distributed(s, b.x - a.x - s.natural));
+    }
+    let rightLength = 0;
+    if (last.id !== "end") {
+      const right = segment(last, end);
+      const overflow = last.x + right.natural - span.x1;
+      const s = distributed(right, -Math.max(0, Math.min(overflow, right.shrink)));
+      segments.push(s);
+      rightLength = right.natural + s.diff;
+    }
+    unused = Math.max(first.x - leftLength - span.x0, 0) + Math.max(span.x1 - last.x - rightLength, 0);
+  }
 
-// The positions of a line set as one segment from its start to its end, as
-// solve's layout sets it (solver.js): held, pinned at the span's two edges;
-// otherwise, as a line no pin holds, at line.align. Each step is the
-// solver's, in its order, so the positions are its own bit for bit:
-// modelOf's parts, segment's sums, distribute and shares, walk and spread.
-// Parts are kept flat, expansion by expansion, part by part.
-function layoutWhole(line, pinned) {
-  const { items, expansions, span } = line;
-  const count = expansions.length;
-  const first = new Int32Array(count + 1); // each expansion's first part
-  for (let i = 0; i < count; i++) first[i + 1] = first[i] + 1 + (expansions[i].more?.length ?? 0);
-  const total = first[count];
-  const owner = new Int32Array(total);
-  const priority = new Float64Array(total);
-  const partShrink = new Float64Array(total);
-  const partStretch = new Float64Array(total);
-  const stretchOf = new Float64Array(count);
   let glue = 0;
-  let shrink = 0;
-  let stretch = 0;
-  for (let i = 0; i < count; i++) {
-    const e = expansions[i];
-    let room = e.count > 0 ? Math.max(e.natural, 0) : Infinity;
-    let shrinkOf = 0;
-    let k = first[i];
-    const add = (part) => {
-      const s = Math.min(Math.max(part.shrink ?? 0, 0), room);
-      room -= s;
-      owner[k] = i;
-      priority[k] = part.priority ?? 0;
-      partShrink[k] = s;
-      partStretch[k] = Math.max(part.stretch ?? 0, 0);
-      shrinkOf += s;
-      stretchOf[i] += partStretch[k];
-      k++;
-    };
-    add({ priority: e.priority, shrink: e.shrink, stretch: e.stretch });
-    for (const part of e.more ?? []) add(part);
-    glue += e.natural;
-    shrink += shrinkOf;
-    stretch += stretchOf[i];
-  }
-  const natural = line.naturalWidth - 0;
-  const width = span.x1 - span.x0;
-  const soft = expansions.some((e) => e.overstretch);
-  const decided = decide({ natural, glue, shrink, stretch, soft }, width, pinned);
-  const { diff } = decided;
-  const x0 = decided.held ? span.x0
-    : span.x0 + Math.min(Math.max(line.align ?? 0, 0), 1) * Math.max(width - decided.length, 0);
-
-  // distribute and shares.
-  const left = new Float64Array(count);
-  const right = new Float64Array(count);
-  const deltas = new Float64Array(total);
-  const shared = Math.abs(diff) >= EPSILON
-    && sharesOf({ expansions, first, owner, priority, partShrink, partStretch, stretchOf, stretch }, diff);
-  {
-    if (shared) {
-      for (let k = 0; k < total; k++) {
-        const delta = shared[k];
-        deltas[k] += delta;
-        left[owner[k]] += delta / 2;
-        right[owner[k]] += delta / 2;
-      }
-    }
-  }
-  const widths = new Float64Array(count);
-  for (let i = 0; i < count; i++) widths[i] = expansions[i].natural + left[i] + right[i];
-
-  // walk, from 0 at the line's first item, then shifted onto the start:
-  // expansions after each item, those holding fewer items first, else in
-  // their order (a stable sort, by buckets).
-  const bucket = new Int32Array(items.length + 2); // where those after item k - 1 start in order
-  for (let i = 0; i < count; i++) bucket[expansions[i].after + 2]++;
-  for (let b = 1; b < bucket.length; b++) bucket[b] += bucket[b - 1];
-  const order = new Int32Array(count);
-  const fill = bucket.slice();
-  for (let i = 0; i < count; i++) order[fill[expansions[i].after + 1]++] = i;
-  for (let b = 0; b + 1 < bucket.length; b++) {
-    for (let m = bucket[b] + 1; m < bucket[b + 1]; m++) {
-      const i = order[m];
-      let n = m;
-      for (; n > bucket[b] && expansions[order[n - 1]].count > expansions[i].count; n--) order[n] = order[n - 1];
-      order[n] = i;
-    }
-  }
-  const inside = new Int32Array(items.length).fill(-1);
-  for (let i = 0; i < count; i++) {
-    const e = expansions[i];
-    for (let j = 1; j <= e.count; j++) inside[e.after + j] = i;
-  }
-  const xs = new Float64Array(items.length);
-  let x = 0;
-  let next = 0;
-  for (let k = -1; k < items.length; k++) {
-    if (k >= 0 && inside[k] < 0) {
-      xs[k] = x;
-      x += items[k].width;
-    }
-    for (; next < count && expansions[order[next]].after === k; next++) {
-      const i = order[next];
-      const { after, count: holds } = expansions[i];
-      let sum = 0;
-      for (let j = 1; j <= holds; j++) sum += items[after + j].width;
-      for (let j = 1; j <= holds; j++) {
-        xs[after + j] = x;
-        x += sum > 0 ? widths[i] * items[after + j].width / sum : widths[i] / holds;
-      }
-      if (holds === 0) x += widths[i];
-    }
-  }
-  const shift = x0 - 0;
-  for (let k = 0; k < items.length; k++) xs[k] += shift;
-  const parts = [];
-  for (let i = 0; i < count; i++) parts.push(deltas.subarray(first[i], first[i + 1]));
-  return { xs, widths, parts, decided, shared: Boolean(shared) };
+  for (const s of segments) glue += badness(s);
+  return { feasible, cost: glue + ragged(unused) + droppedCost, fitness: fitnessOf(segments), dropped };
 }
 
-// shares (solver.js) for the whole line: how `diff` is shared among the
-// expansions' parts, a delta for each part, or null if none can take it.
-// Lower priorities first, each level in proportion to its parts' shrink or
-// stretch; past them, as solve goes past them.
-function sharesOf({ expansions, owner, priority, partShrink, partStretch, stretchOf, stretch }, diff) {
-  const total = owner.length;
-  const delta = new Float64Array(total);
-  // Shares amount among the parts `within` marks (all if null), by weight;
-  // false if their weights come to nothing.
-  const share = (within, weight, amount) => {
-    let sum = 0;
-    for (let k = 0; k < total; k++) if (!within || within[k]) sum += weight[k];
-    if (sum <= 0) return false;
-    for (let k = 0; k < total; k++) if (!within || within[k]) delta[k] += amount * weight[k] / sum;
-    return true;
+// A segment from sums a to sums b, natural long, as solve's segment has it.
+function segmentOf(a, b, natural) {
+  return {
+    natural, glue: b.natural - a.natural, shrink: b.shrink - a.shrink,
+    stretch: b.infinite - a.infinite > 0 ? Infinity : b.stretch - a.stretch,
+    soft: b.soft - a.soft > 0, softNatural: b.softNatural - a.softNatural, diff: 0,
   };
-  const byPriority = (amount) => {
-    let remaining = diff;
-    const priorities = [];
-    for (let k = 0; k < total; k++) if (!priorities.includes(priority[k])) priorities.push(priority[k]);
-    priorities.sort((a, b) => a - b);
-    const level = new Uint8Array(total);
-    for (const value of priorities) {
-      if (Math.abs(remaining) < EPSILON) break;
-      let capacity = 0;
-      for (let k = 0; k < total; k++) {
-        level[k] = priority[k] === value ? 1 : 0;
-        if (level[k]) capacity += amount[k];
-      }
-      const take = Math.sign(remaining) * Math.min(Math.abs(remaining), capacity);
-      if (take !== 0 && share(level, amount, take)) remaining -= take;
-    }
-    return remaining;
-  };
-  const natural = new Float64Array(total);
-  for (let k = 0; k < total; k++) natural[k] = expansions[owner[k]].natural * 1;
-  // Whether a mask marks any part whose weight is above 0.
-  const anyAbove = (within, weight) => {
-    for (let k = 0; k < total; k++) if ((!within || within[k]) && weight[k] > 0) return true;
-    return false;
-  };
-  if (diff < 0) {
-    const remaining = byPriority(partShrink);
-    if (Math.abs(remaining) > EPSILON) share(null, partShrink, remaining);
-  } else if (stretch === Infinity) {
-    const infinite = new Uint8Array(total);
-    for (let k = 0; k < total; k++) infinite[k] = partStretch[k] === Infinity ? 1 : 0;
-    if (!share(infinite, anyAbove(infinite, natural) ? natural : new Float64Array(total).fill(1), diff)) return null;
-  } else {
-    const remaining = byPriority(partStretch);
-    if (remaining > EPSILON) {
-      // Each expansion's first part, if it may overstretch; else every part.
-      let soft = new Uint8Array(total);
-      let anySoft = false;
-      for (let k = 0; k < total; k++) {
-        soft[k] = (k === 0 || owner[k - 1] !== owner[k]) && expansions[owner[k]].overstretch ? 1 : 0;
-        if (soft[k]) anySoft = true;
-      }
-      if (!anySoft) soft = null;
-      const weight = new Float64Array(total);
-      for (let k = 0; k < total; k++) weight[k] = stretchOf[owner[k]] * 1;
-      if (!share(soft, anyAbove(soft, weight) ? weight : natural, remaining)) return null;
-    }
+}
+
+// The groups, if they hold no pins (pinned false) or only one preferred
+// group of the line's start and end, one of each: { pinned, start, end,
+// dropCost }. Null for any other pins.
+function edgesOf(groups) {
+  let edges = { pinned: false, start: 0, end: 0, dropCost: 0 };
+  for (const group of groups) {
+    if (group.length === 0) continue;
+    if (edges.pinned || group.length !== 2) return null;
+    const [a, b] = group;
+    if (a.required || b.required || a.at !== "start" || b.at !== "end") return null;
+    edges = { pinned: true, start: a.x, end: b.x, dropCost: dropCostOf(group) };
   }
-  for (let k = 0; k < total; k++) if (delta[k] !== 0) return delta;
-  return null;
+  return edges;
+}
+
+// The groups, if they hold one required pin on an anchor (at "space" or
+// "letter") and, besides, no pins but required ones or one preferred group
+// of the line's start and end: { pin, edges } (edgesOf's, null if none).
+// Null for any other pins.
+function axisOf(groups) {
+  let pin = null;
+  let edges = null;
+  for (const group of groups) {
+    if (group.length === 0) continue;
+    if (group.every((p) => p.required)) {
+      for (const p of group) {
+        if (pin || (p.at !== "space" && p.at !== "letter")) return null;
+        pin = p;
+      }
+      continue;
+    }
+    if (edges || group.length !== 2) return null;
+    const [a, b] = group;
+    if (a.required || b.required || a.at !== "start" || b.at !== "end") return null;
+    edges = { start: a.x, end: b.x, dropCost: dropCostOf(group) };
+  }
+  return pin && { pin, edges };
+}
+
+// A segment gone `diff` (positive: stretch), as distribute leaves it: diff 0
+// within EPSILON, or if nothing can take it (shares gives null): no shrink
+// to shrink, or no stretch and nothing to share overstretch by.
+function distributed(s, diff) {
+  if (Math.abs(diff) < EPSILON) return s;
+  if (diff < 0 ? !(s.shrink > 0) : !(s.stretch > 0) && !((s.soft ? s.softNatural : s.glue) > 0)) return s;
+  s.diff = diff;
+  return s;
+}
+
+// What dropping a group's preferred pins costs: the highest of their
+// dropCosts, DROPPED_PENALTY for a pin without one (solver.js).
+function dropCostOf(group) {
+  let cost = 0;
+  for (const pin of group) {
+    if (!pin.required) cost = Math.max(cost, Number.isFinite(pin.dropCost) ? Math.max(pin.dropCost, 0) : DROPPED_PENALTY);
+  }
+  return cost;
 }

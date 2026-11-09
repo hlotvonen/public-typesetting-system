@@ -29,7 +29,7 @@ import { applyLimits } from "./util.js";
 //
 // Fuzzy D and Swiss rag after it in the stack take its zone as their own and
 // widen it, and it stretches a line toward the zone the line ends up with
-// (line.ragZone, as the last glue left it), so they agree.
+// (line.ragZone, as the last rag left it), so they agree.
 export default {
   id: "soft-justify",
   name: "Soft justify",
@@ -39,10 +39,12 @@ export default {
     lastLine: { type: "boolean", default: false, label: "Last line too" },
   },
 
-  glue(line, ctx, params) {
-    for (const e of line.expansions) applyLimits(e, { stretch: !ctx.isLastLine || params.lastLine });
-    line.ragZone = params.zone;
-    line.ragLastLine = Boolean(params.lastLine);
+  glue(space, ctx, params) {
+    applyLimits(space, { stretch: !ctx.isLastLine || params.lastLine });
+  },
+
+  rag(line, ctx, params) {
+    return { zone: params.zone, lastLine: Boolean(params.lastLine) };
   },
 
   pins(line, ctx, params) {
@@ -54,12 +56,7 @@ export default {
     if (line.naturalWidth >= target) return [];
 
     // As far toward the zone's edge as the expansions can stretch.
-    let stretch = 0;
-    for (const e of line.expansions) {
-      stretch += e.stretch;
-      for (const part of e.more ?? []) stretch += part.stretch;
-    }
-    const length = Math.min(target, line.naturalWidth + stretch);
+    const length = Math.min(target, line.naturalWidth + line.stretch);
     if (length - line.naturalWidth < 1e-6) return [];
     const start = x0 + Math.min(Math.max(line.align ?? 0, 0), 1) * (width - length);
     return [{ at: "start", x: start, ...IF_IT_FITS }, { at: "end", x: start + length, ...IF_IT_FITS }];

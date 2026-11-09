@@ -37,7 +37,8 @@
 import { findExpansions, solve } from "./solver.js";
 import { directionOf, isJoiningScript, isRtlScript, scriptRuns } from "./scripts.js";
 import { kashidaPoints } from "./arabic.js";
-import { fastEffect, fastLines } from "./fast.js";
+import { fastLines } from "./fast.js";
+import { eachNaturalCenter } from "./modifiers/util.js";
 
 // Word spacing as fractions of the space width, like InDesign's Justification
 // settings. Only desired applies to every line; modifiers that justify read
@@ -269,21 +270,52 @@ export function compose(story, frame, options) {
     const lineEnds = stack.some(({ modifier }) => modifier.lineEnd);
     const deepCopies = lineEnds;
     const narrows = stack.some(({ modifier }) => modifier.lineSpan);
-    const penalizes = stack.some(({ modifier }) => modifier.breakPenalty);
-    // Lines evaluated without being built, if the stack's effect is one the
-    // engine can work out (fast.js). Only the lines a composer chooses are
-    // built, after it's done (build).
-    const effect = options.fast === false ? null : fastEffect(stack);
-    // Natural widths for the width search, and the fast path's arrays: what
-    // the spacing settings and the stack's effect make of the items.
+    // Natural widths for the width search: what the spacing settings make
+    // of the items.
     const spacing = ["wordSpacing", "letterSpacing", "glyphScaling", "kashida"].map((key) => JSON.stringify(style[key])).join("|");
-    const { widths, fast } = cache.remember(`widths|${breaksKey}|${spacing}|${JSON.stringify(effect)}`, () => ({
-      widths: naturalWidths(items, style, spaceWidth),
-      fast: effect && fastLines({
-        items, text: paragraph.text, style, spaceWidth, kashidaAt, levels: bidiLevels?.levels ?? null, level: bidiLevels?.level ?? 0,
-        letters: usesLetterSpacing(style), glyphs: usesGlyphExpansions(style),
-      }, effect),
+    const widths = cache.remember(`widths|${breaksKey}|${spacing}`, () => naturalWidths(items, style, spaceWidth));
+
+    // The stack's glue, a space at a time (plan-performance.md 5.8). Its ctx
+    // has nothing about the line, so a space gets the same on every line
+    // it's on but the last; whether a hook asks if it's the last is noted,
+    // so a paragraph whose glue doesn't is glued once.
+    const glues = stack.filter(({ modifier }) => modifier.glue);
+    let readsLast = false;
+    const glueContexts = [false, true].map((isLastLine) => Object.defineProperty({ text: paragraph.text, style, measure }, "isLastLine", {
+      get() { readsLast = true; return isLastLine; }, enumerable: true,
     }));
+    // The expansion e glued, char being where it is in the text: the hooks
+    // get a copy of what they may read and change (modifiers/README.md).
+    const glueSpace = (e, char, isLastLine) => {
+      const space = {
+        kind: e.kind, natural: e.natural, shrink: e.shrink, stretch: e.stretch, priority: e.priority, limits: e.limits, char,
+      };
+      if (e.more) space.more = e.more.map((part) => ({ ...part }));
+      if (e.em !== undefined) space.em = e.em;
+      if (e.unit !== undefined) space.unit = e.unit;
+      for (const { modifier, params } of glues) modifier.glue(space, glueContexts[isLastLine ? 1 : 0], params);
+      return space;
+    };
+    const glued = (e, char, isLastLine) => {
+      if (glues.length === 0) return e;
+      const { kind, natural, shrink, stretch, priority, more, overstretch } = glueSpace(e, char, isLastLine);
+      return { ...e, kind, natural, shrink, stretch, priority, more, overstretch };
+    };
+    // A built line's expansions, glued in place.
+    const glueLine = (line, isLastLine) => {
+      if (glues.length === 0) return;
+      for (const e of line.expansions) {
+        const space = glueSpace(e, line.items[e.after + 1]?.char ?? -1, isLastLine);
+        e.kind = space.kind;
+        e.natural = space.natural;
+        e.shrink = space.shrink;
+        e.stretch = space.stretch;
+        e.priority = space.priority;
+        e.more = space.more;
+        e.overstretch = space.overstretch;
+      }
+    };
+
 
     callEach(stack, "paragraphStart", (hook, params) => hook(paragraphCtx, params));
 
@@ -311,10 +343,11 @@ export function compose(story, frame, options) {
     // lines are moved to where it starts now, wherever firstBaseline hooks
     // put that, unless a hook read a line's baseline (readsBaseline) or a
     // line would go over or back from the frame's end.
+    const stackKey = stack.map(({ modifier, params }) => `${cache.id(modifier)}:${JSON.stringify(params)}`).join(";");
     const shifts = cache.keeps && paragraphFrame.uniform === true && cursor.baseline !== null;
     const startKey = shifts ? `moved ${JSON.stringify({ ...start, baseline: null })}` : JSON.stringify(start);
     const paragraphKey = cache.keeps && [
-      "paragraph", breaksKey, spacing, styleKey(style, cache), stack.map(({ modifier, params }) => `${cache.id(modifier)}:${JSON.stringify(params)}`).join(";"),
+      "paragraph", breaksKey, spacing, styleKey(style, cache), stackKey,
       frameKey, startKey, JSON.stringify(state), nextText,
     ].join("\n");
     const kept = paragraphKey && cache.recall(paragraphKey);
@@ -336,6 +369,32 @@ export function compose(story, frame, options) {
       lastSlot = by === 0 ? kept.lastSlot : { ...kept.lastSlot, baseline: kept.lastSlot.baseline + by };
       return;
     }
+    // Lines tried without being built, measured from the totals of what
+    // glue made of the paragraph's expansions (fast.js), unless a hook
+    // needs every tried line built: lineEnd and fitsLine read it. Only the
+    // lines a composer chooses are built, after it's done (build).
+    const summed = options.fast !== false && !stack.some(({ modifier }) => modifier.lineEnd || modifier.fitsLine);
+    const fast = summed && cache.remember(cache.keeps ? `sums|${breaksKey}|${styleKey(style, cache)}|${stackKey}` : "", () => fastLines({
+      items, text: paragraph.text, levels: bidiLevels?.levels ?? null, level: bidiLevels?.level ?? 0,
+      expansions: [
+        ...wordSpaces(items, style),
+        ...(usesLetterSpacing(style) ? letterSpaces(items, style, spaceWidth, []) : []),
+        ...(usesGlyphExpansions(style) ? glyphExpansions(items, style) : []),
+        ...kashidas(items, 0, 0, items.length, kashidaAt, style),
+      ],
+      glue: (e, isLastLine) => glued(e, e.held === undefined ? items[e.after + 1].char : -1, isLastLine),
+      sameLast: () => !readsLast,
+      // A hyphen's expansions: its letter gap after the line's last item,
+      // and its glyph's, with the width it holds.
+      tailOf: ({ end, pre }) => {
+        const local = [items[end - 1], ...pre];
+        return [
+          ...(usesLetterSpacing(style) ? letterSpaces(local, style, spaceWidth, []) : []),
+          ...(usesGlyphExpansions(style) ? glyphExpansions(local, style).filter((e) => e.after >= 0) : []),
+        ].map((e) => ({ ...e, held: e.count > 0 ? local[e.after + 1].width : 0 }));
+      },
+    }));
+
     // Whether a hook read or set a line's baseline, while its lines may be
     // moved later, or its paragraph: call() with subjects' baselines and
     // paragraphs watched, if the stack has any of those hooks. A watched
@@ -356,6 +415,117 @@ export function compose(story, frame, options) {
       if (reads.baseline) readsBaseline = true;
       if (reads.paragraph) readsIndex = true;
       return result;
+    };
+
+    // What hooks read of a tried line that decides what may be shared or
+    // kept: its number, baseline and paragraph, noted by getters on its ctx
+    // and its light line while it's tried (fit) or built.
+    const reads = { lineIndex: false, baseline: false, paragraph: false };
+    const noReads = () => Object.assign(reads, { lineIndex: false, baseline: false, paragraph: false });
+    const noteReads = () => {
+      if (reads.baseline) readsBaseline = true;
+      if (reads.paragraph) readsIndex = true;
+    };
+    // A line's ctx, one for each place a line may go from a break, last or
+    // not, made when first asked for.
+    const onIndex = () => { readsIndex = true; };
+    const lineContext = (fields, isLastLine) => new LineContext(base, fields, isLastLine, paragraphIndex, reads, onIndex);
+    // Where a line no pin holds sits: the earliest align a hook gives, 0 if none.
+    const alignOf = (line, ctx) => {
+      for (const { modifier, params } of stack) {
+        const align = modifier.align?.(line, ctx, params);
+        if (align !== undefined) return align;
+      }
+      return 0;
+    };
+    // The rag hooks' settings on a light line, each seeing the ones before.
+    const rags = stack.filter(({ modifier }) => modifier.rag);
+    const ragOn = (light, ctx) => {
+      for (const { modifier, params } of rags) {
+        const rag = modifier.rag(light, ctx, params);
+        if (!rag) continue;
+        if (rag.zone !== undefined) light.ragZone = rag.zone;
+        if (rag.target !== undefined) light.ragTarget = rag.target;
+        if (rag.lastLine !== undefined) light.ragLastLine = Boolean(rag.lastLine);
+      }
+    };
+    // Each modifier's pins are a group, kept or dropped together, but for
+    // those marked alone: each of those is its own group, after the
+    // modifier's.
+    const pinners = stack.filter(({ modifier }) => modifier.pins);
+    const pinsOn = (light, ctx) => {
+      const groups = [];
+      for (const { modifier, params } of pinners) {
+        const pins = modifier.pins(light, ctx, params) ?? [];
+        if (!pins.some((pin) => pin.alone)) {
+          groups.push(pins);
+          continue;
+        }
+        groups.push(pins.filter((pin) => !pin.alone));
+        for (const pin of pins) if (pin.alone) groups.push([pin]);
+      }
+      return groups;
+    };
+    // A line tried without building it: its hooks on a light line made from
+    // its sums, and solved from them (fast.js). Null if two anchors are too
+    // near equally near to tell which a pin holds: it's built instead.
+    const measureLine = (sums, ctx, setup, candidate) => {
+      const { total } = sums;
+      const light = new LightLine(setup.span, sums.natural, total.rawShrink, total.infinite > 0 ? Infinity : total.rawStretch,
+        candidate.char, setup.slot.baseline, paragraphIndex, reads, alignOf, ctx);
+      ragOn(light, ctx);
+      const groups = pinsOn(light, ctx);
+      let points = null;
+      for (const group of groups) {
+        for (const pin of group) {
+          if (pin.at !== "space" && pin.at !== "letter") continue;
+          const point = fast.anchor(sums, pin);
+          if (point === null) return null;
+          (points ??= new Map()).set(pin, point);
+        }
+      }
+      const result = fast.solve(sums, groups, (pin) => points?.get(pin) ?? null, light, ctx.isLastLine, setup.span);
+      result.ascent = sums.ascent;
+      result.leading = sums.leading;
+      return result;
+    };
+    // A built line tried or set: glued, its hooks on a light line made from
+    // it, its anchors found on it, and solved (solver.js), costs only unless
+    // positions; place() solves it again with them. Its align is read at
+    // once: copies share its positions, so a hook that reads the line's
+    // number there must turn sharing off while it's tried. It fits if the
+    // solver can set it and every fitsLine agrees.
+    const evaluateBuilt = (line, ctx, candidate, baseline, positions) => {
+      glueLine(line, ctx.isLastLine);
+      line.naturalWidth = naturalWidth(line.items, line.expansions);
+      let shrink = 0;
+      let stretch = 0;
+      for (const e of line.expansions) {
+        shrink += e.shrink ?? 0;
+        stretch += e.stretch ?? 0;
+        for (const part of e.more ?? []) {
+          shrink += part.shrink ?? 0;
+          stretch += part.stretch ?? 0;
+        }
+      }
+      const light = new LightLine(line.span, line.naturalWidth, shrink, stretch, candidate.char, baseline, paragraphIndex,
+        reads, alignOf, ctx);
+      ragOn(light, ctx);
+      line.ragZone = light.ragZone;
+      line.ragTarget = light.ragTarget;
+      line.ragLastLine = light.ragLastLine;
+      line.align = light.align;
+      const groups = pinsOn(light, ctx).map((group) => group.map((pin) => anchoredOn(line, pin, paragraph.text) ?? pin));
+      const visual = visualOf?.(line);
+      const solveWith = (withPositions) => {
+        const solveOptions = { isLastLine: ctx.isLastLine, positions: withPositions };
+        return (visual && solveVisually(line, groups, solveOptions, visual)) || solve(line, groups, solveOptions);
+      };
+      const solution = solveWith(positions);
+      let placedSolution = null;
+      if (!positions) solution.place = () => (placedSolution ??= solveWith(true));
+      const fits = solution.feasible && stack.every(({ modifier, params }) => !modifier.fitsLine || modifier.fitsLine(line, ctx, params));
+      return { solution, fits };
     };
 
     // Line lineIndex of the paragraph, from item i, after cursor (where the
@@ -407,6 +577,8 @@ export function compose(story, frame, options) {
         const spanKey = narrows ? JSON.stringify(span) : `${span.x0}|${span.x1}`;
         const shareKey = `${spanKey}|${lead.space}|${lead.atEnd}|${lead.items.map((item) => item.gid).join(",")}`;
         const setup = { height, slot, span, lead, leadWidth, key: shareKey };
+        const contexts = [null, null];
+        setup.contextFor = (isLastLine) => (contexts[isLastLine ? 1 : 0] ??= lineContext({ lineState, lineIndex, startChar, span }, isLastLine));
         setups.set(key, setup);
         return setup;
       };
@@ -427,34 +599,32 @@ export function compose(story, frame, options) {
       // An entry: the line (null until built, on the fast path) and its
       // solution, what the composers read of them (cost, fitness, dropped:
       // whether pins were dropped, fits, allowed, penalty), where it goes
-      // (slot, setup) and its context (null on the fast path until built,
-      // unless breakPenalty hooks need it).
+      // (slot, setup) and its context.
       const fit = (candidate, setup) => {
         const { slot, span, lead } = setup;
         const isLastLine = candidate.end === items.length;
         const sharing = !evaluated.off;
         const key = sharing && `${setup.key}|${stateKey}`;
-        const contextOf = () => indexed({ ...base, lineState, lineIndex, startChar, span, isLastLine });
+        const ctx = setup.contextFor(isLastLine);
         const same = sharing && evaluated.lines.get(candidate)?.get(key);
         if (same) {
           if (stats) stats.copied++;
           const { entry: was } = same;
           const line = same.line && copyLine(same.line, slot.baseline, span, deepCopies);
           return {
-            i, line, ctx: line ? contextOf() : null, lineState, lineIndex, slot, setup, solution: was.solution,
+            i, line, ctx, lineState, lineIndex, slot, setup, solution: was.solution,
             cost: was.cost, fitness: was.fitness, dropped: was.dropped, fits: was.fits, allowed: was.allowed, penalty: was.penalty,
             candidate, next: null, height: was.height, fast: was.fast, owned: deepCopies, // a deep copy has its own items
           };
         }
-        // Evaluated afresh, noting whether hooks read the line's number or
+        // Tried afresh, noting whether hooks read the line's number or
         // baseline: if they don't, other nodes at this break may share it,
         // and the paragraph may be moved (shifts). On the fast path, without
-        // building it; only breakPenalty hooks see the context there.
-        const measured = fast && lead.items.length === 0 && !(lead.space > 0)
-          ? fast.measure(i, candidate, span.x1 - span.x0, isLastLine) : null;
-        const reads = { lineIndex: false, baseline: false, paragraph: false };
-        const ctx = !measured || penalizes ? contextOf() : null;
-        if (sharing && ctx) watch(ctx, "lineIndex", lineIndex, reads);
+        // building it.
+        noReads();
+        const sums = fast && lead.items.length === 0 && !(lead.space > 0) ? fast.lineSums(i, candidate, isLastLine) : null;
+        const measured = sums && measureLine(sums, ctx, setup, candidate);
+        const make = () => makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight, kashidaAt);
         let line = null;
         let solution = null;
         let fits;
@@ -462,15 +632,17 @@ export function compose(story, frame, options) {
           if (stats) stats.fast++;
           fits = measured.feasible;
           if (options.checkFast) {
-            const general = makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight, kashidaAt);
-            checkFast(measured, general, evaluateLine(stack, general, contextOf(), visualOf), { paragraphIndex, i, candidate, span });
+            const saved = { ...reads };
+            const general = make();
+            checkFast(measured, general, evaluateBuilt(general, ctx, candidate, slot.baseline, false), { paragraphIndex, i, candidate, span });
+            Object.assign(reads, saved);
           }
         } else {
           if (stats) stats.evaluated++;
-          line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight, kashidaAt);
+          line = make();
           if (sharing || shifts) watch(line, "baseline", slot.baseline, reads);
           if (tracks) watch(line, "paragraph", paragraphIndex, reads);
-          ({ solution, fits } = evaluateLine(stack, line, ctx, visualOf, lineEnds));
+          ({ solution, fits } = evaluateBuilt(line, ctx, candidate, slot.baseline, lineEnds));
         }
         let penalty = candidate.penalty;
         callEach(stack, "breakPenalty", (hook, params) => {
@@ -484,16 +656,10 @@ export function compose(story, frame, options) {
           fits, allowed: penalty < FORBIDDEN, penalty, candidate, next: null,
           height: measured ?? { ascent: line.ascent, leading: line.leading }, fast: Boolean(measured),
         };
-        if (line && (sharing || shifts)) {
-          settle(line, "baseline", reads);
-          if (reads.baseline) readsBaseline = true;
-        }
-        if (line && tracks) {
-          settle(line, "paragraph", reads);
-          if (reads.paragraph) readsIndex = true;
-        }
+        if (line && (sharing || shifts)) settle(line, "baseline", reads);
+        if (line && tracks) settle(line, "paragraph", reads);
+        noteReads();
         if (sharing) {
-          if (ctx) settle(ctx, "lineIndex", reads);
           if (reads.lineIndex || reads.baseline) {
             evaluated.off = true; // hooks read them: no sharing in this paragraph
             evaluated.lines.clear();
@@ -565,27 +731,18 @@ export function compose(story, frame, options) {
     const entries = (style.composer === "paragraph" && items.length > 0 && composeParagraph(composer))
       || composeSingleLines(composer);
 
-    // A line chosen on the fast path, built, glued and positioned (5.2):
-    // its pins and cost are the ones measured.
+    // A line chosen on the fast path, built and set with its hooks and the
+    // solver.
     const build = (entry) => {
-      const { i, candidate, slot, setup, penalty } = entry;
-      const ctx = entry.ctx ?? indexed({
-        ...base, lineState: entry.lineState, lineIndex: entry.lineIndex, startChar: i < items.length ? items[i].char : paragraph.text.length,
-        span: setup.span, isLastLine: candidate.end === items.length,
-      });
-      const make = () => makeLine(paragraphIndex, items, i, candidate, slot.baseline, setup.span, style, spaceWidth, setup.lead, endHeight, kashidaAt);
-      const line = make();
+      const { i, candidate, slot, setup, penalty, ctx } = entry;
+      const line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, setup.span, style, spaceWidth, setup.lead, endHeight, kashidaAt);
       ownItems(line);
-      // With an axis, set as on the general path, from its hooks.
-      const solution = watched([line], ["glue", "align", "pins"], () => {
-        if (!fast.solves) return placed(evaluateLine(stack, line, ctx, visualOf).solution);
-        prepareLine(stack, line, ctx);
-        return fast.solution(line, { ...entry, isLastLine: candidate.end === items.length });
-      });
-      if (options.checkFast && fast.solves) checkPositions(solution, { solution: placed(evaluateLine(stack, make(), ctx, visualOf).solution) }, { paragraphIndex, i, candidate });
+      noReads();
+      const { solution } = evaluateBuilt(line, ctx, candidate, slot.baseline, true);
+      noteReads();
       applySolution(line, solution, penalty);
       if (stats) stats.built++;
-      Object.assign(entry, { line, ctx, solution, fast: false, placed: true });
+      Object.assign(entry, { line, solution, fast: false, placed: true });
     };
 
     const paragraphLines = [];
@@ -961,6 +1118,8 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
   const positions = [0, ...candidates.map((c) => c.end)]; // candidates are in order
   for (const position of positions) {
     if (position === items.length) break;
+    // A hook read a line's number or baseline: rows aren't alike after all.
+    if (alike && !composer.sharing()) return composeParagraph(composer, false);
     // Lines are shared only between nodes at one break, and nodes here are
     // reached from no later break: what's kept of them is on their paths.
     shared.clear();
@@ -1786,33 +1945,107 @@ function settle(object, key, reads) {
   Object.defineProperty(object, key, { value, writable: true, enumerable: true, configurable: true });
 }
 
-// Glue, align, pins and solve for one tentative line. It fits if the solver
-// can set it and every fitsLine agrees.
-function evaluateLine(stack, line, ctx, visualOf, positions = false) {
-  prepareLine(stack, line, ctx);
-  const groups = [];
-  // Each modifier's pins are a group, kept or dropped together, but for those
-  // marked alone: each of those is its own group, after the modifier's.
-  callEach(stack, "pins", (hook, params) => {
-    const pins = hook(line, ctx, params) ?? [];
-    groups.push(pins.filter((pin) => !pin.alone));
-    for (const pin of pins) if (pin.alone) groups.push([pin]);
+// A line's ctx: the paragraph's base and the line's own fields. Reading
+// lineIndex is noted in reads, reading paragraphIndex by onIndex.
+class LineContext {
+  #lineIndex;
+  #paragraphIndex;
+  #reads;
+  #onIndex;
+  constructor(base, { lineIndex, ...fields }, isLastLine, paragraphIndex, reads, onIndex) {
+    Object.assign(this, base, fields);
+    this.isLastLine = isLastLine;
+    this.#lineIndex = lineIndex;
+    this.#paragraphIndex = paragraphIndex;
+    this.#reads = reads;
+    this.#onIndex = onIndex;
+  }
+
+  get lineIndex() {
+    this.#reads.lineIndex = true;
+    return this.#lineIndex;
+  }
+
+  get paragraphIndex() {
+    this.#onIndex();
+    return this.#paragraphIndex;
+  }
+}
+
+// A tried line as align, rag and pins see it (plan-performance.md 5.8): its
+// span, natural width, its expansions' shrink and stretch, where the next
+// line starts in the text and its rag settings, but no items or
+// expansions, so the engine can make it from a line's sums without building
+// it. Reading its baseline or paragraph is noted in reads; its align is
+// asked for (alignOf) when first read.
+class LightLine {
+  #baseline;
+  #paragraph;
+  #reads;
+  #alignOf;
+  #ctx;
+  #align;
+  constructor(span, naturalWidth, shrink, stretch, endChar, baseline, paragraph, reads, alignOf, ctx) {
+    this.span = span;
+    this.naturalWidth = naturalWidth;
+    this.shrink = shrink;
+    this.stretch = stretch;
+    this.endChar = endChar;
+    this.ragZone = undefined;
+    this.ragTarget = undefined;
+    this.ragLastLine = false;
+    this.#baseline = baseline;
+    this.#paragraph = paragraph;
+    this.#reads = reads;
+    this.#alignOf = alignOf;
+    this.#ctx = ctx;
+  }
+
+  get baseline() {
+    this.#reads.baseline = true;
+    return this.#baseline;
+  }
+
+  get paragraph() {
+    this.#reads.paragraph = true;
+    return this.#paragraph;
+  }
+
+  get align() {
+    this.#align ??= this.#alignOf(this, this.#ctx);
+    return this.#align;
+  }
+}
+
+// An anchor pin on a built line, as a pin on the word space or the item it
+// holds: of those on the line, the one whose natural center is nearest the
+// share pin.near of the line's natural width, the first of equals. Null if
+// the line has none, or for another pin.
+function anchoredOn(line, pin, text) {
+  if (pin.at !== "space" && pin.at !== "letter") return null;
+  const { items, expansions } = line;
+  const spaces = pin.at === "space";
+  const letter = spaces ? "" : String(pin.letter ?? "").slice(0, 1);
+  if (!spaces && !letter) return null;
+  const normalize = (value) => (pin.matchCase ? value : value.toLowerCase());
+  const target = normalize(letter);
+  const middle = line.naturalWidth * Math.min(Math.max(Number(pin.near) || 0, 0), 1);
+  let best = -1;
+  let bestDistance = Infinity;
+  eachNaturalCenter(line, (item, expansion, center) => {
+    const matches = spaces
+      ? expansion >= 0 && expansions[expansion].count > 0 && items[expansions[expansion].after + 1].isSpace
+      : item >= 0 && items[item].char >= 0 && normalize(text[items[item].char] ?? "") === target;
+    if (!matches) return;
+    const distance = Math.abs(center - middle);
+    if (distance < bestDistance) {
+      best = spaces ? expansion : item;
+      bestDistance = distance;
+    }
   });
-  // Costs only, unless positions: the composer reads none. place() solves
-  // it again with them, once, for the line and the copies that share its
-  // solution, once it's chosen. With lineEnd hooks, which read them, every
-  // line finished is placed: those are solved with positions at once.
-  const visual = visualOf?.(line);
-  const solveWith = (withPositions) => {
-    const options = { isLastLine: ctx.isLastLine, positions: withPositions };
-    return (visual && solveVisually(line, groups, options, visual)) || solve(line, groups, options);
-  };
-  const solution = solveWith(positions);
-  let placed = null;
-  if (!positions) solution.place = () => (placed ??= solveWith(true));
-  const fits = solution.feasible && stack.every(({ modifier, params }) =>
-    !modifier.fitsLine || modifier.fitsLine(line, ctx, params));
-  return { solution, fits };
+  if (best < 0) return null;
+  const { near, letter: _letter, matchCase, ...rest } = pin;
+  return spaces ? { ...rest, at: "expansion", expansion: best } : { ...rest, at: "item", item: best };
 }
 
 // options.checkFast: a line measured on the fast path against the same line
@@ -1831,42 +2064,6 @@ function checkFast(measured, line, { solution, fits }, where) {
     throw new Error(`Fast path differs on ${key}: ${measured[key]}, solver ${general[key]}. `
       + `Paragraph ${paragraphIndex}, items ${i} to ${candidate.end} (${candidate.kind}), span ${span.x0} to ${span.x1}; `
       + `fast ${JSON.stringify(measured)}, solver ${JSON.stringify(general)}`);
-  }
-}
-
-// Glue and align, for a line about to be solved.
-function prepareLine(stack, line, ctx) {
-  callEach(stack, "glue", (hook, params) => hook(line, ctx, params));
-  line.naturalWidth = naturalWidth(line.items, line.expansions); // glue may change natural
-  line.align = 0;
-  for (const { modifier, params } of stack) {
-    const align = modifier.align?.(line, ctx, params);
-    if (align !== undefined) {
-      line.align = align;
-      break; // the earliest defined value wins, as with pins
-    }
-  }
-}
-
-// options.checkFast: a chosen line positioned on the fast path against the
-// same line solved.
-function checkPositions(fast, { solution }, where) {
-  const strip = (pins) => pins.map(({ at, x, id }) => ({ at, x, id }));
-  const flat = (parts) => parts.flatMap((list) => Array.from(list));
-  const general = {
-    xs: solution.xs, widths: solution.widths, parts: flat(solution.parts), kept: strip(solution.kept).map(({ at, x }) => ({ at, x })),
-    dropped: solution.dropped.map((pin) => pin.id), cost: solution.cost.total, fitness: solution.fitness, feasible: solution.feasible,
-  };
-  const measured = {
-    xs: Array.from(fast.xs), widths: Array.from(fast.widths), parts: flat(fast.parts), kept: strip(fast.kept).map(({ at, x }) => ({ at, x })),
-    dropped: fast.dropped.map((pin) => pin.id), cost: fast.cost.total, fitness: fast.fitness, feasible: fast.feasible,
-  };
-  const same = (a, b) => (Array.isArray(a) ? a.length === b.length && a.every((v, k) => same(v, b[k]))
-    : a && typeof a === "object" ? Object.keys(a).every((key) => same(a[key], b[key])) : Object.is(a, b));
-  for (const key of Object.keys(general)) {
-    if (same(measured[key], general[key])) continue;
-    throw new Error(`Fast path positions differ on ${key}. Paragraph ${where.paragraphIndex}, items ${where.i} to ${where.candidate.end}: `
-      + `fast ${JSON.stringify(measured[key])}, solver ${JSON.stringify(general[key])}`);
   }
 }
 

@@ -258,7 +258,6 @@ test("ctx.startChar is where the line starts in the text, in every line's hooks"
   registry["start-char"] = {
     id: "start-char",
     lineSpan(span, items, ctx) { seen.push(["lineSpan", ctx.startChar, items[0].char]); },
-    glue(line, ctx) { seen.push(["glue", ctx.startChar, line.items[0].char]); },
     lineEnd(line, ctx) { seen.push(["lineEnd", ctx.startChar, line.items[0].char]); },
     placeLine(line, ctx) { line.meta.startChar = ctx.startChar; },
     paragraphEnd(lines, ctx) { seen.push(["paragraphEnd", ctx.startChar, lines.at(-1).items[0].char]); },
@@ -429,12 +428,12 @@ test("naturalCenters: every visible item and expansion in line order, with lette
   registry["centers"] = {
     id: "centers",
     lineStart: (ctx) => (ctx.lineIndex === 1 ? { text: "x", space: 7 } : null),
-    pins(line) { seen.push(line); return []; },
+    lineEnd(line) { seen.push(line); return {}; },
   };
   const text = "aaaa  bbbb cc dd";
   for (const style of [{}, { letterSpacing: { min: -0.1, desired: 0.1, max: 0.2 }, glyphScaling: { min: 0.9, desired: 1.05, max: 1.1 } }]) {
     seen.length = 0;
-    setLines(text, { width: 70, modifiers: ["centers"], ...style });
+    setLines(text, { width: 70, composer: "paragraph", modifiers: ["centers"], ...style });
     assert.ok(seen.length > 3);
     for (const line of seen) assert.deepEqual(naturalCenters(line), naturalCentersByMaps(line));
   }

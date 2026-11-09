@@ -13,19 +13,12 @@ export default {
     lastLine: { type: "boolean", default: false, label: "Last line too" },
   },
 
-  glue(line, ctx, params) {
-    for (const e of line.expansions) applyLimits(e, { stretch: !ctx.isLastLine || params.lastLine });
+  glue(space, ctx, params) {
+    applyLimits(space, { stretch: !ctx.isLastLine || params.lastLine });
   },
 
   pins(line, ctx, params) {
     if (ctx.isLastLine && !params.lastLine) return [];
     return [{ at: "start", x: line.span.x0 }, { at: "end", x: line.span.x1 }];
-  },
-
-  // For the engine's fast path (fast.js): Justify's, without its overstretch
-  // and kashida. A last line without pins isn't stretched, so the stretch
-  // glue leaves out there doesn't change its cost.
-  fast(params) {
-    return { limits: true, pins: "edges", lastLine: params?.lastLine ? "pins" : "align" };
   },
 };

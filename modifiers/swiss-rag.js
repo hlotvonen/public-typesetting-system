@@ -30,9 +30,13 @@ export default {
     lastLine: { type: "boolean", default: false, label: "Last line too" },
   },
 
-  glue(line, ctx, params) {
+  glue(space, ctx, params) {
+    softJustify.glue(space, ctx, { lastLine: params.lastLine });
+  },
+
+  rag(line, ctx, params) {
     const band = Number.isFinite(line.ragZone) ? line.ragZone : ALONE;
-    softJustify.glue(line, ctx, { zone: patternAt(ctx, params) + band, lastLine: params.lastLine });
+    return { zone: patternAt(ctx, params) + band, lastLine: Boolean(params.lastLine) };
   },
 
   // Shrunk to end at the target, if it reaches past it and can; otherwise as
@@ -42,12 +46,7 @@ export default {
     if ((!ctx.isLastLine || params.lastLine) && params.strength > 0 && target > 0) {
       const { x0, x1 } = line.span;
       const length = x1 - x0 - target;
-      let shrink = 0;
-      for (const e of line.expansions) {
-        shrink += e.shrink;
-        for (const part of e.more ?? []) shrink += part.shrink;
-      }
-      if (line.naturalWidth > length + 1e-6 && line.naturalWidth - shrink <= length) {
+      if (line.naturalWidth > length + 1e-6 && line.naturalWidth - line.shrink <= length) {
         const start = x0 + Math.min(Math.max(line.align ?? 0, 0), 1) * target;
         return [{ at: "start", x: start, ...IF_IT_FITS }, { at: "end", x: start + length, ...IF_IT_FITS }];
       }

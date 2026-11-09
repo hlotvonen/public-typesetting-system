@@ -20,19 +20,17 @@ export default {
     frenchSpacing: { type: "boolean", default: false, label: "French spacing (no space factor)" },
   },
 
-  glue(line, ctx, params) {
-    for (const e of line.expansions) {
-      applyLimits(e);
-      if (!isWordSpace(e)) continue;
-      const { shrink, stretch } = e.limits;
-      const f = params.frenchSpacing ? 1000 : spaceFactor(ctx.text, line.items[e.after + 1].char);
-      e.stretch = stretch * f / 1000;
-      e.shrink = shrink * 1000 / f;
-      e.overstretch = true;
-      if (f >= 2000) {
-        e.natural += e.natural * params.extraSpace;
-        e.kind = "sentence";
-      }
+  glue(space, ctx, params) {
+    applyLimits(space);
+    if (!isWordSpace(space)) return;
+    const { shrink, stretch } = space.limits;
+    const f = params.frenchSpacing ? 1000 : spaceFactor(ctx.text, space.char);
+    space.stretch = stretch * f / 1000;
+    space.shrink = shrink * 1000 / f;
+    space.overstretch = true;
+    if (f >= 2000) {
+      space.natural += space.natural * params.extraSpace;
+      space.kind = "sentence";
     }
   },
 
