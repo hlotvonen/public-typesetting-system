@@ -18,11 +18,11 @@ What InDesign 21.6 did that its SDK documentation doesn't say, or says otherwise
 
 ### A composer has drop caps to do itself
 
-InDesign leaves Drop Caps to the composer: `ICompositionStyle::GetDropCapInfo` gives the settings, and nothing else happens unless the composer sets the cap. The first wax line records it with `IWaxLine::SetDropCapIndents`. `IFontInstance::GetGlyphBBox` doesn't say which way its y goes. The Adobe composers size a cap that has a character style by scaling the automatic size by the style's size over the text's (12 pt text, 2 lines, a 30 pt style: about 85 pt). Untext's drop caps, which read descents either way and took a style's size as it is, are parked on the branch `drop-caps` (plan-develop 13); on master, a paragraph with a drop cap is set as if it had none.
+InDesign leaves Drop Caps to the composer: `ICompositionStyle::GetDropCapInfo` gives the settings, and nothing else happens unless the composer sets the cap. The first wax line records it with `IWaxLine::SetDropCapIndents`. `IFontInstance::GetGlyphBBox` doesn't say which way its y goes. The Adobe composers size a cap that has a character style by scaling the automatic size by the style's size over the text's (12 pt text, 2 lines, a 30 pt style: about 85 pt). Untext's drop caps, which read descents either way and took a style's size as it is, are parked on the branch `drop-caps` (plan-develop 13); on main, a paragraph with a drop cap is set as if it had none.
 
 ### Nested styles only while asked for
 
-The compose scanner applies nested styles (Drop Caps and Nested Styles, the Drop Cap's character style) only between `IComposeScanner::StartComposingNestedStyles` and `StopComposingNestedStyles`, which are undocumented. The drop caps on the branch `drop-caps` call them around composing and rebuilding; master doesn't, so nested styles don't apply to Untext's paragraphs.
+The compose scanner applies nested styles (Drop Caps and Nested Styles, the Drop Cap's character style) only between `IComposeScanner::StartComposingNestedStyles` and `StopComposingNestedStyles`, which are undocumented. The drop caps on the branch `drop-caps` call them around composing and rebuilding; main doesn't, so nested styles don't apply to Untext's paragraphs.
 
 ### One paragraph per row, one row per wax line
 
