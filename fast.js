@@ -26,7 +26,9 @@
 //                      line gets no pins
 //   align: a           its align is a on every line (0 start, 1 end)
 // A declared effect with nothing in it is a modifier whose glue, align and
-// pins don't change what a line costs.
+// pins don't change what a line costs. Align never does: it only places a
+// line no pin holds, and a chosen line is built with its align hooks, so a
+// modifier that only aligns, whatever it reads, declares {}.
 
 import { DROPPED_PENALTY, badness, fitnessOf, raggedCost } from "./solver.js";
 import { isJoiningScript } from "./scripts.js";

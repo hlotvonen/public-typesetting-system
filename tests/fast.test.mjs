@@ -49,6 +49,11 @@ const stacks = [
   [M("center")],
   [M("justify"), M("center")],
   [M("justify"), M("short-words")],
+  [M("semi-justify")],
+  [M("semi-justify", { lastLine: true }), M("center")],
+  [M("alternate-rag")],
+  [M("short-last-right"), M("justify")],
+  [M("short-last-right", { shorter: 80 }), M("center")],
 ];
 
 function paragraphFor(seed) {
@@ -122,7 +127,9 @@ test("which stacks the fast path takes", () => {
     limits: true, overstretch: true, kashida: 0, pins: "edges", lastLine: "align", align: 0.5,
   });
   assert.ok(fastEffect(stack("justify", "short-words")), "breakPenalty alone doesn't touch the line");
-  for (const id of ["semi-justify", "alternate-rag", "space-axis", "run-in", "supported-rag", "continue-x"]) {
+  for (const id of ["semi-justify", "alternate-rag", "short-last-right"]) assert.ok(fastEffect(stack(id)), id);
+  assert.equal(fastEffect(stack("justify", "semi-justify")), null, "two modifiers that pin");
+  for (const id of ["space-axis", "run-in", "supported-rag", "continue-x", "tex-justify", "alternate-justify", "soft-justify"]) {
     assert.equal(fastEffect(stack("justify", id)), null, id);
   }
   const twice = [{ modifier: registry.justify, params: {} }, { modifier: registry.justify, params: { lastLine: true } }];
@@ -151,6 +158,23 @@ test("text wrap: rows differ, so nodes keep their rows, and the lines are the ge
   const set = (fast) => compose({ paragraphs: [{ text, style }] }, frame, { shape, hyphenate, bidi, modifiers: registry, fast })
     .lines.map((line) => [line.end, line.baseline, line.span.x0, line.cost]);
   assert.deepEqual(set(true), set(false));
+});
+
+test("modifiers that only align, by line number or the line: nodes merged, each line placed by its own number", () => {
+  const text = long(SAMPLES.english.text);
+  for (const modifiers of [
+    [M("alternate-rag", { count: "story" })],
+    [M("short-last-right"), M("semi-justify")],
+    [M("alternate-rag"), M("semi-justify")],
+  ]) {
+    const style = { font: garamond, fontSize: 12, leading: 15, composer: "paragraph", modifiers, hyphenation: { enabled: true } };
+    const set = (fast, stats) => compose({ paragraphs: [{ text, style }, { text: text.slice(0, 900), style }] }, createFrame(0, 0, 250, 1e5),
+      { shape, hyphenate, bidi, modifiers: registry, fast, stats, checkFast: fast })
+      .lines.map((line) => [line.end, line.baseline, line.cost, line.items.map((item) => item.x)]);
+    const stats = {};
+    assert.deepEqual(set(true, stats), set(false), JSON.stringify(modifiers));
+    assert.ok(stats.fast > 10 * stats.evaluated, `${stats.fast} fast, ${stats.evaluated} on the general path`);
+  }
 });
 
 function long(text) {

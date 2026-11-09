@@ -245,12 +245,26 @@ export default { ...semiJustify, id: "semi-center", name: "Semi justify, centere
 
 Or use it beside yours in the stack: put Justify first and your modifier after it, and yours only needs what's different.
 
+## Faster: `fast(params)`
+
+Untext sets a long paragraph many times faster when it can work out what each line tried costs without calling `glue`, `align` and `pins`; then they run only for the lines kept. It can when no modifier in the stack has `lineSpan`, `lineStart`, `lineEnd` or `fitsLine`, and each one with `glue`, `align` or `pins` says what they do with `fast(params)`:
+
+| Field | Means |
+| --- | --- |
+| `limits: true` | `glue` applies every expansion's limits, as `applyLimits` does |
+| `overstretch: true` | and lets word spaces stretch past them |
+| `kashida: em` | and gives kashida that limit, in ems, as Justify's Kashida does |
+| `pins: "edges"` | `pins` holds the line's start at the span's start and its end at the span's end |
+| `lastLine: "pins"` | the last line too; otherwise the last line gets no pins |
+
+Return `{}` for a modifier whose hooks don't change what a line costs. `align` never does, so one that only aligns returns `{}`, whatever it reads. Return `null` (or leave `fast` out) to have the hooks called for every line tried. At most one modifier in a stack may pin. Untext doesn't check a declaration while it sets text: one that isn't exactly what the hooks do sets the text wrongly. Justify, Semi justify, Center, Alternate rag and Short last line to end declare theirs. Demo only, for now.
+
 ## Rules
 
 - **Same input, same output.** Untext calls hooks many times, in any order, for lines it may not keep, and again when the text is set again. No randomness, no clocks, no counters or caches kept between calls in the file. What carries over goes through `lineState` and `state`.
 - **No browser or system.** Hooks run in plain JavaScript: no DOM, no `fetch`, no files, no timers.
 - **Change only what the hook is for.** `glue` may change expansions' `natural`, `shrink`, `stretch`, `more`, `priority`, `overstretch` and `kind`, and set `line.ragZone` and `line.ragTarget`; `placeLine` may write `line.meta` and items' `baselineShift`; `lineSpan` and `styleRuns` return new spans and runs. The other hooks only read what they're given and return something.
-- **Be quick.** `glue`, `align`, `pins` and `breakPenalty` run for every line tried, several per line set, each time the text is set again (in InDesign, as you drag a frame). A loop over the line's expansions is fine; searching the whole paragraph's text on every call isn't. Don't work something out twice for one line: `align` runs before `pins`, and a line a pin holds doesn't use `align` at all. A `paragraphEnd` result that changes makes InDesign set the paragraphs after it again, so return only what later paragraphs need (`{}` when they need nothing).
+- **Be quick.** `glue`, `align`, `pins` and `breakPenalty` run for every line tried (`glue`, `align` and `pins` only for lines kept, with `fast`), several per line set, each time the text is set again (in InDesign, as you drag a frame). A loop over the line's expansions is fine; searching the whole paragraph's text on every call isn't. Don't work something out twice for one line: `align` runs before `pins`, and a line a pin holds doesn't use `align` at all. A `paragraphEnd` result that changes makes InDesign set the paragraphs after it again, so return only what later paragraphs need (`{}` when they need nothing).
 - **Errors.** In InDesign, a hook that throws is skipped (and logged once), and one that runs for more than a second is stopped. In the demo, the error shows in place of the text.
 
 ## When something's wrong

@@ -21,4 +21,9 @@ export default {
     const width = line.span.x1 - line.span.x0;
     return line.naturalWidth < (params.shorter / 100) * width ? 1 : 0;
   },
+
+  // For the engine's fast path (fast.js): align doesn't change a line's cost.
+  fast() {
+    return {};
+  },
 };

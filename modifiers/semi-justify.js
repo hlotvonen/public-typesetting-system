@@ -21,4 +21,11 @@ export default {
     if (ctx.isLastLine && !params.lastLine) return [];
     return [{ at: "start", x: line.span.x0 }, { at: "end", x: line.span.x1 }];
   },
+
+  // For the engine's fast path (fast.js): Justify's, without its overstretch
+  // and kashida. A last line without pins isn't stretched, so the stretch
+  // glue leaves out there doesn't change its cost.
+  fast(params) {
+    return { limits: true, pins: "edges", lastLine: params?.lastLine ? "pins" : "align" };
+  },
 };

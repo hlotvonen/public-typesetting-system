@@ -20,6 +20,13 @@ export default {
     return odd ? 0 : 1;
   },
 
+  // For the engine's fast path (fast.js): align doesn't change a line's cost,
+  // so lines from other line numbers may share it; the line's own number
+  // places it when it's built.
+  fast() {
+    return {};
+  },
+
   // Across paragraphs, carries whether an odd number of lines came before:
   // only that, so a paragraph that gains two lines changes nothing after it,
   // and InDesign needn't set the paragraphs after it again. Per paragraph,
