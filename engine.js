@@ -275,7 +275,7 @@ export function compose(story, frame, options) {
     const { widths, fast } = cache.remember(`widths|${breaksKey}|${spacing}|${JSON.stringify(effect)}`, () => ({
       widths: naturalWidths(items, style, spaceWidth),
       fast: effect && fastLines({
-        items, style, spaceWidth, kashidaAt, levels: bidiLevels?.levels ?? null, level: bidiLevels?.level ?? 0,
+        items, text: paragraph.text, style, spaceWidth, kashidaAt, levels: bidiLevels?.levels ?? null, level: bidiLevels?.level ?? 0,
         letters: usesLetterSpacing(style), glyphs: usesGlyphExpansions(style),
       }, effect),
     }));
@@ -557,11 +557,13 @@ export function compose(story, frame, options) {
       });
       const make = () => makeLine(paragraphIndex, items, i, candidate, slot.baseline, setup.span, style, spaceWidth, setup.lead, endHeight, kashidaAt);
       const line = make();
+      // With an axis, set as on the general path, from its hooks.
       const solution = watched([line], ["glue", "align", "pins"], () => {
+        if (!fast.solves) return evaluateLine(stack, line, ctx, visualOf).solution;
         prepareLine(stack, line, ctx);
         return fast.solution(line, { ...entry, isLastLine: candidate.end === items.length });
       });
-      if (options.checkFast) checkPositions(solution, evaluateLine(stack, make(), ctx, visualOf), { paragraphIndex, i, candidate });
+      if (options.checkFast && fast.solves) checkPositions(solution, evaluateLine(stack, make(), ctx, visualOf), { paragraphIndex, i, candidate });
       applySolution(line, solution, penalty);
       if (stats) stats.built++;
       Object.assign(entry, { line, ctx, solution, fast: false });

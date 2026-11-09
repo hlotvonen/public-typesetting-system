@@ -70,6 +70,7 @@ for (const composer of ["paragraph", "single-line"]) {
 }
 cases.push(["english, paragraph, justify + alternate-rag", english, { composer: "paragraph", modifiers: [M("justify"), M("alternate-rag")] }]);
 cases.push(["english, paragraph, semi-justify + short last line to end", english, { composer: "paragraph", modifiers: [M("short-last-right"), M("semi-justify")] }]);
+cases.push(["english, paragraph, justify + space axis", english, { composer: "paragraph", modifiers: [M("justify"), M("space-axis")] }]);
 
 // Best of `runs`, after one run to warm up, in ms.
 function time(run) {

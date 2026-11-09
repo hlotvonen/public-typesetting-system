@@ -54,6 +54,13 @@ const stacks = [
   [M("alternate-rag")],
   [M("short-last-right"), M("justify")],
   [M("short-last-right", { shorter: 80 }), M("center")],
+  [M("justify"), M("space-axis")],
+  [M("space-axis", { position: 30 })],
+  [M("justify", { lastLine: true }), M("space-axis", { position: 70 }), M("short-words")],
+  [M("semi-justify"), M("space-axis")],
+  [M("justify"), M("letter-axis")],
+  [M("letter-axis", { letter: "E", matchCase: true, position: 40 })],
+  [M("justify", { kashida: 2 }), M("letter-axis", { letter: "\u0644" })], // lam, which kashida may stretch before
 ];
 
 function paragraphFor(seed) {
@@ -121,15 +128,18 @@ test("the fast path and the general path choose the same lines", () => {
 });
 
 test("which stacks the fast path takes", () => {
-  const stack = (...ids) => ids.map((id) => ({ modifier: registry[id], params: {} }));
+  const defaults = (id) => Object.fromEntries(Object.entries(registry[id].params ?? {}).map(([key, param]) => [key, param.default]));
+  const stack = (...ids) => ids.map((id) => ({ modifier: registry[id], params: defaults(id) }));
   assert.ok(fastEffect(stack()));
   assert.deepEqual(fastEffect(stack("justify", "center")), {
-    limits: true, overstretch: true, kashida: 0, pins: "edges", lastLine: "align", align: 0.5,
+    limits: true, overstretch: true, kashida: 0, pins: "edges", lastLine: "align", align: 0.5, axis: null,
   });
   assert.ok(fastEffect(stack("justify", "short-words")), "breakPenalty alone doesn't touch the line");
-  for (const id of ["semi-justify", "alternate-rag", "short-last-right"]) assert.ok(fastEffect(stack(id)), id);
+  for (const id of ["semi-justify", "alternate-rag", "short-last-right", "space-axis", "letter-axis"]) assert.ok(fastEffect(stack(id)), id);
   assert.equal(fastEffect(stack("justify", "semi-justify")), null, "two modifiers that pin");
-  for (const id of ["space-axis", "run-in", "supported-rag", "continue-x", "tex-justify", "alternate-justify", "soft-justify"]) {
+  assert.equal(fastEffect(stack("space-axis", "letter-axis")), null, "two axes");
+  assert.deepEqual(fastEffect(stack("justify", "space-axis")).axis, { at: 0.5, letter: null, matchCase: false });
+  for (const id of ["mesostic", "run-in", "supported-rag", "continue-x", "tex-justify", "alternate-justify", "soft-justify"]) {
     assert.equal(fastEffect(stack("justify", id)), null, id);
   }
   const twice = [{ modifier: registry.justify, params: {} }, { modifier: registry.justify, params: { lastLine: true } }];
@@ -181,3 +191,13 @@ function long(text) {
   const joined = text.split("\n").filter(Boolean).join(" ");
   return `${joined} ${joined} ${joined}`;
 }
+
+test("an axis between two word spaces equally near it: the same line as the general path's", () => {
+  // Three words alike: their two spaces stand either side of the middle.
+  // Nearly equal ones are left to the general path, whose sums decide.
+  const style = { font: garamond, fontSize: 12, leading: 15, composer: "paragraph", modifiers: [M("justify"), M("space-axis")] };
+  const stats = {};
+  const set = (fast) => compose({ paragraphs: [{ text: "mum mum mum", style }] }, createFrame(0, 0, 300, 100),
+    { shape, bidi, modifiers: registry, fast, stats, checkFast: fast }).lines.map((line) => line.items.map((item) => item.x));
+  assert.deepEqual(set(true), set(false));
+});

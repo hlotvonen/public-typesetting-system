@@ -1,4 +1,4 @@
-import { AXIS_POSITION, axisOf, eachNaturalCenter } from "./util.js";
+import { AXIS_POSITION, axisFraction, axisOf, eachNaturalCenter } from "./util.js";
 
 // Like space axis, but the anchor is a letter: the occurrence nearest the
 // axis position's share of each line (at natural spacing) is pinned, by its
@@ -23,6 +23,13 @@ export default {
   // A line its pin holds doesn't use align, so it needn't know whether it has one.
   align(line, ctx, params) {
     return axisOf(line, params).fraction;
+  },
+
+  // For the engine's fast path (fast.js): pins the letter to the axis, as
+  // pins does; without a letter, only aligns.
+  fast(params) {
+    const letter = params.letter.slice(0, 1);
+    return letter ? { axis: axisFraction(params), letter, matchCase: Boolean(params.matchCase) } : {};
   },
 };
 

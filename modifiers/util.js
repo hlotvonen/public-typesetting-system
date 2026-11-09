@@ -95,9 +95,14 @@ export const AXIS_POSITION = {
   type: "number", default: 50, min: 0, max: 100, step: 1, label: "Axis position (%)",
 };
 
+// The share of the span the axis is at.
+export function axisFraction(params) {
+  return Math.min(Math.max(params.position ?? 50, 0), 100) / 100;
+}
+
 // The axis's x in the line's span, and the fraction it stands for.
 export function axisOf(line, params) {
-  const fraction = Math.min(Math.max(params.position ?? 50, 0), 100) / 100;
+  const fraction = axisFraction(params);
   return { fraction, x: line.span.x0 + fraction * (line.span.x1 - line.span.x0) };
 }
 

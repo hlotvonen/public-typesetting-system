@@ -25,6 +25,13 @@
 //   lastLine: "pins"   on the last line too; "align" (or left out): the last
 //                      line gets no pins
 //   align: a           its align is a on every line (0 start, 1 end)
+//   axis: f            its pins hold one anchor of the line, required, at
+//                      the share f of the span: the anchor whose natural
+//                      center is nearest that share of the line's natural
+//                      width (Space axis, Letter axis); the line is then
+//                      two segments, either side of it
+//   letter, matchCase  the anchors: items with this letter, matching case
+//                      or not; without letter, each run of word spaces
 // A declared effect with nothing in it is a modifier whose glue, align and
 // pins don't change what a line costs. Align never does: it only places a
 // line no pin holds, and a chosen line is built with its align hooks, so a
@@ -41,10 +48,10 @@ const LINE_HOOKS = ["fitsLine", "lineSpan", "lineStart", "lineEnd"];
 
 // The stack's effect on its lines, or null if the engine can't work it out:
 // a modifier with a hook it can't read, a declaration of null, or more than
-// one modifier that pins. Later kashida limits win, as later glue does; the
-// earliest align wins, as in evaluateLine.
+// one modifier that pins the edges or an axis. Later kashida limits win, as
+// later glue does; the earliest align wins, as in evaluateLine.
 export function fastEffect(stack) {
-  const effect = { limits: false, overstretch: false, kashida: 0, pins: null, lastLine: "align", align: undefined };
+  const effect = { limits: false, overstretch: false, kashida: 0, pins: null, lastLine: "align", align: undefined, axis: null };
   for (const { modifier, params } of stack) {
     if (LINE_HOOKS.some((name) => modifier[name])) return null;
     if (typeof modifier.fast !== "function") {
@@ -62,6 +69,10 @@ export function fastEffect(stack) {
       effect.lastLine = declared.lastLine === "pins" ? "pins" : "align";
     }
     if (effect.align === undefined && declared.align !== undefined) effect.align = declared.align;
+    if (declared.axis !== undefined) {
+      if (effect.axis || !(declared.axis >= 0 && declared.axis <= 1)) return null;
+      effect.axis = { at: declared.axis, letter: declared.letter ?? null, matchCase: Boolean(declared.matchCase) };
+    }
   }
   return effect;
 }
@@ -86,11 +97,13 @@ function partsOf(natural, count, parts) {
 // cost, fitness, feasible, dropped, ascent, leading } for the line from item i
 // to the candidate in a span `width` wide, or null for a line the general
 // path must evaluate: one whose text runs both ways, or that the arithmetic
-// here can't be sure of. setting: { items, style, spaceWidth, kashidaAt,
-// levels, level, letters, glyphs } as the engine has them; letters and glyphs
-// whether the paragraph has letter-spacing and glyph expansions.
+// here can't be sure of. setting: { items, text, style, spaceWidth,
+// kashidaAt, levels, level, letters, glyphs } as the engine has them; letters
+// and glyphs whether the paragraph has letter-spacing and glyph expansions.
+// solves: whether solution() positions chosen lines; not with an axis,
+// whose chosen lines the engine sets with their hooks and the solver.
 export function fastLines(setting, effect) {
-  const { items, style, spaceWidth, kashidaAt, levels, level, letters, glyphs } = setting;
+  const { items, text, style, spaceWidth, kashidaAt, levels, level, letters, glyphs } = setting;
   const n = items.length;
   const { limits } = effect;
 
@@ -249,6 +262,18 @@ export function fastLines(setting, effect) {
       return Math.max(tables[k][from], tables[k][to - (1 << k)]);
     };
   };
+  // With an axis, the items a line may pin to it, and the next one from p.
+  const { axis } = effect;
+  const nextAnchor = new Int32Array(n + 2).fill(n);
+  if (axis) {
+    const normalize = (value) => (axis.matchCase ? value : value.toLowerCase());
+    const target = axis.letter === null ? null : normalize(axis.letter);
+    for (let p = n - 1; p >= 0; p--) {
+      const anchor = target === null ? runEnd[p] >= 0
+        : !space[p] && items[p].char >= 0 && normalize(text[items[p].char] ?? "") === target;
+      nextAnchor[p] = anchor ? p : nextAnchor[p + 1];
+    }
+  }
   const ascentOver = highest(ascent);
   const leadingOver = highest(leading);
   const between = (sums, from, to) => (to > from ? sums[to] - sums[from] : 0);
@@ -309,15 +334,114 @@ export function fastLines(setting, effect) {
     const stretch = spaceStretch + between(letterStretches, i, end - 1) + between(glyphStretches, i, end)
       + between(kashidaStretches, i + 1, last) + (tail ? tail.stretch : 0);
     const soft = effect.overstretch && between(runCount, ...runs) > 0;
+    const height = {
+      ascent: Math.max(ascentOver(i, end), tail ? tail.ascent : -Infinity),
+      leading: Math.max(leadingOver(i, end), tail ? tail.leading : -Infinity),
+    };
+    if (axis) {
+      const anchored = measureAxis({ i, end, first, last, natural, glue, shrink, stretch, runs }, spanWidth, isLastLine);
+      if (anchored === null) return null;
+      if (anchored) return { ...anchored, ...height };
+    }
     const decided = decide({ natural, glue, shrink, stretch, soft }, spanWidth, pinned(isLastLine));
     // Stretch past the limits that nothing can take: the solver gives up
     // on it (shares) in a way not worth working out here.
     if (decided.held && decided.diff >= EPSILON && soft && !(spaceStretch > 0) && !(spaceNatural > 0)) return null;
     return {
       cost: costOf(decided, decided.diff, spanWidth, isLastLine), fitness: fitnessOf([decided.segment(decided.diff)]),
-      feasible: decided.feasible, dropped: decided.dropped,
-      ascent: Math.max(ascentOver(i, end), tail ? tail.ascent : -Infinity),
-      leading: Math.max(leadingOver(i, end), tail ? tail.leading : -Infinity),
+      feasible: decided.feasible, dropped: decided.dropped, ...height,
+    };
+  };
+
+  // A line with an axis, as solve sets it: the anchor whose natural center
+  // is nearest the axis's share of the natural width, the first of equals,
+  // pinned at that share of the span (required); the edges, if pinned, as
+  // a group kept only if both sides fit. Without the required pin, as a
+  // line no pin holds. Returns undefined for a line without an anchor (as
+  // without the axis), null for one to leave to the general path: anchors
+  // too near equally near to be sure which the solver's sums pick, or a
+  // side that must stretch without stretch, which solve gives up on.
+  const measureAxis = ({ i, end, first, last, natural, glue, shrink, stretch, runs }, spanWidth, isLastLine) => {
+    const spaces = axis.letter === null;
+    const from = spaces ? first + 1 : i;
+    const to = spaces ? last : end;
+    // Where item p starts at natural widths, from the line's first item;
+    // the anchor's own natural width, half of it on either side.
+    const startOf = (p) => between(base, i, p) - between(runWidth, first + 1, p) + between(runNaturals, first + 1, p)
+      + between(letterNaturals, i, p);
+    const glyphAt = (p) => !Number.isNaN(glyphNatural[p]);
+    const ownOf = (p) => (spaces ? runNatural[p] : glyphAt(p) ? glyphNatural[p] : width[p]);
+    const middle = natural * axis.at;
+    let best = -1;
+    let bestDistance = Infinity;
+    let next = Infinity;
+    for (let p = nextAnchor[from]; p < to; p = nextAnchor[p + 1]) {
+      const distance = Math.abs(startOf(p) + ownOf(p) / 2 - middle);
+      if (distance < bestDistance) {
+        next = bestDistance;
+        bestDistance = distance;
+        best = p;
+      } else if (distance < next) {
+        next = distance;
+      }
+    }
+    if (best < 0) return undefined;
+    if (next - bestDistance < 1e-9) return null;
+
+    // The two sides: what's before the anchor, what's after, half of the
+    // anchor's expansion (a run of word spaces, or a glyph's own) in each.
+    const a = best;
+    const half = spaces ? { natural: runNatural[a] / 2, shrink: runShrink[a] / 2, stretch: runStretch[a] / 2 }
+      : glyphAt(a) ? { natural: glyphNatural[a] / 2, shrink: glyphShrink[a] / 2, stretch: glyphStretch[a] / 2 }
+        : { natural: 0, shrink: 0, stretch: 0 };
+    const left = {
+      natural: startOf(a) + ownOf(a) / 2,
+      glue: between(runNaturals, first + 1, a) + between(letterNaturals, i, a) + between(glyphNaturals, i, a) + half.natural,
+      shrink: between(runShrinks, first + 1, a) + between(letterShrinks, i, a) + between(glyphShrinks, i, a) + half.shrink,
+      stretch: between(runStretches, first + 1, a) + between(letterStretches, i, a) + between(glyphStretches, i, a)
+        + between(kashidaStretches, i + 1, a + 1) + half.stretch,
+    };
+    const right = {
+      natural: natural - left.natural, glue: glue - left.glue, shrink: shrink - left.shrink, stretch: stretch - left.stretch,
+    };
+    const runsBefore = between(runCount, first + 1, a);
+    left.soft = effect.overstretch && runsBefore + (spaces ? 1 : 0) > 0;
+    right.soft = effect.overstretch && between(runCount, ...runs) - runsBefore > 0;
+
+    const x = axis.at * spanWidth;
+    const feasible = x - (left.natural - left.shrink) >= -EPSILON && x + (right.natural - right.shrink) <= spanWidth + EPSILON;
+    if (!feasible) {
+      const decided = decide({ natural, glue, shrink, stretch, soft: false }, spanWidth, false);
+      return {
+        cost: costOf(decided, decided.diff, spanWidth, isLastLine), fitness: fitnessOf([decided.segment(decided.diff)]),
+        feasible: false, dropped: false,
+      };
+    }
+    const fits = (side, length) => length >= side.natural - side.shrink - EPSILON
+      && length <= (side.soft ? Infinity : side.natural + side.stretch) + EPSILON;
+    const edges = pinned(isLastLine);
+    const held = edges && fits(left, x) && fits(right, spanWidth - x);
+    let leftDiff;
+    let rightDiff;
+    let unused = 0;
+    if (held) {
+      leftDiff = x - left.natural;
+      rightDiff = spanWidth - x - right.natural;
+    } else {
+      leftDiff = -Math.max(0, Math.min(left.natural - x, left.shrink));
+      rightDiff = -Math.max(0, Math.min(x + right.natural - spanWidth, right.shrink));
+      unused = Math.max(x - (left.natural + leftDiff), 0) + Math.max(spanWidth - x - (right.natural + rightDiff), 0);
+    }
+    const segments = [];
+    for (const [side, diff] of [[left, leftDiff], [right, rightDiff]]) {
+      if ((diff >= EPSILON && !(side.stretch > EPSILON)) || (diff <= -EPSILON && !(side.shrink > EPSILON))) return null;
+      segments.push({ glue: side.glue, shrink: side.shrink, stretch: side.stretch, diff: Math.abs(diff) < EPSILON ? 0 : diff });
+    }
+    const dropped = edges && !held;
+    const ragged = isLastLine || spanWidth <= 0 ? 0 : raggedCost(unused, spanWidth, undefined, undefined);
+    return {
+      cost: badness(segments[0]) + badness(segments[1]) + ragged + (dropped ? DROPPED_PENALTY : 0),
+      fitness: fitnessOf(segments), feasible: true, dropped,
     };
   };
 
@@ -340,7 +464,7 @@ export function fastLines(setting, effect) {
     };
   };
 
-  return { measure, solution };
+  return { measure, solution, solves: !axis };
 }
 
 // What solve decides for a line set as one segment, from its sums:

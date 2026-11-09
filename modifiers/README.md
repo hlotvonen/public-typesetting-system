@@ -256,8 +256,10 @@ Untext sets a long paragraph many times faster when it can work out what each li
 | `kashida: em` | and gives kashida that limit, in ems, as Justify's Kashida does |
 | `pins: "edges"` | `pins` holds the line's start at the span's start and its end at the span's end |
 | `lastLine: "pins"` | the last line too; otherwise the last line gets no pins |
+| `axis: f` | `pins` holds one anchor of the line, required, at the share `f` of the span (0 to 1): the anchor whose center, at natural spacing, is nearest that share of the line's natural width, the first of equals |
+| `letter`, `matchCase` | with `axis`, the anchors are the items with this letter; without, each run of word spaces |
 
-Return `{}` for a modifier whose hooks don't change what a line costs. `align` never does, so one that only aligns returns `{}`, whatever it reads. Return `null` (or leave `fast` out) to have the hooks called for every line tried. At most one modifier in a stack may pin. Untext doesn't check a declaration while it sets text: one that isn't exactly what the hooks do sets the text wrongly. Justify, Semi justify, Center, Alternate rag and Short last line to end declare theirs. Demo only, for now.
+Return `{}` for a modifier whose hooks don't change what a line costs. `align` never does, so one that only aligns returns `{}`, whatever it reads. Return `null` (or leave `fast` out) to have the hooks called for every line tried. At most one modifier in a stack may pin the edges, and one an axis. Untext doesn't check a declaration while it sets text: one that isn't exactly what the hooks do sets the text wrongly. Justify, Semi justify, Center, Alternate rag, Short last line to end, Space axis and Letter axis declare theirs. With an axis, the lines kept are set with the hooks, as without `fast`. Demo only, for now.
 
 ## Rules
 

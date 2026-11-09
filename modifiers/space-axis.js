@@ -1,4 +1,4 @@
-import { AXIS_POSITION, axisOf, eachNaturalCenter, isWordSpace } from "./util.js";
+import { AXIS_POSITION, axisFraction, axisOf, eachNaturalCenter, isWordSpace } from "./util.js";
 
 // Pins a word space of each line to an axis, so those spaces stack into a
 // straight vertical river. The axis runs at the position's share of the span
@@ -21,6 +21,12 @@ export default {
   // A line its pin holds doesn't use align, so it needn't know whether it has one.
   align(line, ctx, params) {
     return axisOf(line, params).fraction;
+  },
+
+  // For the engine's fast path (fast.js): pins a run of word spaces to the
+  // axis, as pins does.
+  fast(params) {
+    return { axis: axisFraction(params) };
   },
 };
 
