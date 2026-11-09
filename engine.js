@@ -102,10 +102,8 @@ export const AUTO_LEADING = 1.2;
 
 const EPSILON = 1e-6;
 
-// A line state no lineEnd gave, and the pins a fast path line dropped, as
-// the paragraph composer asks only how many.
+// A line state no lineEnd gave.
 const NO_LINE_STATE = Object.freeze({});
-const DROPPED_PINS = Object.freeze([{ id: "start" }, { id: "end" }]);
 
 export function compose(story, frame, options) {
   const { shape, hyphenate, bidi = null, modifiers = {} } = options;
@@ -324,74 +322,77 @@ export function compose(story, frame, options) {
       // its first item. If it turns out taller, its space is asked for again
       // with its own height and it's fitted again, as InDesign does.
       const cache = new Map();
+      // An entry: the line (null until built, on the fast path) and its
+      // solution, what the composers read of them (cost, fitness, dropped:
+      // whether pins were dropped, fits, allowed, penalty), where it goes
+      // (slot, setup) and its context (null on the fast path until built,
+      // unless breakPenalty hooks need it).
       const fit = (candidate, setup) => {
         const { slot, span, lead } = setup;
         const isLastLine = candidate.end === items.length;
         const sharing = !evaluated.off;
         const key = sharing && `${setup.key}|${stateKey}`;
+        const contextOf = () => ({ ...base, lineState, lineIndex, startChar, span, isLastLine });
         const same = sharing && evaluated.lines.get(candidate)?.get(key);
         if (same) {
           if (stats) stats.copied++;
-          const ctx = { ...base, lineState, lineIndex, startChar, span, isLastLine };
+          const { entry: was } = same;
           const line = same.line && copyLine(same.line, slot.baseline, span, deepCopies);
           return {
-            i, line, ctx, slot, setup, solution: same.solution, fits: same.fits, allowed: same.allowed, penalty: same.penalty,
-            candidate, next: null, height: same.height, fast: !line,
+            i, line, ctx: line ? contextOf() : null, lineState, lineIndex, slot, setup, solution: was.solution,
+            cost: was.cost, fitness: was.fitness, dropped: was.dropped, fits: was.fits, allowed: was.allowed, penalty: was.penalty,
+            candidate, next: null, height: was.height, fast: was.fast,
           };
         }
         // Evaluated afresh, noting whether hooks read the line's number or
         // baseline: if they don't, other nodes at this break may share it.
-        // On the fast path, without building it.
-        // On the fast path only breakPenalty hooks see the context.
-        const reads = { lineIndex: false, baseline: false };
-        const ctx = { ...base, lineState, lineIndex, startChar, span, isLastLine };
+        // On the fast path, without building it; only breakPenalty hooks
+        // see the context there.
         const measured = fast && lead.items.length === 0 && !(lead.space > 0)
           ? fast.measure(i, candidate, span.x1 - span.x0, isLastLine) : null;
-        const watched = sharing && (!measured || penalizes);
-        if (watched) watch(ctx, "lineIndex", lineIndex, reads);
+        const reads = { lineIndex: false, baseline: false };
+        const ctx = !measured || penalizes ? contextOf() : null;
+        if (sharing && ctx) watch(ctx, "lineIndex", lineIndex, reads);
         let line = null;
-        let solution;
+        let solution = null;
         let fits;
-        let height;
         if (measured) {
           if (stats) stats.fast++;
-          solution = {
-            feasible: measured.feasible, cost: { total: measured.cost }, fitness: measured.fitness,
-            dropped: measured.dropped ? DROPPED_PINS : [],
-          };
           fits = measured.feasible;
-          height = { ascent: measured.ascent, leading: measured.leading };
           if (options.checkFast) {
             const general = makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight, kashidaAt);
-            const checked = evaluateLine(stack, general, { ...base, lineState, lineIndex, startChar, span, isLastLine }, visualOf);
-            checkFast(measured, general, checked, { paragraphIndex, i, candidate, span });
+            checkFast(measured, general, evaluateLine(stack, general, contextOf(), visualOf), { paragraphIndex, i, candidate, span });
           }
         } else {
           if (stats) stats.evaluated++;
           line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight, kashidaAt);
           if (sharing) watch(line, "baseline", slot.baseline, reads);
           ({ solution, fits } = evaluateLine(stack, line, ctx, visualOf));
-          height = { ascent: line.ascent, leading: line.leading };
         }
         let penalty = candidate.penalty;
         callEach(stack, "breakPenalty", (hook, params) => {
           penalty += hook(candidate, ctx, params) ?? 0;
         });
-        const allowed = penalty < FORBIDDEN;
+        const entry = {
+          i, line, ctx, lineState, lineIndex, slot, setup, solution,
+          cost: measured ? measured.cost : solution.cost.total,
+          fitness: measured ? measured.fitness : solution.fitness,
+          dropped: measured ? measured.dropped : solution.dropped.length > 0,
+          fits, allowed: penalty < FORBIDDEN, penalty, candidate, next: null,
+          height: measured ?? { ascent: line.ascent, leading: line.leading }, fast: Boolean(measured),
+        };
         if (sharing) {
           if (line) settle(line, "baseline", reads);
-          if (watched) settle(ctx, "lineIndex", reads);
+          if (ctx) settle(ctx, "lineIndex", reads);
           if (reads.lineIndex || reads.baseline) {
             evaluated.off = true; // hooks read them: no sharing in this paragraph
             evaluated.lines.clear();
           } else {
             if (!evaluated.lines.has(candidate)) evaluated.lines.set(candidate, new Map());
-            evaluated.lines.get(candidate).set(key, {
-              line: line && copyLine(line, line.baseline, span, deepCopies), solution, fits, allowed, penalty, height,
-            });
+            evaluated.lines.get(candidate).set(key, { entry, line: line && copyLine(line, line.baseline, span, deepCopies) });
           }
         }
-        return { i, line, ctx, slot, setup, solution, fits, allowed, penalty, candidate, next: null, height, fast: !line };
+        return entry;
       };
       const first = i < items.length ? heightOf(items[i]) : endHeight;
       const evaluate = (candidate) => {
@@ -430,18 +431,29 @@ export function compose(story, frame, options) {
       return entry.next;
     };
 
-    const composer = { items, candidates, style, lineFrom, finish, start, stats };
+    // Whether a line's cost is the same on every row and from every line
+    // number but the first, so the paragraph composer may merge nodes that
+    // differ only in those: on the fast path, in a frame whose rows all have
+    // the same spans, while no hook reads a line's number or baseline.
+    const rowsAlike = Boolean(fast) && paragraphFrame.uniform === true;
+    const composer = {
+      items, candidates, style, lineFrom, finish, start, stats, rowsAlike, sharing: () => !evaluated.off,
+    };
     const entries = (style.composer === "paragraph" && items.length > 0 && composeParagraph(composer))
       || composeSingleLines(composer);
 
     // A line chosen on the fast path, built and solved for its positions.
     const build = (entry) => {
-      const { i, candidate, slot, setup, ctx, penalty } = entry;
+      const { i, candidate, slot, setup, penalty } = entry;
+      const ctx = entry.ctx ?? {
+        ...base, lineState: entry.lineState, lineIndex: entry.lineIndex, startChar: i < items.length ? items[i].char : paragraph.text.length,
+        span: setup.span, isLastLine: candidate.end === items.length,
+      };
       const line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, setup.span, style, spaceWidth, setup.lead, endHeight, kashidaAt);
       const { solution } = evaluateLine(stack, line, ctx, visualOf);
       applySolution(line, solution, penalty);
       if (stats) stats.built++;
-      Object.assign(entry, { line, solution, fast: false });
+      Object.assign(entry, { line, ctx, solution, fast: false });
     };
 
     const paragraphLines = [];
@@ -725,7 +737,7 @@ function bestLine({ ends, guess, evaluate }) {
   const chosen = evaluate(ends[best]);
   const before = allowedBelow(best - 1);
   const previous = before >= 0 ? evaluate(ends[before]) : null;
-  const total = (entry) => entry.solution.cost.total + entry.penalty;
+  const total = (entry) => entry.cost + entry.penalty;
   return previous && total(previous) < total(chosen) ? previous : chosen;
 }
 
@@ -733,11 +745,16 @@ function bestLine({ ends, guess, evaluate }) {
 // TeX. Finds the breaks with the least total demerits over the paragraph.
 // Nodes are breaks reached with a given line number, hyphen run, fitness,
 // line state and row, since all of them change what the next line can be.
-// Returns the chosen tentative lines, or null to fall back to the single-line
-// composer.
-function composeParagraph({ items, candidates, style, lineFrom, finish, start: cursor, stats }) {
+// When the rows are alike (rowsAlike, in compose) the line number and row
+// change nothing, so nodes are only breaks, hyphen runs, fitness and line
+// state, as TeX's, and the chosen lines are placed again at the end. If a
+// hook turns out to read a line's number or baseline after all, it starts
+// again without. Returns the chosen tentative lines, or null to fall back to
+// the single-line composer.
+function composeParagraph(composer, alike = composer.rowsAlike) {
+  const { items, candidates, style, lineFrom, finish, start: cursor, stats } = composer;
   const start = {
-    i: 0, lineIndex: 0, lineState: Object.freeze({}), hyphens: 0, fitness: 1, cursor,
+    i: 0, lineIndex: 0, lineState: NO_LINE_STATE, hyphens: 0, fitness: 1, cursor,
     demerits: 0, previous: null, entry: null,
   };
   const nodes = new Map([[0, new Map([["", start]])]]); // position → key → node
@@ -748,7 +765,8 @@ function composeParagraph({ items, candidates, style, lineFrom, finish, start: c
   const shared = new Map();
   const linesAt = (node) => {
     const blocked = limit > 0 && node.hyphens >= limit;
-    const key = `${node.i}|${node.lineIndex}|${blocked}|${cursorKey(node.cursor)}|${keyOfState(node.lineState)}`;
+    const key = alike ? `${node.i}|${blocked}|${keyOfState(node.lineState)}`
+      : `${node.i}|${node.lineIndex}|${blocked}|${cursorKey(node.cursor)}|${keyOfState(node.lineState)}`;
     if (!shared.has(key)) {
       const setup = lineFrom(node, node.cursor);
       shared.set(key, linesFrom(setup, style.tolerance));
@@ -774,8 +792,8 @@ function composeParagraph({ items, candidates, style, lineFrom, finish, start: c
       for (const entry of linesAt(node)) {
         const lineState = finish(entry);
         const hyphen = entry.candidate.kind === "hyphen";
-        const { fitness } = entry.solution;
-        let demerits = (LINE_PENALTY + entry.solution.cost.total) ** 2
+        const { fitness } = entry;
+        let demerits = (LINE_PENALTY + entry.cost) ** 2
           + Math.sign(entry.penalty) * entry.penalty ** 2;
         if (hyphen && node.hyphens > 0) demerits += DOUBLE_HYPHEN_DEMERITS;
         if (entry.candidate.end === items.length && node.hyphens > 0) demerits += FINAL_HYPHEN_DEMERITS;
@@ -792,7 +810,8 @@ function composeParagraph({ items, candidates, style, lineFrom, finish, start: c
           previous: node,
           entry,
         };
-        const key = `${next.lineIndex}|${next.hyphens}|${fitness}|${cursorKey(next.cursor)}|${keyOfState(lineState)}`;
+        const key = alike ? `${next.hyphens}|${fitness}|${keyOfState(lineState)}`
+          : `${next.lineIndex}|${next.hyphens}|${fitness}|${cursorKey(next.cursor)}|${keyOfState(lineState)}`;
         if (!nodes.has(next.i)) nodes.set(next.i, new Map());
         const there = nodes.get(next.i);
         if (!there.has(key) || next.demerits < there.get(key).demerits) there.set(key, next);
@@ -800,6 +819,7 @@ function composeParagraph({ items, candidates, style, lineFrom, finish, start: c
     }
   }
 
+  if (alike && !composer.sharing()) return composeParagraph(composer, false);
   let best = null;
   for (const node of nodes.get(items.length)?.values() ?? []) {
     if (!best || node.demerits < best.demerits) best = node;
@@ -807,6 +827,28 @@ function composeParagraph({ items, candidates, style, lineFrom, finish, start: c
   if (!best) return null;
   const entries = [];
   for (let node = best; node.entry; node = node.previous) entries.unshift(node.entry);
+  return alike ? placedAgain(composer, entries) ?? composeParagraph(composer, false) : entries;
+}
+
+// The lines a paragraph composer with merged nodes chose, each evaluated
+// again after the one before it, at its own line number and row, as they
+// were found from other nodes' rows. Null if one comes out different, which
+// rows alike rule out.
+function placedAgain({ lineFrom, finish, start }, chosen) {
+  const entries = [];
+  let at = { i: 0, lineIndex: 0, lineState: NO_LINE_STATE, hyphens: 0 };
+  let cursor = start;
+  for (const was of chosen) {
+    const entry = lineFrom(at, cursor).evaluate(was.candidate);
+    if (entry.cost !== was.cost || entry.penalty !== was.penalty || entry.fits !== was.fits) return null;
+    if (was.overflow) entry.overflow = true;
+    entries.push(entry);
+    cursor = afterSlot(entry.slot);
+    at = {
+      i: entry.candidate.end, lineIndex: at.lineIndex + 1, lineState: finish(entry),
+      hyphens: entry.candidate.kind === "hyphen" ? at.hyphens + 1 : 0,
+    };
+  }
   return entries;
 }
 
@@ -835,10 +877,10 @@ function linesFrom({ ends, guess, evaluate }, tolerance) {
     if (!entry.fits) break;
     if (!entry.allowed) continue;
     allowed++;
-    const cost = entry.solution.cost.total;
-    if (entry.solution.dropped.length > 0 && fitting.some((longer) => longer.solution.cost.total <= cost)) continue;
+    const { cost } = entry;
+    if (entry.dropped && fitting.some((longer) => longer.cost <= cost)) continue;
     fitting.push(entry);
-    if (entry.solution.cost.total <= tolerance) accepted.push(entry);
+    if (cost <= tolerance) accepted.push(entry);
     else if (accepted.length > 0) break; // shorter lines only get looser
   }
   if (accepted.length > 0) return accepted;
@@ -926,6 +968,9 @@ function usableSpans(frame, spans, style) {
 export function createFrame(x, y, width, height, { wraps = [], side = "both" } = {}) {
   return {
     x, y, width, height, wraps, side,
+    // Every row has the same spans: the paragraph composer may then merge
+    // nodes on different rows (composeParagraph).
+    uniform: wraps.length === 0,
     // The spans free of wrap objects across the band [top, top + bandHeight],
     // left to right.
     getSpans(top, bandHeight) {
