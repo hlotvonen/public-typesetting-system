@@ -194,7 +194,15 @@ export function compose(story, frame, options) {
       return measured.get(text);
     };
     const nextText = story.paragraphs[paragraphIndex + 1]?.text ?? null;
-    const base = { paragraphIndex, text: paragraph.text, nextText, style, frame: paragraphFrame, state, measure };
+    // Hooks' contexts: base and more, with ctx.paragraphIndex. While the
+    // paragraph may be kept, reading that, or a line's paragraph, is watched:
+    // one whose hooks read neither is kept for any index (readsIndex).
+    const tracks = cache.keeps;
+    let readsIndex = false;
+    const indexed = (ctx) => (tracks
+      ? Object.defineProperty(ctx, "paragraphIndex", { get() { readsIndex = true; return paragraphIndex; }, enumerable: true, configurable: true })
+      : Object.assign(ctx, { paragraphIndex }));
+    const base = { text: paragraph.text, nextText, style, frame: paragraphFrame, state, measure };
 
     // The paragraph's text with its script runs and bidi levels.
     const info = { text: paragraph.text, scripts, levels: bidiLevels?.levels ?? null, direction };
@@ -204,7 +212,7 @@ export function compose(story, frame, options) {
     // runs before it, covering the text, as copies.
     let givenRuns = withFallbacks(info, coverRuns(paragraph.text, paragraph.runs, style), style.fallbackFonts ?? []);
     callEach(stack, "styleRuns", (hook, params) => {
-      givenRuns = coverRuns(paragraph.text, hook(givenRuns.map((run) => ({ ...run })), base, params) ?? givenRuns, style);
+      givenRuns = coverRuns(paragraph.text, hook(givenRuns.map((run) => ({ ...run })), indexed({ ...base }), params) ?? givenRuns, style);
     });
     const runs = givenRuns.map(resolveRun);
     // The items, from the cache if what shaping reads is as it was: the text
@@ -239,7 +247,7 @@ export function compose(story, frame, options) {
     const endHeight = {
       ascent: endRun.font.ascender * endRun.fontSize, descent: -endRun.font.descender * endRun.fontSize, leading: endRun.leading,
     };
-    const paragraphCtx = { ...base, lineState: Object.freeze({}), lineIndex: 0, startChar: 0, isLastLine: false, span: null };
+    const paragraphCtx = indexed({ ...base, lineState: Object.freeze({}), lineIndex: 0, startChar: 0, isLastLine: false, span: null });
     // Tentative lines evaluated from one break, by candidate, then by span,
     // lead and line state, so the paragraph composer evaluates each once
     // rather than once a node: nodes there that differ in line number or row
@@ -302,11 +310,11 @@ export function compose(story, frame, options) {
     const startKey = shifts ? `moved ${JSON.stringify({ ...start, baseline: null })}` : JSON.stringify(start);
     const paragraphKey = cache.keeps && [
       "paragraph", breaksKey, spacing, styleKey(style, cache), stack.map(({ modifier, params }) => `${cache.id(modifier)}:${JSON.stringify(params)}`).join(";"),
-      frameKey, startKey, JSON.stringify(state), paragraphIndex, nextText,
+      frameKey, startKey, JSON.stringify(state), nextText,
     ].join("\n");
     const kept = paragraphKey && cache.recall(paragraphKey);
     const by = kept && shifts ? start.baseline - kept.baseline : 0;
-    if (kept && (by === 0 || (!kept.readsBaseline
+    if (kept && (kept.paragraphIndex === paragraphIndex || !kept.readsIndex) && (by === 0 || (!kept.readsBaseline
       && kept.lines.every((line) => oversetAt(line.baseline + by, line, frame) === Boolean(line.meta.overset))))) {
       if (stats) {
         stats.reused++;
@@ -315,6 +323,7 @@ export function compose(story, frame, options) {
       for (const line of kept.lines) {
         const copy = copyComposed(line);
         copy.baseline += by;
+        copy.paragraph = paragraphIndex;
         lines.push(copy);
       }
       state = kept.state;
@@ -323,16 +332,24 @@ export function compose(story, frame, options) {
       return;
     }
     // Whether a hook read or set a line's baseline, while its lines may be
-    // moved later: call() with subjects' baselines watched, if the stack has
-    // any of those hooks. A watched line is slower to read after.
+    // moved later, or its paragraph: call() with subjects' baselines and
+    // paragraphs watched, if the stack has any of those hooks. A watched
+    // line is slower to read after.
     let readsBaseline = false;
     const watched = (subjects, hooks, call) => {
-      if (!shifts || !stack.some(({ modifier }) => hooks.some((name) => modifier[name]))) return call();
-      const reads = { baseline: false };
-      for (const line of subjects) watch(line, "baseline", line.baseline, reads);
+      if (!tracks || !stack.some(({ modifier }) => hooks.some((name) => modifier[name]))) return call();
+      const reads = { baseline: false, paragraph: false };
+      for (const line of subjects) {
+        if (shifts) watch(line, "baseline", line.baseline, reads);
+        watch(line, "paragraph", line.paragraph, reads);
+      }
       const result = call();
-      for (const line of subjects) settle(line, "baseline", reads);
+      for (const line of subjects) {
+        if (shifts) settle(line, "baseline", reads);
+        settle(line, "paragraph", reads);
+      }
       if (reads.baseline) readsBaseline = true;
+      if (reads.paragraph) readsIndex = true;
       return result;
     };
 
@@ -362,7 +379,7 @@ export function compose(story, frame, options) {
         let remaining = null;
         callEach(stack, "lineSpan", (hook, params) => {
           remaining ??= items.slice(i);
-          span = hook(span, remaining, { ...base, lineState, lineIndex, startChar, span }, params) ?? span;
+          span = hook(span, remaining, indexed({ ...base, lineState, lineIndex, startChar, span }), params) ?? span;
         });
 
         // Text a modifier sets at the start of the line, such as a paragraph
@@ -370,7 +387,7 @@ export function compose(story, frame, options) {
         // earliest defined wins.
         let lineStart = null;
         for (const { modifier, params } of stack) {
-          lineStart = modifier.lineStart?.({ ...base, lineState, lineIndex, startChar, span }, params) ?? null;
+          lineStart = modifier.lineStart?.(indexed({ ...base, lineState, lineIndex, startChar, span }), params) ?? null;
           if (lineStart) break;
         }
         const lead = {
@@ -412,7 +429,7 @@ export function compose(story, frame, options) {
         const isLastLine = candidate.end === items.length;
         const sharing = !evaluated.off;
         const key = sharing && `${setup.key}|${stateKey}`;
-        const contextOf = () => ({ ...base, lineState, lineIndex, startChar, span, isLastLine });
+        const contextOf = () => indexed({ ...base, lineState, lineIndex, startChar, span, isLastLine });
         const same = sharing && evaluated.lines.get(candidate)?.get(key);
         if (same) {
           if (stats) stats.copied++;
@@ -430,7 +447,7 @@ export function compose(story, frame, options) {
         // building it; only breakPenalty hooks see the context there.
         const measured = fast && lead.items.length === 0 && !(lead.space > 0)
           ? fast.measure(i, candidate, span.x1 - span.x0, isLastLine) : null;
-        const reads = { lineIndex: false, baseline: false };
+        const reads = { lineIndex: false, baseline: false, paragraph: false };
         const ctx = !measured || penalizes ? contextOf() : null;
         if (sharing && ctx) watch(ctx, "lineIndex", lineIndex, reads);
         let line = null;
@@ -447,6 +464,7 @@ export function compose(story, frame, options) {
           if (stats) stats.evaluated++;
           line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight, kashidaAt);
           if (sharing || shifts) watch(line, "baseline", slot.baseline, reads);
+          if (tracks) watch(line, "paragraph", paragraphIndex, reads);
           ({ solution, fits } = evaluateLine(stack, line, ctx, visualOf));
         }
         let penalty = candidate.penalty;
@@ -464,6 +482,10 @@ export function compose(story, frame, options) {
         if (line && (sharing || shifts)) {
           settle(line, "baseline", reads);
           if (reads.baseline) readsBaseline = true;
+        }
+        if (line && tracks) {
+          settle(line, "paragraph", reads);
+          if (reads.paragraph) readsIndex = true;
         }
         if (sharing) {
           if (ctx) settle(ctx, "lineIndex", reads);
@@ -529,10 +551,10 @@ export function compose(story, frame, options) {
     // its pins and cost are the ones measured.
     const build = (entry) => {
       const { i, candidate, slot, setup, penalty } = entry;
-      const ctx = entry.ctx ?? {
+      const ctx = entry.ctx ?? indexed({
         ...base, lineState: entry.lineState, lineIndex: entry.lineIndex, startChar: i < items.length ? items[i].char : paragraph.text.length,
         span: setup.span, isLastLine: candidate.end === items.length,
-      };
+      });
       const make = () => makeLine(paragraphIndex, items, i, candidate, slot.baseline, setup.span, style, spaceWidth, setup.lead, endHeight, kashidaAt);
       const line = make();
       const solution = watched([line], ["glue", "align", "pins"], () => {
@@ -560,10 +582,10 @@ export function compose(story, frame, options) {
     lastSlot = last.slot;
     cursor = afterSlot(last.slot);
 
-    const ctx = {
+    const ctx = indexed({
       ...base, lineState: last.next, lineIndex: paragraphLines.length - 1, startChar: last.ctx.startChar, isLastLine: true,
       span: last.line.span,
-    };
+    });
     const results = [];
     watched(paragraphLines, ["paragraphEnd"], () => callEach(stack, "paragraphEnd", (hook, params) =>
       results.push(hook(paragraphLines, ctx, params) ?? {})));
@@ -575,7 +597,9 @@ export function compose(story, frame, options) {
       if (rtl) flipLine(line, axis);
     }
     if (paragraphKey) {
-      cache.keep(paragraphKey, { lines: paragraphLines.map(copyComposed), state, cursor, lastSlot, baseline: start.baseline, readsBaseline });
+      cache.keep(paragraphKey, {
+        lines: paragraphLines.map(copyComposed), state, cursor, lastSlot, baseline: start.baseline, readsBaseline, paragraphIndex, readsIndex,
+      });
     }
   });
 

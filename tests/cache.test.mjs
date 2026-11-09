@@ -273,3 +273,27 @@ test("not moved: around a wrap, at the story's start, over the frame's end; run-
   moves({ ...englishStyle, leading: "auto" });
   moves({ ...englishStyle, modifiers: [M("justify"), M("run-in")] });
 });
+
+test("a new paragraph: those after it reused, at their new index, unless a hook reads it", () => {
+  const inserted = [english[0], "", ...english.slice(1)];
+  const counts = (style, modifiers = registry) => {
+    const cache = {};
+    reusedIn(story(english, style), cache, modifiers);
+    const stats = {};
+    reusedIn(story(inserted, style), cache, modifiers, stats);
+    return stats;
+  };
+  const plain = counts(englishStyle);
+  assert.equal(plain.reused, english.length - 1, "all but the one before it, which sees the new one's text");
+  assert.equal(plain.moved, english.length - 1);
+  // Aligned by the paragraph's index: in the context, on the line, as it's
+  // evaluated and as it's placed.
+  const odd = { id: "odd", align: (line, ctx) => (ctx.paragraphIndex % 2 ? 1 : 0) };
+  const shifted = { id: "shifted", placeLine: (line) => { line.meta.index = line.paragraph; } };
+  const marked = { id: "marked", paragraphEnd: (lines) => ({ seen: lines[0].paragraph >= 0 }) }; // read, but the same for any
+  const glued = { id: "glued", glue: (line) => { line.meta.odd = line.paragraph % 2 === 1; } };
+  for (const hook of [odd, shifted, marked, glued]) {
+    const stats = counts({ ...englishStyle, modifiers: [M("justify"), M(hook.id)] }, { ...registry, [hook.id]: hook });
+    assert.equal(stats.reused, 0, hook.id);
+  }
+});
