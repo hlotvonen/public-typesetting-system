@@ -1614,12 +1614,13 @@ function prepareLine(stack, line, ctx) {
 // same line solved.
 function checkPositions(fast, { solution }, where) {
   const strip = (pins) => pins.map(({ at, x, id }) => ({ at, x, id }));
+  const flat = (parts) => parts.flatMap((list) => Array.from(list));
   const general = {
-    xs: solution.xs, widths: solution.widths, parts: solution.parts.flat(), kept: strip(solution.kept).map(({ at, x }) => ({ at, x })),
+    xs: solution.xs, widths: solution.widths, parts: flat(solution.parts), kept: strip(solution.kept).map(({ at, x }) => ({ at, x })),
     dropped: solution.dropped.map((pin) => pin.id), cost: solution.cost.total, fitness: solution.fitness, feasible: solution.feasible,
   };
   const measured = {
-    xs: fast.xs, widths: fast.widths, parts: fast.parts.flat(), kept: strip(fast.kept).map(({ at, x }) => ({ at, x })),
+    xs: Array.from(fast.xs), widths: Array.from(fast.widths), parts: flat(fast.parts), kept: strip(fast.kept).map(({ at, x }) => ({ at, x })),
     dropped: fast.dropped.map((pin) => pin.id), cost: fast.cost.total, fitness: fast.fitness, feasible: fast.feasible,
   };
   const same = (a, b) => (Array.isArray(a) ? a.length === b.length && a.every((v, k) => same(v, b[k]))

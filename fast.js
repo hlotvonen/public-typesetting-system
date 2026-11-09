@@ -355,10 +355,17 @@ export function fastLines(setting, effect) {
 // otherwise, as a line no pin holds, at line.align. Each step is the
 // solver's, in its order, so the positions are its own bit for bit:
 // modelOf's parts, segment's sums, distribute and shares, walk and spread.
+// Parts are kept flat, expansion by expansion, part by part.
 function layoutWhole(line, held) {
   const { items, expansions, span } = line;
   const count = expansions.length;
-  const parts = [];
+  const first = new Int32Array(count + 1); // each expansion's first part
+  for (let i = 0; i < count; i++) first[i + 1] = first[i] + 1 + (expansions[i].more?.length ?? 0);
+  const total = first[count];
+  const owner = new Int32Array(total);
+  const priority = new Float64Array(total);
+  const partShrink = new Float64Array(total);
+  const partStretch = new Float64Array(total);
   const stretchOf = new Float64Array(count);
   let glue = 0;
   let shrink = 0;
@@ -366,14 +373,21 @@ function layoutWhole(line, held) {
   for (let i = 0; i < count; i++) {
     const e = expansions[i];
     let room = e.count > 0 ? Math.max(e.natural, 0) : Infinity;
-    const list = [{ priority: e.priority ?? 0, shrink: e.shrink, stretch: e.stretch }, ...(e.more ?? [])].map((part) => {
+    let shrinkOf = 0;
+    let k = first[i];
+    const add = (part) => {
       const s = Math.min(Math.max(part.shrink ?? 0, 0), room);
       room -= s;
-      return { priority: part.priority ?? 0, shrink: s, stretch: Math.max(part.stretch ?? 0, 0) };
-    });
-    parts.push(list);
-    const shrinkOf = list.reduce((sum, part) => sum + part.shrink, 0);
-    stretchOf[i] = list.reduce((sum, part) => sum + part.stretch, 0);
+      owner[k] = i;
+      priority[k] = part.priority ?? 0;
+      partShrink[k] = s;
+      partStretch[k] = Math.max(part.stretch ?? 0, 0);
+      shrinkOf += s;
+      stretchOf[i] += partStretch[k];
+      k++;
+    };
+    add({ priority: e.priority, shrink: e.shrink, stretch: e.stretch });
+    for (const part of e.more ?? []) add(part);
     glue += e.natural;
     shrink += shrinkOf;
     stretch += stretchOf[i];
@@ -394,91 +408,110 @@ function layoutWhole(line, held) {
   // distribute and shares.
   const left = new Float64Array(count);
   const right = new Float64Array(count);
-  const deltas = parts.map((list) => list.map(() => 0));
+  const deltas = new Float64Array(total);
   if (Math.abs(diff) >= EPSILON) {
-    const shared = sharesOf(expansions, parts, stretchOf, stretch, diff);
-    for (const { i, p, delta } of shared ?? []) {
-      deltas[i][p] += delta;
-      left[i] += delta / 2;
-      right[i] += delta / 2;
+    const shared = sharesOf({ expansions, first, owner, priority, partShrink, partStretch, stretchOf, stretch }, diff);
+    if (shared) {
+      for (let k = 0; k < total; k++) {
+        const delta = shared[k];
+        deltas[k] += delta;
+        left[owner[k]] += delta / 2;
+        right[owner[k]] += delta / 2;
+      }
     }
   }
-  const widths = expansions.map((e, i) => e.natural + left[i] + right[i]);
+  const widths = new Float64Array(count);
+  for (let i = 0; i < count; i++) widths[i] = expansions[i].natural + left[i] + right[i];
 
-  // walk, from 0 at the line's first item, then shifted onto the start.
-  const byAfter = new Map();
-  expansions.forEach((e, i) => {
-    if (!byAfter.has(e.after)) byAfter.set(e.after, []);
-    byAfter.get(e.after).push(i);
-  });
-  for (const list of byAfter.values()) list.sort((a, b) => expansions[a].count - expansions[b].count);
+  // walk, from 0 at the line's first item, then shifted onto the start:
+  // expansions after each item, those holding fewer items first.
+  const order = Array.from({ length: count }, (_, i) => i)
+    .sort((a, b) => expansions[a].after - expansions[b].after || expansions[a].count - expansions[b].count);
   const inside = new Int32Array(items.length).fill(-1);
-  expansions.forEach((e, i) => {
+  for (let i = 0; i < count; i++) {
+    const e = expansions[i];
     for (let j = 1; j <= e.count; j++) inside[e.after + j] = i;
-  });
-  const rel = [];
+  }
+  const xs = new Float64Array(items.length);
   let x = 0;
+  let next = 0;
   for (let k = -1; k < items.length; k++) {
     if (k >= 0 && inside[k] < 0) {
-      rel[k] = x;
+      xs[k] = x;
       x += items[k].width;
     }
-    for (const i of byAfter.get(k) ?? []) {
-      const { after, count: held } = expansions[i];
-      let total = 0;
-      for (let j = 1; j <= held; j++) total += items[after + j].width;
-      for (let j = 1; j <= held; j++) {
-        rel[after + j] = x;
-        x += total > 0 ? widths[i] * items[after + j].width / total : widths[i] / held;
+    for (; next < count && expansions[order[next]].after === k; next++) {
+      const i = order[next];
+      const { after, count: holds } = expansions[i];
+      let sum = 0;
+      for (let j = 1; j <= holds; j++) sum += items[after + j].width;
+      for (let j = 1; j <= holds; j++) {
+        xs[after + j] = x;
+        x += sum > 0 ? widths[i] * items[after + j].width / sum : widths[i] / holds;
       }
-      if (held === 0) x += widths[i];
+      if (holds === 0) x += widths[i];
     }
   }
   const shift = x0 - 0;
-  return { xs: rel.map((value) => value + shift), widths, parts: deltas };
+  for (let k = 0; k < items.length; k++) xs[k] += shift;
+  const parts = [];
+  for (let i = 0; i < count; i++) parts.push(deltas.subarray(first[i], first[i + 1]));
+  return { xs, widths, parts };
 }
 
 // shares (solver.js) for the whole line: how `diff` is shared among the
-// expansions' parts, [{ i, p, delta }], or null if none can take it.
-function sharesOf(expansions, parts, stretchOf, stretch, diff) {
-  const list = [];
-  parts.forEach((partsOfOne, i) => partsOfOne.forEach((part, p) => {
-    list.push({ i, p, priority: part.priority, shrink: part.shrink * 1, stretch: part.stretch * 1, delta: 0 });
-  }));
-  const share = (some, weights, amount) => {
-    const total = weights.reduce((sum, w) => sum + w, 0);
-    if (total <= 0) return false;
-    some.forEach((part, n) => { part.delta += amount * weights[n] / total; });
+// expansions' parts, a delta for each part, or null if none can take it.
+// Lower priorities first, each level in proportion to its parts' shrink or
+// stretch; past them, as solve goes past them.
+function sharesOf({ expansions, owner, priority, partShrink, partStretch, stretchOf, stretch }, diff) {
+  const total = owner.length;
+  const delta = new Float64Array(total);
+  // Shares amount among the parts `in` takes, by weight; false if their
+  // weights come to nothing.
+  const share = (within, weight, amount) => {
+    let sum = 0;
+    for (let k = 0; k < total; k++) if (within(k)) sum += weight(k);
+    if (sum <= 0) return false;
+    for (let k = 0; k < total; k++) if (within(k)) delta[k] += amount * weight(k) / sum;
     return true;
   };
-  const byPriority = (amountOf) => {
+  const byPriority = (amount) => {
     let remaining = diff;
-    const priorities = [...new Set(list.map((part) => part.priority))].sort((a, b) => a - b);
-    for (const priority of priorities) {
+    const priorities = [...new Set(priority)].sort((a, b) => a - b);
+    for (const level of priorities) {
       if (Math.abs(remaining) < EPSILON) break;
-      const level = list.filter((part) => part.priority === priority);
-      const capacity = level.reduce((sum, part) => sum + amountOf(part), 0);
+      let capacity = 0;
+      for (let k = 0; k < total; k++) if (priority[k] === level) capacity += amount[k];
       const take = Math.sign(remaining) * Math.min(Math.abs(remaining), capacity);
-      if (take !== 0 && share(level, level.map(amountOf), take)) remaining -= take;
+      if (take !== 0 && share((k) => priority[k] === level, (k) => amount[k], take)) remaining -= take;
     }
     return remaining;
   };
+  const all = () => true;
+  const naturalOf = (k) => expansions[owner[k]].natural * 1;
   if (diff < 0) {
-    const remaining = byPriority((part) => part.shrink);
-    if (Math.abs(remaining) > EPSILON) share(list, list.map((part) => part.shrink), remaining);
+    const remaining = byPriority(partShrink);
+    if (Math.abs(remaining) > EPSILON) share(all, (k) => partShrink[k], remaining);
   } else if (stretch === Infinity) {
-    const infinite = list.filter((part) => part.stretch === Infinity);
-    const natural = infinite.map((part) => expansions[part.i].natural * 1);
-    if (!share(infinite, natural.some((w) => w > 0) ? natural : infinite.map(() => 1), diff)) return null;
+    const infinite = (k) => partStretch[k] === Infinity;
+    let some = false;
+    for (let k = 0; k < total; k++) if (infinite(k) && naturalOf(k) > 0) some = true;
+    if (!share(infinite, some ? naturalOf : () => 1, diff)) return null;
   } else {
-    const remaining = byPriority((part) => part.stretch);
+    const remaining = byPriority(partStretch);
     if (remaining > EPSILON) {
-      const soft = list.filter((part) => part.p === 0 && expansions[part.i].overstretch);
-      const target = soft.length > 0 ? soft : list;
-      const weights = target.map((part) => stretchOf[part.i] * 1);
-      const natural = target.map((part) => expansions[part.i].natural * 1);
-      if (!share(target, weights.some((w) => w > 0) ? weights : natural, remaining)) return null;
+      const firstPart = new Uint8Array(total);
+      for (let k = 0; k < total; k++) firstPart[k] = k === 0 || owner[k - 1] !== owner[k] ? 1 : 0;
+      const soft = (k) => firstPart[k] === 1 && Boolean(expansions[owner[k]].overstretch);
+      let anySoft = false;
+      for (let k = 0; k < total; k++) if (soft(k)) anySoft = true;
+      const target = anySoft ? soft : all;
+      const stretchWeight = (k) => stretchOf[owner[k]] * 1;
+      let some = false;
+      for (let k = 0; k < total; k++) if (target(k) && stretchWeight(k) > 0) some = true;
+      if (!share(target, some ? stretchWeight : naturalOf, remaining)) return null;
     }
   }
-  return list.some((part) => part.delta !== 0) ? list : null;
+  for (let k = 0; k < total; k++) if (delta[k] !== 0) return delta;
+  return null;
 }
