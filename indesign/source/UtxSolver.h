@@ -71,7 +71,7 @@ struct UtxSolverItem
 /** One way an expansion may change, after its primary one. */
 struct UtxExpansionPart
 {
-	int priority = 0;
+	double priority = 0.0;
 	double shrink = 0.0;
 	double stretch = 0.0;
 };
@@ -102,11 +102,18 @@ struct UtxExpansion
 	double natural = 0.0;
 	double shrink = 0.0;
 	double stretch = 0.0;
-	int priority = 0;
+	double priority = 0.0;
 	std::vector<UtxExpansionPart> more;
 	/** May stretch past its stretch, as TeX's glue does. */
 	bool overstretch = false;
 	UtxExpansionLimits limits;
+	/** Where it is in the paragraph's text: the character after it, as
+		glue sees it (space.char); -1 before a hyphen or lead. The engine
+		sets it; the solver doesn't read it. */
+	int charIndex = -1;
+	/** A letter gap's unit, the space width of the letter before it, as
+		glue sees it (space.unit); 0 for others. The solver doesn't read it. */
+	double unit = 0.0;
 	/** A kashida's letter's size in points, which a modifier gives it a
 		limit in ems by (Justify's Kashida); 0 for others. The solver doesn't read it. */
 	double em = 0.0;
@@ -115,11 +122,20 @@ struct UtxExpansion
 /** A point of the line pinned to an x. */
 struct UtxPin
 {
-	enum At { kStart, kEnd, kExpansion, kItem };
+	/** kSpace and kLetter are anchors, as modifiers give them: the engine
+		turns each into a pin on the word space or item it holds
+		(UtxEvaluateLine); the solver holds neither. */
+	enum At { kStart, kEnd, kExpansion, kItem, kSpace, kLetter };
 
 	At at = kStart;
 	/** The expansion or item, for kExpansion and kItem. */
 	int index = 0;
+	/** For an anchor: the share of the line's natural width whose nearest
+		word space, or letter, it holds. */
+	double near = 0.0;
+	/** For kLetter: the letter, and whether its case must match. */
+	char16_t letter = 0;
+	bool matchCase = false;
 	double x = 0.0;
 	bool required = false;
 	/** What dropping its group costs, the highest in the group: NaN for
@@ -151,13 +167,13 @@ struct UtxSolverLine
 	/** Where a line no pin holds goes: 0 at the span's start, 1 at its end. */
 	double align = 0.0;
 	/** Points of room it may leave unused at the usual ragged cost, as a
-		modifier's glue set line.ragZone; NaN if none did. */
+		modifier's rag gave it; NaN if none did. */
 	double ragZone = std::numeric_limits<double>::quiet_NaN();
-	/** Points of room it should leave, as a modifier's glue set
-		line.ragTarget; NaN if none did. */
+	/** Points of room it should leave, as a modifier's rag gave it; NaN
+		if none did. */
 	double ragTarget = std::numeric_limits<double>::quiet_NaN();
 	/** Whether a paragraph's last line has the ragged cost too, as a
-		modifier's glue set line.ragLastLine. */
+		modifier's rag gave it (lastLine). */
 	bool ragLastLine = false;
 	/** Items at its start that a modifier set (LineStart), not the text's;
 		the solver doesn't read it. */

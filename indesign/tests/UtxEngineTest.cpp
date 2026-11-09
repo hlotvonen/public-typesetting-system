@@ -81,7 +81,7 @@ namespace
 	public:
 		const char* GetID() const override { return "alternate-by-index"; }
 
-		bool Align(const UtxSolverLine& line, const UtxLineContext& ctx, double* align) const override
+		bool Align(const UtxLightLine& line, const UtxLineContext& ctx, double* align) const override
 		{
 			*align = ctx.lineIndex % 2 == 0 ? 0 : 1;
 			return true;
@@ -122,12 +122,9 @@ namespace
 	public:
 		const char* GetID() const override { return "loose"; }
 
-		void Glue(UtxSolverLine& line, const UtxLineContext& ctx) const override
+		void Glue(UtxExpansion& space, const UtxLineContext& ctx) const override
 		{
-			for (UtxExpansion& e : line.expansions)
-			{
-				e.stretch = 4 * e.natural;
-			}
+			space.stretch = 4 * space.natural;
 		}
 	};
 
@@ -140,7 +137,7 @@ namespace
 
 		const char* GetID() const override { return "pin-item"; }
 
-		void Pins(const UtxSolverLine& line, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups) const override
+		void Pins(const UtxLightLine& line, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups) const override
 		{
 			UtxPin pin;
 			pin.at = UtxPin::kItem;
@@ -159,7 +156,7 @@ namespace
 	public:
 		const char* GetID() const override { return "count-by-state"; }
 
-		bool Align(const UtxSolverLine& line, const UtxLineContext& ctx, double* align) const override
+		bool Align(const UtxLightLine& line, const UtxLineContext& ctx, double* align) const override
 		{
 			*align = Count(ctx) % 2 == 0 ? 0 : 1;
 			return true;

@@ -273,6 +273,29 @@ int main(int argc, char** argv)
 		Near(left.xs[2] + 2.5, 25);
 	});
 
+	Test("letter axis: an anchor on the letter, which the engine holds as a pin on its item", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		// "ab cd ef" at natural spacing: d centered at 40 of 70.
+		const UtxSolution s = Set(Scripted(host, {"letter-axis"}, "{\"letter\": \"D\"}"), u"ab cd ef", false, 100).solution;
+		Ok(s.feasible && s.kept.size() == 1 && s.kept[0].at == UtxPin::kItem && s.kept[0].index == 4 && s.kept[0].required, "d, its case folded");
+		Near(s.xs[4] + 5, 50);
+		const UtxSolution none = Set(Scripted(host, {"letter-axis"}, "{\"letter\": \"D\", \"matchCase\": true}"), u"ab cd ef", false, 100).solution;
+		Ok(none.kept.empty(), "no D: no pin");
+	});
+
+	Test("sentence justify's fallback: other spaces stretch only on a line without a sentence end", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		const UtxModifierStack stack = Scripted(host, {"sentence-justify"}, "{\"fallback\": \"justify\"}");
+		const UtxSolution sentence = Set(stack, u"ab. cd ef", false, 100).solution;
+		NearAll(sentence.widths, {25, 5});
+		const UtxSolution none = Set(stack, u"ab cd ef", false, 100).solution;
+		NearAll(none.widths, {20, 20});
+	});
+
 	Test("bind short words: forbids a break after a one-letter word", []
 	{
 		const std::shared_ptr<UtxScriptHost> host = Host();
@@ -576,7 +599,7 @@ int main(int argc, char** argv)
 			{"mine.js", "import { applyLimits } from \"untext/util.js\";\n"
 						"import { half } from \"./helper.js\";\n"
 						"export default { id: \"mine\", name: \"Mine\",\n"
-						"  glue(line) { for (const e of line.expansions) applyLimits(e); },\n"
+						"  glue(space) { applyLimits(space); },\n"
 						"  pins(line) { return [{ at: \"start\", x: line.span.x0 }, { at: \"end\", x: line.span.x1 - half(0) }]; } };\n"},
 			{"helper.js", "export function half(x) { return x / 2; }\n"},
 			{"taken.js", "export default { id: \"justify\" };\n"},
@@ -585,6 +608,11 @@ int main(int argc, char** argv)
 			{"later.js", "export default { id: \"later\", fitsLine() { return true; } };\n"},
 			{"escape.js", "import x from \"../outside.js\";\nexport default { id: \"escape\" };\n"},
 			{"zed.js", "export default { id: \"zed\", align() { return 1; } };\n"},
+			{"zone.js", "export default { id: \"zone\",\n"
+						"  glue(space, ctx) { if (\"lineIndex\" in ctx || \"span\" in ctx) throw new Error(\"a line in glue's ctx\");\n"
+						"    space.stretch = space.char === 2 ? 1 : 0; },\n"
+						"  rag(line) { return { zone: 7 }; },\n"
+						"  pins(line) { return [{ at: \"end\", x: line.span.x0 + line.ragZone + line.naturalWidth + line.stretch }]; } };\n"},
 			{"notes.txt", "not a modifier"},
 		});
 		messages.clear();
@@ -593,7 +621,7 @@ int main(int argc, char** argv)
 		Ok(host != nullptr, "load: " + error);
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 24 && ids[22] == "mine" && ids[23] == "zed", "the built-in ones, then the user's, by file name");
+		Ok(ids.size() == 25 && ids[22] == "mine" && ids[23] == "zed" && ids[24] == "zone", "the built-in ones, then the user's, by file name");
 		const auto logged = [](const std::string& file, const std::string& why)
 		{
 			for (const std::string& message : messages)
@@ -618,6 +646,14 @@ int main(int argc, char** argv)
 		const UtxEvaluation evaluation = Set(stack, u"aa bb cc", false, 72.0);
 		Ok(evaluation.fits && evaluation.solution.kept.size() == 2, "pinned");
 		Near(evaluation.solution.xs.back() + 10.0, 72.0, "the last item ends at the span's end");
+		// glue on each space, knowing only where it is; rag's zone on the line pins see.
+		messages.clear();
+		const UtxEvaluation zoned = Set(Scripted(host, {"zone"}), u"aa bb cc", false, 100.0);
+		Ok(messages.empty(), "glue's ctx has no line");
+		Ok(zoned.line.expansions.size() == 2 && zoned.line.expansions[0].stretch == 1 && zoned.line.expansions[1].stretch == 0,
+		   "space.char, the space's own");
+		Near(zoned.line.ragZone, 7, "the zone");
+		Near(zoned.solution.xs.back() + 10.0, 7 + 70 + 1, "the end where pins put it");
 		std::string info;
 		Ok(host->Describe("mine", info) && info.find("\"Mine\"") != std::string::npos, "described: " + info);
 	});

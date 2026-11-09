@@ -36,7 +36,7 @@ namespace
 	const size_t kStackLimit = 256 * 1024;
 
 	/** The demo's hooks the engine doesn't call yet (plan.md): a modifier
-		with one is left out. It calls glue, align, pins, breakPenalty,
+		with one is left out. It calls glue, rag, align, pins, breakPenalty,
 		lineEnd, lineSpan, lineStart, firstBaseline, placeLine, paragraphEnd,
 		styleRuns and direction. */
 	const char* const kHooksToCome[] = {"paragraphStart", "fitsLine"};
@@ -98,6 +98,12 @@ globalThis.untext = {
   },
   call(id, hook, ...args) {
     return byId.get(id)[hook](...args);
+  },
+  // A modifier's glue on each of a line's spaces (GlueEach), with a ctx of
+  // what's the same on every line.
+  glueEach(modifier, spaces, ctx, params) {
+    const glueCtx = { text: ctx.text, style: ctx.style, measure: ctx.measure, isLastLine: ctx.isLastLine };
+    for (const space of spaces) modifier.glue(space, glueCtx, params);
   },
   // Items from their values, four each: width, isSpace, char and x
   // (ItemsToJS). Object literals of one shape are quicker made here than
@@ -269,7 +275,7 @@ globalThis.untext = {
 		{
 			Value part(context, JS_GetPropertyUint32(context, array.Get(), n));
 			UtxExpansionPart value;
-			value.priority = static_cast<int>(NumberOf(context, part.Get(), "priority", 0.0));
+			value.priority = NumberOf(context, part.Get(), "priority", 0.0);
 			value.shrink = NumberOf(context, part.Get(), "shrink", 0.0);
 			value.stretch = NumberOf(context, part.Get(), "stretch", 0.0);
 			parts.push_back(value);
@@ -320,10 +326,12 @@ globalThis.untext = {
 		e.natural = NumberOf(context, object, "natural", 0.0);
 		e.shrink = NumberOf(context, object, "shrink", 0.0);
 		e.stretch = NumberOf(context, object, "stretch", 0.0);
-		e.priority = static_cast<int>(NumberOf(context, object, "priority", 0.0));
+		e.priority = NumberOf(context, object, "priority", 0.0);
 		e.more = PartsOf(context, object, "more");
 		e.overstretch = BoolOf(context, object, "overstretch");
 		e.em = NumberOf(context, object, "em", before.em);
+		e.charIndex = before.charIndex;
+		e.unit = before.unit;
 		Value limits(context, GetProperty(context, object, "limits"));
 		if (JS_IsObject(limits.Get()))
 		{
@@ -333,6 +341,46 @@ globalThis.untext = {
 			e.limits.more = PartsOf(context, limits.Get(), "more");
 		}
 		return e;
+	}
+
+	/** A space as glue sees it (modifiers/README.md): an expansion without
+		after and count, with where it is in the text, and a letter gap's unit. */
+	JSValue SpaceToJS(JSContext* context, const UtxExpansion& e)
+	{
+		JSValue object = ExpansionToJS(context, e);
+		JS_DeleteProperty(context, object, AtomOf(context, "after"), 0);
+		JS_DeleteProperty(context, object, AtomOf(context, "count"), 0);
+		SetNumber(context, object, "char", e.charIndex);
+		if (e.unit > 0.0)
+		{
+			SetNumber(context, object, "unit", e.unit);
+		}
+		return object;
+	}
+
+	JSValue SpanToJS(JSContext* context, const UtxSpan& span);
+
+	/** A line tried as rag, align and pins see it: no items or expansions. */
+	JSValue LightToJS(JSContext* context, const UtxLightLine& line)
+	{
+		JSValue object = JS_NewObject(context);
+		SetProperty(context, object, "span", SpanToJS(context, line.span));
+		SetNumber(context, object, "naturalWidth", line.naturalWidth);
+		SetNumber(context, object, "shrink", line.shrink);
+		SetNumber(context, object, "stretch", line.stretch);
+		SetNumber(context, object, "endChar", line.endChar);
+		SetNumber(context, object, "align", line.align);
+		if (std::isfinite(line.ragZone))
+		{
+			SetNumber(context, object, "ragZone", line.ragZone);
+		}
+		if (std::isfinite(line.ragTarget))
+		{
+			SetNumber(context, object, "ragTarget", line.ragTarget);
+		}
+		SetProperty(context, object, "ragLastLine", JS_NewBool(context, line.ragLastLine));
+		SetNumber(context, object, "baseline", line.baseline);
+		return object;
 	}
 
 	const char* BreakKindName(UtxBreakCandidate::Kind kind)
@@ -371,7 +419,8 @@ globalThis.untext = {
 	{
 		JSValue object = JS_NewObject(context);
 		const char* at = pin.at == UtxPin::kEnd ? "end" : pin.at == UtxPin::kExpansion ? "expansion" :
-						 pin.at == UtxPin::kItem ? "item" : "start";
+						 pin.at == UtxPin::kItem ? "item" : pin.at == UtxPin::kSpace ? "space" :
+						 pin.at == UtxPin::kLetter ? "letter" : "start";
 		SetProperty(context, object, "at", JS_NewString(context, at));
 		if (pin.at == UtxPin::kExpansion || pin.at == UtxPin::kItem)
 		{
@@ -475,43 +524,6 @@ globalThis.untext = {
 			JS_DefinePropertyValueUint32(context, array, static_cast<uint32_t>(i), ExpansionToJS(context, expansions[i]), JS_PROP_C_W_E);
 		}
 		return array;
-	}
-
-	bool SameParts(const std::vector<UtxExpansionPart>& a, const std::vector<UtxExpansionPart>& b)
-	{
-		if (a.size() != b.size())
-		{
-			return false;
-		}
-		for (size_t n = 0; n < a.size(); n++)
-		{
-			if (a[n].priority != b[n].priority || a[n].shrink != b[n].shrink || a[n].stretch != b[n].stretch)
-			{
-				return false;
-			}
-		}
-		return true;
-	}
-
-	bool SameExpansions(const std::vector<UtxExpansion>& a, const std::vector<UtxExpansion>& b)
-	{
-		if (a.size() != b.size())
-		{
-			return false;
-		}
-		for (size_t i = 0; i < a.size(); i++)
-		{
-			const UtxExpansion& x = a[i];
-			const UtxExpansion& y = b[i];
-			if (x.after != y.after || x.count != y.count || x.kind != y.kind || x.natural != y.natural || x.shrink != y.shrink ||
-				x.stretch != y.stretch || x.priority != y.priority || x.overstretch != y.overstretch || !SameParts(x.more, y.more) ||
-				x.limits.set != y.limits.set || x.limits.shrink != y.limits.shrink || x.limits.stretch != y.limits.stretch ||
-				!SameParts(x.limits.more, y.limits.more))
-			{
-				return false;
-			}
-		}
-		return true;
 	}
 
 	/** Whether ctx would be made the same, but for measure. */
@@ -766,6 +778,8 @@ struct UtxScriptHost::State
 	UtxScriptLog log;
 	JSValue untext = JS_UNDEFINED;
 	JSValue call = JS_UNDEFINED;
+	/** untext.glueEach (GlueEach). */
+	JSValue glueEach = JS_UNDEFINED;
 	JSValue empty = JS_UNDEFINED;
 	/** untext.items (ItemsToJS). */
 	JSValue makeItems = JS_UNDEFINED;
@@ -793,13 +807,9 @@ struct UtxScriptHost::State
 	/** The last next paragraph's text made a string, kept as text is. */
 	std::u16string nextText;
 	JSValue nextTextValue = JS_UNDEFINED;
-	/** The line and ctx made for the hooks of one evaluation
-		(UtxLineContext::evaluation), and what they were made from. */
+	/** The ctx made for the hooks of one evaluation
+		(UtxLineContext::evaluation), and what it was made from. */
 	unsigned long long evaluation = 0;
-	JSValue evaluationLine = JS_UNDEFINED;
-	const UtxSolverItem* lineItems = nullptr;
-	size_t lineItemCount = 0;
-	std::vector<UtxExpansion> lineExpansions;
 	JSValue evaluationCtx = JS_UNDEFINED;
 	/** What evaluationCtx was made from, without its measure (CtxValue). */
 	UtxLineContext ctxShown;
@@ -812,7 +822,6 @@ struct UtxScriptHost::State
 	{
 		if (context != nullptr)
 		{
-			JS_FreeValue(context, evaluationLine);
 			JS_FreeValue(context, evaluationCtx);
 			JS_FreeValue(context, spanItemsValue);
 			JS_FreeValue(context, nextTextValue);
@@ -830,6 +839,7 @@ struct UtxScriptHost::State
 			}
 			JS_FreeValue(context, measure);
 			JS_FreeValue(context, call);
+			JS_FreeValue(context, glueEach);
 			JS_FreeValue(context, untext);
 			for (const std::pair<const char* const, JSAtom>& atom : atoms)
 			{
@@ -913,56 +923,16 @@ struct UtxScriptHost::State
 		return sliced;
 	}
 
-	/** Moves on to an evaluation's line and ctx, letting another's go. */
+	/** Moves on to an evaluation's ctx, letting another's go. */
 	void ForEvaluation(unsigned long long id)
 	{
 		if (id == evaluation)
 		{
 			return;
 		}
-		JS_FreeValue(context, evaluationLine);
 		JS_FreeValue(context, evaluationCtx);
-		evaluationLine = JS_UNDEFINED;
 		evaluationCtx = JS_UNDEFINED;
 		evaluation = id;
-	}
-
-	/** The line for a hook of glue, align or pins: within an evaluation, the
-		one made for its first hook, with what the engine changed since, as
-		the demo's hooks share a line. */
-	JSValue LineValue(const UtxSolverLine& line, const UtxLineContext& ctx)
-	{
-		if (ctx.evaluation == 0)
-		{
-			return LineToJS(context, line);
-		}
-		this->ForEvaluation(ctx.evaluation);
-		if (JS_IsObject(evaluationLine) && lineItems == line.items.data() && lineItemCount == line.items.size())
-		{
-			if (!SameExpansions(line.expansions, lineExpansions))
-			{
-				SetProperty(context, evaluationLine, "expansions", ExpansionsToJS(context, line.expansions));
-				lineExpansions = line.expansions;
-			}
-			SetNumber(context, evaluationLine, "naturalWidth", line.naturalWidth);
-			SetNumber(context, evaluationLine, "align", line.align);
-			return JS_DupValue(context, evaluationLine);
-		}
-		JS_FreeValue(context, evaluationLine);
-		evaluationLine = LineToJS(context, line);
-		lineItems = line.items.data();
-		lineItemCount = line.items.size();
-		lineExpansions = line.expansions;
-		return JS_DupValue(context, evaluationLine);
-	}
-
-	/** After glue: the expansions read from the evaluation's line, which it has. */
-	void Glued(const UtxSolverLine& line, const UtxLineContext& ctx)
-	{
-		if (ctx.evaluation != 0 && ctx.evaluation == evaluation)
-		{
-			lineExpansions = line.expansions;
-		}
 	}
 
 	/** ctx for a hook: within an evaluation, the one made for its first hook. */
@@ -1115,7 +1085,17 @@ struct UtxScriptHost::State
 		const UtxLineContext* outer = current;
 		current = &ctx;
 		Value function(context, GetProperty(context, modifier, hook));
-		const JSValue result = JS_Call(context, function.Get(), modifier, static_cast<int>(args.size()), args.data());
+		JSValue result;
+		if (std::strcmp(hook, "glue") == 0)
+		{
+			// Each of a line's spaces: untext.glueEach(modifier, spaces, ctx, params).
+			args.insert(args.begin(), JS_DupValue(context, modifier));
+			result = JS_Call(context, glueEach, untext, static_cast<int>(args.size()), args.data());
+		}
+		else
+		{
+			result = JS_Call(context, function.Get(), modifier, static_cast<int>(args.size()), args.data());
+		}
 		current = outer;
 		for (JSValue& arg : args)
 		{
@@ -1300,7 +1280,7 @@ namespace
 		ScriptModifier(const std::shared_ptr<UtxScriptHost::State>& state, const std::string& id, JSValue object,
 					   JSValue params, const std::set<std::string>& hooks)
 			: fState(state), fID(id), fObject(object), fParams(params),
-			  fGlue(hooks.count("glue") > 0), fAlign(hooks.count("align") > 0), fPins(hooks.count("pins") > 0),
+			  fGlue(hooks.count("glue") > 0), fRag(hooks.count("rag") > 0), fAlign(hooks.count("align") > 0), fPins(hooks.count("pins") > 0),
 			  fBreakPenalty(hooks.count("breakPenalty") > 0), fLineEnd(hooks.count("lineEnd") > 0),
 			  fParagraphEnd(hooks.count("paragraphEnd") > 0), fLineSpan(hooks.count("lineSpan") > 0),
 			  fPlaceLine(hooks.count("placeLine") > 0), fFirstBaseline(hooks.count("firstBaseline") > 0),
@@ -1318,45 +1298,70 @@ namespace
 
 		const char* GetID() const override { return fID.c_str(); }
 
-		void Glue(UtxSolverLine& line, const UtxLineContext& ctx) const override
+		void Glue(UtxExpansion& space, const UtxLineContext& ctx) const override
 		{
-			if (!fGlue)
+			std::vector<UtxExpansion> one = {space};
+			this->GlueEach(one, ctx);
+			space = one[0];
+		}
+
+		/** One call into the script for all of a line's spaces (untext.glueEach). */
+		void GlueEach(std::vector<UtxExpansion>& spaces, const UtxLineContext& ctx) const override
+		{
+			if (!fGlue || spaces.empty())
 			{
 				return;
 			}
 			std::lock_guard<std::mutex> lock(fState->mutex);
 			fState->Enter();
 			JSContext* context = fState->context;
-			Value object(context, fState->LineValue(line, ctx));
-			Value result(context, fState->Call(fObject, fID, "glue", object.Get(), ctx, fParams));
+			Value array(context, JS_NewArray(context));
+			for (size_t n = 0; n < spaces.size(); n++)
+			{
+				JS_DefinePropertyValueUint32(context, array.Get(), static_cast<uint32_t>(n), SpaceToJS(context, spaces[n]), JS_PROP_C_W_E);
+			}
+			Value result(context, fState->Call(fObject, fID, "glue", array.Get(), ctx, fParams));
 			if (JS_IsException(result.Get()))
 			{
 				return;
 			}
-			// It may set the line's rag zone and target, for the solver's ragged
-			// cost, and have it on a paragraph's last line too.
-			line.ragZone = FiniteOf(context, object.Get(), "ragZone");
-			line.ragTarget = FiniteOf(context, object.Get(), "ragTarget");
-			line.ragLastLine = BoolOf(context, object.Get(), "ragLastLine");
-			// Glue changes the line's expansions in place, or replaces them.
-			Value expansions(context, GetProperty(context, object.Get(), "expansions"));
-			if (!JS_IsArray(context, expansions.Get()))
+			// Glue changes each space in place.
+			for (size_t n = 0; n < spaces.size(); n++)
 			{
-				return;
+				Value space(context, JS_GetPropertyUint32(context, array.Get(), static_cast<uint32_t>(n)));
+				if (JS_IsObject(space.Get()))
+				{
+					spaces[n] = ExpansionOf(context, space.Get(), spaces[n]);
+				}
 			}
-			std::vector<UtxExpansion> glued;
-			const int count = LengthOf(context, expansions.Get());
-			for (int i = 0; i < count; i++)
-			{
-				Value expansion(context, JS_GetPropertyUint32(context, expansions.Get(), i));
-				const UtxExpansion before = i < static_cast<int>(line.expansions.size()) ? line.expansions[i] : UtxExpansion();
-				glued.push_back(ExpansionOf(context, expansion.Get(), before));
-			}
-			line.expansions = glued;
-			fState->Glued(line, ctx);
 		}
 
-		bool Align(const UtxSolverLine& line, const UtxLineContext& ctx, double* align) const override
+		bool Rag(const UtxLightLine& line, const UtxLineContext& ctx, UtxRag& rag) const override
+		{
+			if (!fRag)
+			{
+				return false;
+			}
+			std::lock_guard<std::mutex> lock(fState->mutex);
+			fState->Enter();
+			JSContext* context = fState->context;
+			Value object(context, LightToJS(context, line));
+			Value result(context, fState->Call(fObject, fID, "rag", object.Get(), ctx, fParams));
+			if (!JS_IsObject(result.Get()))
+			{
+				return false;
+			}
+			rag.zone = FiniteOf(context, result.Get(), "zone");
+			rag.target = FiniteOf(context, result.Get(), "target");
+			Value lastLine(context, GetProperty(context, result.Get(), "lastLine"));
+			if (!JS_IsUndefined(lastLine.Get()))
+			{
+				rag.lastLine = JS_ToBool(context, lastLine.Get()) ? 1 : 0;
+			}
+			return true;
+		}
+
+		bool Align(const UtxLightLine& line, const UtxLineContext& ctx, double* align) const override
 		{
 			if (!fAlign)
 			{
@@ -1365,7 +1370,7 @@ namespace
 			std::lock_guard<std::mutex> lock(fState->mutex);
 			fState->Enter();
 			JSContext* context = fState->context;
-			Value object(context, fState->LineValue(line, ctx));
+			Value object(context, LightToJS(context, line));
 			Value result(context, fState->Call(fObject, fID, "align", object.Get(), ctx, fParams));
 			if (!JS_IsNumber(result.Get()))
 			{
@@ -1375,7 +1380,7 @@ namespace
 			return std::isfinite(*align);
 		}
 
-		void Pins(const UtxSolverLine& line, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups) const override
+		void Pins(const UtxLightLine& line, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups) const override
 		{
 			if (!fPins)
 			{
@@ -1384,7 +1389,7 @@ namespace
 			std::lock_guard<std::mutex> lock(fState->mutex);
 			fState->Enter();
 			JSContext* context = fState->context;
-			Value object(context, fState->LineValue(line, ctx));
+			Value object(context, LightToJS(context, line));
 			Value result(context, fState->Call(fObject, fID, "pins", object.Get(), ctx, fParams));
 			// Its pins are one group, but for those marked alone: each of those
 			// is its own group, after it.
@@ -1411,6 +1416,15 @@ namespace
 					{
 						value.at = UtxPin::kItem;
 						value.index = static_cast<int>(NumberOf(context, pin.Get(), "item", 0.0));
+					}
+					else if (at == "space" || at == "letter")
+					{
+						// An anchor, which the engine turns into a pin (UtxEvaluateLine).
+						value.at = at == "space" ? UtxPin::kSpace : UtxPin::kLetter;
+						value.near = NumberOf(context, pin.Get(), "near", 0.0);
+						const std::u16string letter = ToUTF16(StringOf(context, pin.Get(), "letter"));
+						value.letter = letter.empty() ? 0 : letter[0];
+						value.matchCase = BoolOf(context, pin.Get(), "matchCase");
 					}
 					value.x = NumberOf(context, pin.Get(), "x", 0.0);
 					value.required = BoolOf(context, pin.Get(), "required");
@@ -1660,6 +1674,7 @@ namespace
 		const JSValue fObject;
 		const JSValue fParams;
 		const bool fGlue;
+		const bool fRag;
 		const bool fAlign;
 		const bool fPins;
 		const bool fBreakPenalty;
@@ -1752,6 +1767,7 @@ std::shared_ptr<UtxScriptHost> UtxScriptHost::Load(const std::string& directory,
 	Value global(context, JS_GetGlobalObject(context));
 	state->untext = GetProperty(context, global.Get(), "untext");
 	state->call = GetProperty(context, state->untext, "call");
+	state->glueEach = GetProperty(context, state->untext, "glueEach");
 	state->empty = GetProperty(context, state->untext, "empty");
 	state->makeItems = GetProperty(context, state->untext, "items");
 	if (!JS_IsFunction(context, state->call))

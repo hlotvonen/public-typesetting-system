@@ -22,6 +22,8 @@ namespace
 			case UtxPin::kEnd: return "end";
 			case UtxPin::kExpansion: return "expansion " + std::to_string(pin.index);
 			case UtxPin::kItem: return "item " + std::to_string(pin.index);
+			case UtxPin::kSpace: return "space";
+			case UtxPin::kLetter: return "letter";
 		}
 		return "";
 	}
@@ -95,7 +97,7 @@ namespace
 	UtxPin ExpansionPin(int expansion, double x, bool required = false) { return Pin(UtxPin::kExpansion, expansion, x, required); }
 	UtxPin ItemPin(int item, double x, bool required = false) { return Pin(UtxPin::kItem, item, x, required); }
 
-	UtxExpansion Letter(int after, double shrink, double stretch, int priority = 0)
+	UtxExpansion Letter(int after, double shrink, double stretch, double priority = 0.0)
 	{
 		UtxExpansion e;
 		e.after = after;
@@ -200,6 +202,16 @@ int main()
 		l.expansions[1].stretch = 100;
 		const UtxSolution s = UtxSolve(l, {{Start(0), End(100)}});
 		// Natural 70, so expansion 0 takes all 30.
+		NearAll(s.xs, {0, 10, 20, 55, 65, 75, 80, 90});
+	});
+
+	Test("infinite stretch goes to the lowest priority that has it", [&]
+	{
+		UtxSolverLine l = Line("ab cd ef");
+		l.expansions[0].stretch = inf;
+		l.expansions[1].stretch = inf;
+		l.expansions[1].priority = 0.5; // Sentence justify's fallback
+		const UtxSolution s = UtxSolve(l, {{Start(0), End(100)}});
 		NearAll(s.xs, {0, 10, 20, 55, 65, 75, 80, 90});
 	});
 

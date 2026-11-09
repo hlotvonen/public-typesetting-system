@@ -11,6 +11,8 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <cwctype>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -435,19 +437,16 @@ namespace
 
 		const char* GetID() const override { return fLastLine ? "justify-all" : "justify"; }
 
-		void Glue(UtxSolverLine& line, const UtxLineContext& ctx) const override
+		void Glue(UtxExpansion& space, const UtxLineContext& ctx) const override
 		{
-			for (UtxExpansion& e : line.expansions)
+			UtxApplyLimits(space);
+			if (IsWordSpace(space))
 			{
-				UtxApplyLimits(e);
-				if (IsWordSpace(e))
-				{
-					e.overstretch = true;
-				}
+				space.overstretch = true;
 			}
 		}
 
-		void Pins(const UtxSolverLine& line, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups) const override
+		void Pins(const UtxLightLine& line, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups) const override
 		{
 			UtxPinGroup pins;
 			if (!ctx.isLastLine || fLastLine)
@@ -478,15 +477,12 @@ namespace
 	public:
 		const char* GetID() const override { return "semi-justify"; }
 
-		void Glue(UtxSolverLine& line, const UtxLineContext& ctx) const override
+		void Glue(UtxExpansion& space, const UtxLineContext& ctx) const override
 		{
-			for (UtxExpansion& e : line.expansions)
-			{
-				UtxApplyLimits(e, true, !ctx.isLastLine);
-			}
+			UtxApplyLimits(space, true, !ctx.isLastLine);
 		}
 
-		void Pins(const UtxSolverLine& line, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups) const override
+		void Pins(const UtxLightLine& line, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups) const override
 		{
 			Justify().Pins(line, ctx, groups);
 		}
@@ -498,7 +494,7 @@ namespace
 	public:
 		const char* GetID() const override { return "center"; }
 
-		bool Align(const UtxSolverLine& line, const UtxLineContext& ctx, double* align) const override
+		bool Align(const UtxLightLine& line, const UtxLineContext& ctx, double* align) const override
 		{
 			*align = 0.5;
 			return true;
@@ -512,7 +508,7 @@ namespace
 	public:
 		const char* GetID() const override { return "flush-right"; }
 
-		bool Align(const UtxSolverLine& line, const UtxLineContext& ctx, double* align) const override
+		bool Align(const UtxLightLine& line, const UtxLineContext& ctx, double* align) const override
 		{
 			*align = 1.0;
 			return true;
@@ -867,6 +863,119 @@ bool UtxSolveVisually(const UtxSolverLine& line, const std::vector<UtxPinGroup>&
 	return true;
 }
 
+namespace
+{
+	/** Calls visit(item, expansion, center) for every visible item and
+		every expansion, in line order, center being its natural center from
+		the line's first item; the other index -1. A glyph that is its own
+		expansion is visited as the item, at that expansion's center.
+		util.js's eachNaturalCenter. */
+	void EachNaturalCenter(const UtxSolverLine& line, const std::function<void(int item, int expansion, double center)>& visit)
+	{
+		const std::vector<UtxSolverItem>& items = line.items;
+		const std::vector<UtxExpansion>& expansions = line.expansions;
+		// Expansions by the item before them, those holding fewer items first.
+		std::vector<std::vector<int>> byAfter(items.size() + 1);
+		for (int e = 0; e < static_cast<int>(expansions.size()); e++)
+		{
+			const int slot = expansions[e].after + 1;
+			if (slot >= 0 && slot < static_cast<int>(byAfter.size()))
+			{
+				byAfter[slot].push_back(e);
+			}
+		}
+		for (std::vector<int>& list : byAfter)
+		{
+			std::stable_sort(list.begin(), list.end(),
+							 [&expansions](int a, int b) { return expansions[a].count < expansions[b].count; });
+		}
+		double x = 0.0;
+		int covered = -1; // the last item inside an expansion so far
+		for (int k = -1; k < static_cast<int>(items.size()); k++)
+		{
+			if (k > covered && k >= 0)
+			{
+				if (!items[k].isSpace)
+				{
+					visit(k, -1, x + items[k].width / 2.0);
+				}
+				x += items[k].width;
+			}
+			for (int e : byAfter[k + 1])
+			{
+				const UtxExpansion& expansion = expansions[e];
+				if (expansion.kind == UtxExpansion::kGlyph)
+				{
+					visit(expansion.after + 1, -1, x + expansion.natural / 2.0);
+				}
+				else
+				{
+					visit(-1, e, x + expansion.natural / 2.0);
+				}
+				x += expansion.natural;
+				covered = std::max(covered, expansion.after + expansion.count);
+			}
+		}
+	}
+
+	/** A letter for an anchor's match, its case folded unless it must match. */
+	char16_t Folded(char16_t c, bool matchCase)
+	{
+		return matchCase ? c : static_cast<char16_t>(std::towlower(static_cast<wint_t>(c)));
+	}
+
+	/** Turns an anchor pin into a pin on what it holds on the line: of its
+		word spaces, or its items with the letter, the one whose natural
+		center is nearest the share pin.near of its natural width, the first
+		of equals. One with nothing to hold is left as it is, which the
+		solver doesn't hold. engine.js's anchoredOn. */
+	void AnchorOn(const UtxSolverLine& line, const std::u16string* text, UtxPin& pin)
+	{
+		if (pin.at != UtxPin::kSpace && pin.at != UtxPin::kLetter)
+		{
+			return;
+		}
+		const bool spaces = pin.at == UtxPin::kSpace;
+		if (!spaces && (pin.letter == 0 || text == nullptr))
+		{
+			return;
+		}
+		const char16_t target = Folded(pin.letter, pin.matchCase);
+		const double near = std::isfinite(pin.near) ? std::min(std::max(pin.near, 0.0), 1.0) : 0.0;
+		const double middle = line.naturalWidth * near;
+		int best = -1;
+		double bestDistance = kUtxInfinity;
+		EachNaturalCenter(line, [&](int item, int expansion, double center) {
+			bool matches = false;
+			if (spaces)
+			{
+				const UtxExpansion* e = expansion >= 0 ? &line.expansions[expansion] : nullptr;
+				matches = e != nullptr && e->count > 0 && line.items[e->after + 1].isSpace;
+			}
+			else if (item >= 0)
+			{
+				const int c = line.items[item].charIndex;
+				matches = c >= 0 && c < static_cast<int>(text->size()) && Folded((*text)[c], pin.matchCase) == target;
+			}
+			if (!matches)
+			{
+				return;
+			}
+			const double distance = std::abs(center - middle);
+			if (distance < bestDistance)
+			{
+				best = spaces ? expansion : item;
+				bestDistance = distance;
+			}
+		});
+		if (best >= 0)
+		{
+			pin.at = spaces ? UtxPin::kExpansion : UtxPin::kItem;
+			pin.index = best;
+		}
+	}
+}
+
 UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine& line, const UtxLineContext& given,
 							  const UtxBreakCandidate* candidate)
 {
@@ -877,25 +986,82 @@ UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine
 	const UtxLineContext& ctx = evaluation.ctx;
 	evaluation.line = line;
 	UtxSolverLine& glued = evaluation.line;
+	// Each space glued, knowing where it is in the text.
+	for (UtxExpansion& e : glued.expansions)
+	{
+		const int next = e.after + 1;
+		e.charIndex = next < static_cast<int>(glued.items.size()) ? glued.items[next].charIndex : -1;
+		e.unit = e.kind == UtxExpansion::kLetter && e.after >= 0 ? glued.items[e.after].unit : 0.0;
+	}
 	for (const std::shared_ptr<const UtxModifier>& modifier : stack)
 	{
-		modifier->Glue(glued, ctx);
+		modifier->GlueEach(glued.expansions, ctx);
 	}
 	glued.naturalWidth = NaturalWidth(glued.items, glued.expansions); // glue may change natural
-	glued.align = 0.0;
+
+	// Its light line, for align, rag and pins.
+	UtxLightLine light;
+	light.span = glued.span;
+	light.naturalWidth = glued.naturalWidth;
+	for (const UtxExpansion& e : glued.expansions)
+	{
+		light.shrink += e.shrink;
+		light.stretch += e.stretch;
+		for (const UtxExpansionPart& part : e.more)
+		{
+			light.shrink += part.shrink;
+			light.stretch += part.stretch;
+		}
+	}
+	if (candidate != nullptr)
+	{
+		light.endChar = candidate->charIndex;
+	}
+	light.baseline = glued.baseline;
 	for (const std::shared_ptr<const UtxModifier>& modifier : stack)
 	{
 		double align = 0.0;
-		if (modifier->Align(glued, ctx, &align))
+		if (modifier->Align(light, ctx, &align))
 		{
-			glued.align = align;
+			light.align = align;
 			break; // the earliest defined value wins, as with pins
 		}
 	}
+	for (const std::shared_ptr<const UtxModifier>& modifier : stack)
+	{
+		UtxRag rag;
+		if (!modifier->Rag(light, ctx, rag))
+		{
+			continue;
+		}
+		if (!std::isnan(rag.zone))
+		{
+			light.ragZone = rag.zone;
+		}
+		if (!std::isnan(rag.target))
+		{
+			light.ragTarget = rag.target;
+		}
+		if (rag.lastLine >= 0)
+		{
+			light.ragLastLine = rag.lastLine > 0;
+		}
+	}
+	glued.align = light.align;
+	glued.ragZone = light.ragZone;
+	glued.ragTarget = light.ragTarget;
+	glued.ragLastLine = light.ragLastLine;
 	std::vector<UtxPinGroup> groups;
 	for (const std::shared_ptr<const UtxModifier>& modifier : stack)
 	{
-		modifier->Pins(glued, ctx, groups);
+		modifier->Pins(light, ctx, groups);
+	}
+	for (UtxPinGroup& group : groups)
+	{
+		for (UtxPin& pin : group)
+		{
+			AnchorOn(glued, ctx.text, pin);
+		}
 	}
 	bool solved = false;
 	if (ctx.levels != nullptr)

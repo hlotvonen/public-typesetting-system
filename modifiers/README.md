@@ -115,7 +115,7 @@ When several modifiers have the same hook, each is called in stack order: `glue`
 | Field | |
 | --- | --- |
 | `kind` | `"space"` (a run of word spaces), `"letter"` (letter spacing, between two letters), `"glyph"` (a glyph's own width, by glyph scaling or a width axis), `"kashida"` (Arabic's lengthened join, drawn as a stretched tatweel; it stretches before word spaces) or `"indent"` (after `lineStart` text). `glue` may set a word space's kind to `"sentence"`, or another name of your own, for later modifiers to tell apart |
-| `char` | Where the space is in `ctx.text`: the character after it. So `ctx.text.slice(0, space.char)` is the text before a word space. -1 when it's before Untext's own text (a hyphen) |
+| `char` | Where the space is in `ctx.text`: a word space's first space, a glyph's own character, letter spacing's or a kashida's letter after it. So `ctx.text.slice(0, space.char)` is the text before it. -1 when it's at Untext's own text (a hyphen) |
 | `natural` | Its width before it shrinks or stretches |
 | `shrink`, `stretch` | How much narrower or wider it may get, in points. 0 at first. `stretch` may be `Infinity`: such spaces take all the stretch their line needs, before any other, the lowest `priority` first |
 | `limits` | `{ shrink, stretch }`: what the Justification settings allow. `applyLimits(space)` copies them. A kashida's stretch is 0 unless the paragraph's settings turn kashida on; `glue` may give it one, as Justify's Kashida does |

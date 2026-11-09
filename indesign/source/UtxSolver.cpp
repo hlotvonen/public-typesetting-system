@@ -410,7 +410,7 @@ namespace
 		Piece piece;
 		int i = 0;
 		int p = 0;
-		int priority = 0;
+		double priority = 0.0;
 		double shrink = 0.0;
 		double stretch = 0.0;
 		double delta = 0.0;
@@ -484,12 +484,12 @@ namespace
 		const auto byPriority = [&](const std::function<double(const Share&)>& amountOf)
 		{
 			double remaining = diff;
-			std::set<int> priorities;
+			std::set<double> priorities;
 			for (const Share& part : parts)
 			{
 				priorities.insert(part.priority);
 			}
-			for (int priority : priorities)
+			for (double priority : priorities)
 			{
 				if (std::abs(remaining) < kEpsilon)
 				{
@@ -537,15 +537,24 @@ namespace
 		}
 		else if (s.stretch == kUtxInfinity)
 		{
-			// Infinite stretch is shared by natural width, or equally if the
-			// infinite expansions have none (letterspacing).
+			// Infinite stretch is taken by the lowest priority that has it,
+			// shared by natural width, or equally if those expansions have
+			// none (letterspacing).
+			double lowest = kUtxInfinity;
+			for (const Share& part : parts)
+			{
+				if (part.stretch == kUtxInfinity)
+				{
+					lowest = std::min(lowest, part.priority);
+				}
+			}
 			std::vector<int> infinite;
 			std::vector<double> natural;
 			std::vector<double> equal;
 			bool anyNatural = false;
 			for (int n = 0; n < static_cast<int>(parts.size()); n++)
 			{
-				if (parts[n].stretch == kUtxInfinity)
+				if (parts[n].stretch == kUtxInfinity && parts[n].priority == lowest)
 				{
 					infinite.push_back(n);
 					natural.push_back(expansions[parts[n].i].natural * parts[n].piece.f);

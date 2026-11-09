@@ -208,6 +208,37 @@ struct UtxLineContext
 
 struct UtxEvaluation;
 
+/** A line tried, as Rag, Align and Pins see it (modifiers/README.md;
+	plan-performance.md 5.8): what the engine could work out from the
+	paragraph's totals, without its items or expansions. */
+struct UtxLightLine
+{
+	UtxSpan span;
+	/** Its width at natural spacing, trailing spaces left out. */
+	double naturalWidth = 0.0;
+	/** How far its expansions may shrink and stretch in all, as glue left
+		them; stretch is kUtxInfinity if any one's is. */
+	double shrink = 0.0;
+	double stretch = 0.0;
+	/** Where the next line starts in the text; -1 if not known. */
+	int endChar = -1;
+	/** The Align result, for Rag and Pins. */
+	double align = 0.0;
+	/** What the Rag hooks before gave: NaN, and false, if none did. */
+	double ragZone = std::numeric_limits<double>::quiet_NaN();
+	double ragTarget = std::numeric_limits<double>::quiet_NaN();
+	bool ragLastLine = false;
+	double baseline = 0.0;
+};
+
+/** What a Rag hook gives: each NaN, or lastLine -1, where it says nothing. */
+struct UtxRag
+{
+	double zone = std::numeric_limits<double>::quiet_NaN();
+	double target = std::numeric_limits<double>::quiet_NaN();
+	int lastLine = -1;
+};
+
 /** A paragraph's direction, as a modifier's Direction hook asks for it;
 	auto is its first strong letter's (Unicode's rules P2 and P3). */
 enum UtxParagraphDirection
@@ -227,15 +258,32 @@ public:
 	/** @return the id it is chosen by, e.g. "justify". */
 	virtual const char* GetID() const = 0;
 
-	/** Changes the line's expansions: how far they may shrink and stretch. */
-	virtual void Glue(UtxSolverLine& line, const UtxLineContext& ctx) const {}
+	/** Changes one expansion, a space: how far it may shrink and stretch.
+		ctx says only what is the same on every line: the text, the style,
+		measure and isLastLine. */
+	virtual void Glue(UtxExpansion& space, const UtxLineContext& ctx) const {}
+
+	/** Glue on each of a line's spaces, in order: one call for all, which a
+		modifier from the files makes one call into its script. */
+	virtual void GlueEach(std::vector<UtxExpansion>& spaces, const UtxLineContext& ctx) const
+	{
+		for (UtxExpansion& space : spaces)
+		{
+			this->Glue(space, ctx);
+		}
+	}
+
+	/** How a ragged line's leftover room costs: its zone, its target and
+		whether the last line's costs too.
+		@return false if the modifier doesn't say. */
+	virtual bool Rag(const UtxLightLine& line, const UtxLineContext& ctx, UtxRag& rag) const { return false; }
 
 	/** Where a line no pin holds goes: 0 at the span's start, 1 at its end.
 		@return false if the modifier doesn't say. */
-	virtual bool Align(const UtxSolverLine& line, const UtxLineContext& ctx, double* align) const { return false; }
+	virtual bool Align(const UtxLightLine& line, const UtxLineContext& ctx, double* align) const { return false; }
 
 	/** Adds the modifier's pins, as one group. */
-	virtual void Pins(const UtxSolverLine& line, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups) const {}
+	virtual void Pins(const UtxLightLine& line, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups) const {}
 
 	/** @return what breaking at the candidate costs, added to its penalty;
 		kUtxForbidden or more forbids it, unless nothing else fits. */
@@ -393,9 +441,12 @@ std::vector<int> UtxVisualOrder(const std::vector<int>& level, int base);
 bool UtxSolveVisually(const UtxSolverLine& line, const std::vector<UtxPinGroup>& groups, bool isLastLine,
 					  const std::vector<int>& order, const std::vector<int>& level, UtxSolution& solution);
 
-/** Glue, align, pins and solve for one tentative line, and its break's
-	penalty if the candidate is given. With ctx.levels, a line with text in
-	both directions is solved in visual order (UtxSolveVisually). */
+/** Glue, align, rag, pins and solve for one tentative line, and its
+	break's penalty if the candidate is given: each of its expansions glued
+	with ctx's isLastLine; align, rag and pins on its light line; anchor
+	pins turned into pins on the word space or item they hold. With
+	ctx.levels, a line with text in both directions is solved in visual
+	order (UtxSolveVisually). */
 UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine& line, const UtxLineContext& ctx,
 							  const UtxBreakCandidate* candidate = nullptr);
 
