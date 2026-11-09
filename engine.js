@@ -442,15 +442,19 @@ export function compose(story, frame, options) {
     const entries = (style.composer === "paragraph" && items.length > 0 && composeParagraph(composer))
       || composeSingleLines(composer);
 
-    // A line chosen on the fast path, built and solved for its positions.
+    // A line chosen on the fast path, built, glued and positioned (5.2):
+    // its pins and cost are the ones measured.
     const build = (entry) => {
       const { i, candidate, slot, setup, penalty } = entry;
       const ctx = entry.ctx ?? {
         ...base, lineState: entry.lineState, lineIndex: entry.lineIndex, startChar: i < items.length ? items[i].char : paragraph.text.length,
         span: setup.span, isLastLine: candidate.end === items.length,
       };
-      const line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, setup.span, style, spaceWidth, setup.lead, endHeight, kashidaAt);
-      const { solution } = evaluateLine(stack, line, ctx, visualOf);
+      const make = () => makeLine(paragraphIndex, items, i, candidate, slot.baseline, setup.span, style, spaceWidth, setup.lead, endHeight, kashidaAt);
+      const line = make();
+      prepareLine(stack, line, ctx);
+      const solution = fast.solution(line, { ...entry, isLastLine: candidate.end === items.length });
+      if (options.checkFast) checkPositions(solution, evaluateLine(stack, make(), ctx, visualOf), { paragraphIndex, i, candidate });
       applySolution(line, solution, penalty);
       if (stats) stats.built++;
       Object.assign(entry, { line, ctx, solution, fast: false });
@@ -1559,16 +1563,7 @@ function settle(object, key, reads) {
 // Glue, align, pins and solve for one tentative line. It fits if the solver
 // can set it and every fitsLine agrees.
 function evaluateLine(stack, line, ctx, visualOf) {
-  callEach(stack, "glue", (hook, params) => hook(line, ctx, params));
-  line.naturalWidth = naturalWidth(line.items, line.expansions); // glue may change natural
-  line.align = 0;
-  for (const { modifier, params } of stack) {
-    const align = modifier.align?.(line, ctx, params);
-    if (align !== undefined) {
-      line.align = align;
-      break; // the earliest defined value wins, as with pins
-    }
-  }
+  prepareLine(stack, line, ctx);
   const groups = [];
   // Each modifier's pins are a group, kept or dropped together, but for those
   // marked alone: each of those is its own group, after the modifier's.
@@ -1598,6 +1593,41 @@ function checkFast(measured, line, { solution, fits }, where) {
     throw new Error(`Fast path differs on ${key}: ${measured[key]}, solver ${general[key]}. `
       + `Paragraph ${paragraphIndex}, items ${i} to ${candidate.end} (${candidate.kind}), span ${span.x0} to ${span.x1}; `
       + `fast ${JSON.stringify(measured)}, solver ${JSON.stringify(general)}`);
+  }
+}
+
+// Glue and align, for a line about to be solved.
+function prepareLine(stack, line, ctx) {
+  callEach(stack, "glue", (hook, params) => hook(line, ctx, params));
+  line.naturalWidth = naturalWidth(line.items, line.expansions); // glue may change natural
+  line.align = 0;
+  for (const { modifier, params } of stack) {
+    const align = modifier.align?.(line, ctx, params);
+    if (align !== undefined) {
+      line.align = align;
+      break; // the earliest defined value wins, as with pins
+    }
+  }
+}
+
+// options.checkFast: a chosen line positioned on the fast path against the
+// same line solved.
+function checkPositions(fast, { solution }, where) {
+  const strip = (pins) => pins.map(({ at, x, id }) => ({ at, x, id }));
+  const general = {
+    xs: solution.xs, widths: solution.widths, parts: solution.parts.flat(), kept: strip(solution.kept).map(({ at, x }) => ({ at, x })),
+    dropped: solution.dropped.map((pin) => pin.id), cost: solution.cost.total, fitness: solution.fitness, feasible: solution.feasible,
+  };
+  const measured = {
+    xs: fast.xs, widths: fast.widths, parts: fast.parts.flat(), kept: strip(fast.kept).map(({ at, x }) => ({ at, x })),
+    dropped: fast.dropped.map((pin) => pin.id), cost: fast.cost.total, fitness: fast.fitness, feasible: fast.feasible,
+  };
+  const same = (a, b) => (Array.isArray(a) ? a.length === b.length && a.every((v, k) => same(v, b[k]))
+    : a && typeof a === "object" ? Object.keys(a).every((key) => same(a[key], b[key])) : Object.is(a, b));
+  for (const key of Object.keys(general)) {
+    if (same(measured[key], general[key])) continue;
+    throw new Error(`Fast path positions differ on ${key}. Paragraph ${where.paragraphIndex}, items ${where.i} to ${where.candidate.end}: `
+      + `fast ${JSON.stringify(measured[key])}, solver ${JSON.stringify(general[key])}`);
   }
 }
 

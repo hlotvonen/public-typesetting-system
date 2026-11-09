@@ -1,10 +1,11 @@
-// The fast path (plan-performance.md, 5.1): a tentative line's cost,
+// The fast path (plan-performance.md, 5.1, 5.2): a tentative line's cost,
 // fitness and whether it fits, worked out from per-paragraph arrays without
 // building the line or calling the solver. Only for a stack whose effect on
 // a line the engine knows: each modifier's glue, align and pins replaced by
 // what its fast(params) declares, and no hook that reads or changes the line
 // otherwise. The paragraph composer evaluates a few thousand tentative lines
-// a paragraph and chooses a few dozen; only those are built (engine.js).
+// a paragraph and chooses a few dozen; only those are built (engine.js),
+// and positioned here too, without the solver's model and pin checks.
 //
 // The results must be the solver's, bit for bit, or which lines the
 // composers choose would depend on which path ran. So every sum here is
@@ -327,5 +328,157 @@ export function fastLines(setting, effect) {
     return { cost, fitness: fitnessOf([segment]), feasible, dropped, ascent: top, leading: lead };
   };
 
-  return { measure };
+  // Whether a line's pins apply: the declared edges, but on the last line
+  // only if declared so.
+  const pinned = (isLastLine) => effect.pins !== null && !(isLastLine && effect.lastLine !== "pins");
+
+  // A chosen line's solution (5.2): built, with its glue and align applied,
+  // and measured (fits, dropped, cost, fitness), positioned as solve would
+  // position it, without the pins checked again.
+  const solution = (line, { isLastLine, fits, dropped, cost, fitness }) => {
+    const edges = pinned(isLastLine) && fits;
+    const held = edges && !dropped;
+    const { xs, widths, parts } = layoutWhole(line, held);
+    return {
+      feasible: fits, xs, widths, parts,
+      kept: held ? [{ at: "start", x: line.span.x0 }, { at: "end", x: line.span.x1 }] : [],
+      dropped: edges && dropped ? [{ at: "start", id: "start" }, { at: "end", id: "end" }] : [],
+      cost: { total: cost }, fitness,
+    };
+  };
+
+  return { measure, solution };
+}
+
+// The positions of a line set as one segment from its start to its end, as
+// solve's layout sets it (solver.js): held, pinned at the span's two edges;
+// otherwise, as a line no pin holds, at line.align. Each step is the
+// solver's, in its order, so the positions are its own bit for bit:
+// modelOf's parts, segment's sums, distribute and shares, walk and spread.
+function layoutWhole(line, held) {
+  const { items, expansions, span } = line;
+  const count = expansions.length;
+  const parts = [];
+  const stretchOf = new Float64Array(count);
+  let glue = 0;
+  let shrink = 0;
+  let stretch = 0;
+  for (let i = 0; i < count; i++) {
+    const e = expansions[i];
+    let room = e.count > 0 ? Math.max(e.natural, 0) : Infinity;
+    const list = [{ priority: e.priority ?? 0, shrink: e.shrink, stretch: e.stretch }, ...(e.more ?? [])].map((part) => {
+      const s = Math.min(Math.max(part.shrink ?? 0, 0), room);
+      room -= s;
+      return { priority: part.priority ?? 0, shrink: s, stretch: Math.max(part.stretch ?? 0, 0) };
+    });
+    parts.push(list);
+    const shrinkOf = list.reduce((sum, part) => sum + part.shrink, 0);
+    stretchOf[i] = list.reduce((sum, part) => sum + part.stretch, 0);
+    glue += e.natural;
+    shrink += shrinkOf;
+    stretch += stretchOf[i];
+  }
+  const natural = line.naturalWidth - 0;
+  const width = span.x1 - span.x0;
+  let diff;
+  let x0;
+  if (held) {
+    diff = span.x1 - span.x0 - natural;
+    x0 = span.x0;
+  } else {
+    const length = Math.max(Math.min(natural, width), natural - shrink);
+    diff = length - natural;
+    x0 = span.x0 + Math.min(Math.max(line.align ?? 0, 0), 1) * Math.max(width - length, 0);
+  }
+
+  // distribute and shares.
+  const left = new Float64Array(count);
+  const right = new Float64Array(count);
+  const deltas = parts.map((list) => list.map(() => 0));
+  if (Math.abs(diff) >= EPSILON) {
+    const shared = sharesOf(expansions, parts, stretchOf, stretch, diff);
+    for (const { i, p, delta } of shared ?? []) {
+      deltas[i][p] += delta;
+      left[i] += delta / 2;
+      right[i] += delta / 2;
+    }
+  }
+  const widths = expansions.map((e, i) => e.natural + left[i] + right[i]);
+
+  // walk, from 0 at the line's first item, then shifted onto the start.
+  const byAfter = new Map();
+  expansions.forEach((e, i) => {
+    if (!byAfter.has(e.after)) byAfter.set(e.after, []);
+    byAfter.get(e.after).push(i);
+  });
+  for (const list of byAfter.values()) list.sort((a, b) => expansions[a].count - expansions[b].count);
+  const inside = new Int32Array(items.length).fill(-1);
+  expansions.forEach((e, i) => {
+    for (let j = 1; j <= e.count; j++) inside[e.after + j] = i;
+  });
+  const rel = [];
+  let x = 0;
+  for (let k = -1; k < items.length; k++) {
+    if (k >= 0 && inside[k] < 0) {
+      rel[k] = x;
+      x += items[k].width;
+    }
+    for (const i of byAfter.get(k) ?? []) {
+      const { after, count: held } = expansions[i];
+      let total = 0;
+      for (let j = 1; j <= held; j++) total += items[after + j].width;
+      for (let j = 1; j <= held; j++) {
+        rel[after + j] = x;
+        x += total > 0 ? widths[i] * items[after + j].width / total : widths[i] / held;
+      }
+      if (held === 0) x += widths[i];
+    }
+  }
+  const shift = x0 - 0;
+  return { xs: rel.map((value) => value + shift), widths, parts: deltas };
+}
+
+// shares (solver.js) for the whole line: how `diff` is shared among the
+// expansions' parts, [{ i, p, delta }], or null if none can take it.
+function sharesOf(expansions, parts, stretchOf, stretch, diff) {
+  const list = [];
+  parts.forEach((partsOfOne, i) => partsOfOne.forEach((part, p) => {
+    list.push({ i, p, priority: part.priority, shrink: part.shrink * 1, stretch: part.stretch * 1, delta: 0 });
+  }));
+  const share = (some, weights, amount) => {
+    const total = weights.reduce((sum, w) => sum + w, 0);
+    if (total <= 0) return false;
+    some.forEach((part, n) => { part.delta += amount * weights[n] / total; });
+    return true;
+  };
+  const byPriority = (amountOf) => {
+    let remaining = diff;
+    const priorities = [...new Set(list.map((part) => part.priority))].sort((a, b) => a - b);
+    for (const priority of priorities) {
+      if (Math.abs(remaining) < EPSILON) break;
+      const level = list.filter((part) => part.priority === priority);
+      const capacity = level.reduce((sum, part) => sum + amountOf(part), 0);
+      const take = Math.sign(remaining) * Math.min(Math.abs(remaining), capacity);
+      if (take !== 0 && share(level, level.map(amountOf), take)) remaining -= take;
+    }
+    return remaining;
+  };
+  if (diff < 0) {
+    const remaining = byPriority((part) => part.shrink);
+    if (Math.abs(remaining) > EPSILON) share(list, list.map((part) => part.shrink), remaining);
+  } else if (stretch === Infinity) {
+    const infinite = list.filter((part) => part.stretch === Infinity);
+    const natural = infinite.map((part) => expansions[part.i].natural * 1);
+    if (!share(infinite, natural.some((w) => w > 0) ? natural : infinite.map(() => 1), diff)) return null;
+  } else {
+    const remaining = byPriority((part) => part.stretch);
+    if (remaining > EPSILON) {
+      const soft = list.filter((part) => part.p === 0 && expansions[part.i].overstretch);
+      const target = soft.length > 0 ? soft : list;
+      const weights = target.map((part) => stretchOf[part.i] * 1);
+      const natural = target.map((part) => expansions[part.i].natural * 1);
+      if (!share(target, weights.some((w) => w > 0) ? weights : natural, remaining)) return null;
+    }
+  }
+  return list.some((part) => part.delta !== 0) ? list : null;
 }
