@@ -424,9 +424,22 @@ function layoutWhole(line, held) {
   for (let i = 0; i < count; i++) widths[i] = expansions[i].natural + left[i] + right[i];
 
   // walk, from 0 at the line's first item, then shifted onto the start:
-  // expansions after each item, those holding fewer items first.
-  const order = Array.from({ length: count }, (_, i) => i)
-    .sort((a, b) => expansions[a].after - expansions[b].after || expansions[a].count - expansions[b].count);
+  // expansions after each item, those holding fewer items first, else in
+  // their order (a stable sort, by buckets).
+  const bucket = new Int32Array(items.length + 2); // where those after item k - 1 start in order
+  for (let i = 0; i < count; i++) bucket[expansions[i].after + 2]++;
+  for (let b = 1; b < bucket.length; b++) bucket[b] += bucket[b - 1];
+  const order = new Int32Array(count);
+  const fill = bucket.slice();
+  for (let i = 0; i < count; i++) order[fill[expansions[i].after + 1]++] = i;
+  for (let b = 0; b + 1 < bucket.length; b++) {
+    for (let m = bucket[b] + 1; m < bucket[b + 1]; m++) {
+      const i = order[m];
+      let n = m;
+      for (; n > bucket[b] && expansions[order[n - 1]].count > expansions[i].count; n--) order[n] = order[n - 1];
+      order[n] = i;
+    }
+  }
   const inside = new Int32Array(items.length).fill(-1);
   for (let i = 0; i < count; i++) {
     const e = expansions[i];
@@ -466,50 +479,61 @@ function layoutWhole(line, held) {
 function sharesOf({ expansions, owner, priority, partShrink, partStretch, stretchOf, stretch }, diff) {
   const total = owner.length;
   const delta = new Float64Array(total);
-  // Shares amount among the parts `in` takes, by weight; false if their
-  // weights come to nothing.
+  // Shares amount among the parts `within` marks (all if null), by weight;
+  // false if their weights come to nothing.
   const share = (within, weight, amount) => {
     let sum = 0;
-    for (let k = 0; k < total; k++) if (within(k)) sum += weight(k);
+    for (let k = 0; k < total; k++) if (!within || within[k]) sum += weight[k];
     if (sum <= 0) return false;
-    for (let k = 0; k < total; k++) if (within(k)) delta[k] += amount * weight(k) / sum;
+    for (let k = 0; k < total; k++) if (!within || within[k]) delta[k] += amount * weight[k] / sum;
     return true;
   };
   const byPriority = (amount) => {
     let remaining = diff;
-    const priorities = [...new Set(priority)].sort((a, b) => a - b);
-    for (const level of priorities) {
+    const priorities = [];
+    for (let k = 0; k < total; k++) if (!priorities.includes(priority[k])) priorities.push(priority[k]);
+    priorities.sort((a, b) => a - b);
+    const level = new Uint8Array(total);
+    for (const value of priorities) {
       if (Math.abs(remaining) < EPSILON) break;
       let capacity = 0;
-      for (let k = 0; k < total; k++) if (priority[k] === level) capacity += amount[k];
+      for (let k = 0; k < total; k++) {
+        level[k] = priority[k] === value ? 1 : 0;
+        if (level[k]) capacity += amount[k];
+      }
       const take = Math.sign(remaining) * Math.min(Math.abs(remaining), capacity);
-      if (take !== 0 && share((k) => priority[k] === level, (k) => amount[k], take)) remaining -= take;
+      if (take !== 0 && share(level, amount, take)) remaining -= take;
     }
     return remaining;
   };
-  const all = () => true;
-  const naturalOf = (k) => expansions[owner[k]].natural * 1;
+  const natural = new Float64Array(total);
+  for (let k = 0; k < total; k++) natural[k] = expansions[owner[k]].natural * 1;
+  // Whether a mask marks any part whose weight is above 0.
+  const anyAbove = (within, weight) => {
+    for (let k = 0; k < total; k++) if ((!within || within[k]) && weight[k] > 0) return true;
+    return false;
+  };
   if (diff < 0) {
     const remaining = byPriority(partShrink);
-    if (Math.abs(remaining) > EPSILON) share(all, (k) => partShrink[k], remaining);
+    if (Math.abs(remaining) > EPSILON) share(null, partShrink, remaining);
   } else if (stretch === Infinity) {
-    const infinite = (k) => partStretch[k] === Infinity;
-    let some = false;
-    for (let k = 0; k < total; k++) if (infinite(k) && naturalOf(k) > 0) some = true;
-    if (!share(infinite, some ? naturalOf : () => 1, diff)) return null;
+    const infinite = new Uint8Array(total);
+    for (let k = 0; k < total; k++) infinite[k] = partStretch[k] === Infinity ? 1 : 0;
+    if (!share(infinite, anyAbove(infinite, natural) ? natural : new Float64Array(total).fill(1), diff)) return null;
   } else {
     const remaining = byPriority(partStretch);
     if (remaining > EPSILON) {
-      const firstPart = new Uint8Array(total);
-      for (let k = 0; k < total; k++) firstPart[k] = k === 0 || owner[k - 1] !== owner[k] ? 1 : 0;
-      const soft = (k) => firstPart[k] === 1 && Boolean(expansions[owner[k]].overstretch);
+      // Each expansion's first part, if it may overstretch; else every part.
+      let soft = new Uint8Array(total);
       let anySoft = false;
-      for (let k = 0; k < total; k++) if (soft(k)) anySoft = true;
-      const target = anySoft ? soft : all;
-      const stretchWeight = (k) => stretchOf[owner[k]] * 1;
-      let some = false;
-      for (let k = 0; k < total; k++) if (target(k) && stretchWeight(k) > 0) some = true;
-      if (!share(target, some ? stretchWeight : naturalOf, remaining)) return null;
+      for (let k = 0; k < total; k++) {
+        soft[k] = (k === 0 || owner[k - 1] !== owner[k]) && expansions[owner[k]].overstretch ? 1 : 0;
+        if (soft[k]) anySoft = true;
+      }
+      if (!anySoft) soft = null;
+      const weight = new Float64Array(total);
+      for (let k = 0; k < total; k++) weight[k] = stretchOf[owner[k]] * 1;
+      if (!share(soft, anyAbove(soft, weight) ? weight : natural, remaining)) return null;
     }
   }
   for (let k = 0; k < total; k++) if (delta[k] !== 0) return delta;

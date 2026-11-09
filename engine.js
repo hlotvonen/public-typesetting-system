@@ -1557,17 +1557,35 @@ function kashidaItems(text, items) {
 // stretched to its width: items added after paragraphEnd, so hooks never see
 // them. Expansions after them move along.
 function insertKashidas(line, tatweelOf) {
-  for (const { after, width } of [...(line.kashidas ?? [])].sort((a, b) => b.after - a.after)) {
-    const before = line.items[after];
+  if (!line.kashidas) return;
+  const { items } = line;
+  const added = []; // by the item they follow, in order
+  for (const { after, width } of [...line.kashidas].sort((a, b) => a.after - b.after)) {
+    const before = items[after];
     const tatweel = tatweelOf(before);
     if (!tatweel) continue; // the font has none: the gap stays
-    line.items.splice(after + 1, 0, {
-      ...tatweel, char: -1, kashida: true, script: before.script, leading: before.leading,
-      // In the gap, before whichever of the two is further right: the next
-      // item, or this one in a run that was reversed.
-      x: Math.max(before.x, line.items[after + 1].x) - width, drawnWidth: width, scaleX: width / tatweel.width,
+    added.push({
+      after,
+      item: {
+        ...tatweel, char: -1, kashida: true, script: before.script, leading: before.leading,
+        // In the gap, before whichever of the two is further right: the next
+        // item, or this one in a run that was reversed.
+        x: Math.max(before.x, items[after + 1].x) - width, drawnWidth: width, scaleX: width / tatweel.width,
+      },
     });
-    for (const e of line.expansions) if (e.after > after) e.after++;
+  }
+  if (added.length === 0) return;
+  const all = [];
+  for (let k = 0, a = 0; k < items.length; k++) {
+    all.push(items[k]);
+    for (; a < added.length && added[a].after === k; a++) all.push(added[a].item);
+  }
+  items.splice(0, items.length, ...all);
+  // Each expansion moves along by the tatweels before the item it follows.
+  for (const e of line.expansions) {
+    let before = 0;
+    while (before < added.length && added[before].after < e.after) before++;
+    e.after += before;
   }
 }
 
@@ -1736,23 +1754,33 @@ function describe(line, solution, style) {
   // Meta: each means of justification the line has, when it can vary.
   const flexible = (e) => e.shrink > 0 || e.stretch > 0 || e.overstretch || (e.more ?? []).some((p) => p.shrink > 0 || p.stretch > 0);
   const average = (values) => values.reduce((sum, v) => sum + v, 0) / values.length;
-  const of = (kinds) => line.expansions.map((e, i) => ({ e, width: solution.widths[i] }))
-    .filter(({ e }) => kinds.includes(e.kind));
-  const spaces = of(["space", "sentence"]);
-  if (spaces.some(({ e }) => flexible(e))) {
-    const desired = style.wordSpacing.desired;
-    line.meta.wordSpace = spaces.reduce((sum, { width }) => sum + width, 0)
-      / spaces.reduce((sum, { e }) => sum + e.natural / desired, 0);
-  }
-  const letters = of(["letter"]);
-  if (letters.some(({ e }) => flexible(e) || e.natural !== 0)) {
-    line.meta.letterSpace = average(letters.map(({ e, width }) => (e.unit > 0 ? width / e.unit : 0)));
-  }
-  // Kashidas with a width, to be drawn (insertKashidas), and their total.
-  const kashidas = of(["kashida"]);
-  const drawn = kashidas.filter(({ width }) => width > 0.01).map(({ e, width }) => ({ after: e.after, width }));
-  if (drawn.length > 0) line.kashidas = drawn;
-  if (kashidas.some(({ e }) => flexible(e))) line.meta.kashida = kashidas.reduce((sum, { width }) => sum + width, 0);
+  // Word spaces' widths over their natural widths at 100%; letter spacing's
+  // average, in its units; kashidas with a width, to be drawn
+  // (insertKashidas), and their total. In one pass, in the expansions' order.
+  const desired = style.wordSpacing.desired;
+  const words = { width: 0, natural: 0, flexible: false };
+  const letters = { sum: 0, count: 0, shown: false };
+  const kashidas = { total: 0, flexible: false, drawn: [] };
+  line.expansions.forEach((e, i) => {
+    const width = solution.widths[i];
+    if (e.kind === "space" || e.kind === "sentence") {
+      words.width += width;
+      words.natural += e.natural / desired;
+      words.flexible ||= flexible(e);
+    } else if (e.kind === "letter") {
+      letters.sum += e.unit > 0 ? width / e.unit : 0;
+      letters.count++;
+      letters.shown ||= flexible(e) || e.natural !== 0;
+    } else if (e.kind === "kashida") {
+      if (width > 0.01) kashidas.drawn.push({ after: e.after, width });
+      kashidas.total += width;
+      kashidas.flexible ||= flexible(e);
+    }
+  });
+  if (words.flexible) line.meta.wordSpace = words.width / words.natural;
+  if (letters.shown) line.meta.letterSpace = letters.sum / letters.count;
+  if (kashidas.drawn.length > 0) line.kashidas = kashidas.drawn;
+  if (kashidas.flexible) line.meta.kashida = kashidas.total;
   if (scales.length > 0 && scales.some((scale) => Math.abs(scale - 1) > 1e-4)) line.meta.glyphScale = average(scales);
   if (axisValues.length > 0) line.meta.wdth = average(axisValues);
   if (solution.dropped.length > 0) {
