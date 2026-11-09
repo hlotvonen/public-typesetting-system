@@ -505,7 +505,17 @@ struct UtxParagraph
 	/** The first line's index and line state: not the paragraph's first
 		line if composing starts later in it. */
 	UtxLineStart start;
+	/** Whether a tentative line is the same from any slot with the same span
+		and as any line but the first, given its line state: no hook reads a
+		line's index or baseline (UtxSharesAcrossLines). The paragraph
+		composer then evaluates it once for the nodes at its position. */
+	bool sharesAcrossLines = false;
 };
+
+/** @return true if no modifier in the stack reads a line's index or
+	baseline while lines are composed: each is a built-in one known not to,
+	by a list. A modifier from a user's file may, so it turns sharing off. */
+bool UtxSharesAcrossLines(const UtxModifierStack& stack);
 
 /** The paragraph composer: Knuth and Plass's total-fit line breaking, as in
 	TeX. Finds the breaks with the least total demerits over the paragraph.

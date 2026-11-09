@@ -114,6 +114,23 @@ namespace
 		}
 	};
 
+	/** Lets every expansion stretch to five times its natural width, as wide
+		word spacing or kashida do: lines from a break of many lengths are
+		within tolerance, so paths with different numbers of lines meet. */
+	class Loose : public UtxModifier
+	{
+	public:
+		const char* GetID() const override { return "loose"; }
+
+		void Glue(UtxSolverLine& line, const UtxLineContext& ctx) const override
+		{
+			for (UtxExpansion& e : line.expansions)
+			{
+				e.stretch = 4 * e.natural;
+			}
+		}
+	};
+
 	/** Pins one item's center to an x, preferred, as Space axis and Letter
 		axis pin inside a line. */
 	class PinItem : public UtxModifier
@@ -924,6 +941,50 @@ int main()
 		for (size_t n = 0; n < breaks.size() && n < plain.size(); n++)
 		{
 			Ok(breaks[n].end == plain[n].end, "line " + std::to_string(n));
+		}
+	});
+
+	Test("the paragraph composer shares lines across slots and line numbers, if no hook reads them", []
+	{
+		Ok(UtxSharesAcrossLines(Stack({"justify", "center"})), "justify and center don't read them");
+		Ok(!UtxSharesAcrossLines({std::make_shared<PathState>()}), "a modifier not on the list may");
+		// Short words, set loose, in slots of two widths: paths with different
+		// numbers of lines meet at a break, in slots of the same width and of
+		// others. A line evaluated in another slot's span would cost what it
+		// does there, and change which lines are chosen.
+		std::string text;
+		for (int n = 0; n < 120; n++)
+		{
+			text += n % 3 == 0 ? "aaa " : n % 3 == 1 ? "b " : "cc ";
+		}
+		text.pop_back();
+		for (const std::vector<std::string>& ids : std::vector<std::vector<std::string>>{{"justify"}, {"semi-justify"}})
+		{
+			const auto set = [&](bool sharing, int& evaluations)
+			{
+				UtxParagraph paragraph = Paragraph(text, ids, [](int slot) { return slot % 3 == 1 ? 200.0 : 120.0; },
+												   {std::make_shared<Loose>()});
+				paragraph.sharesAcrossLines = sharing;
+				const std::function<UtxEvaluation(int, int, int, const UtxSpan&, const UtxLineStart&)> evaluate = paragraph.evaluate;
+				paragraph.evaluate = [&evaluations, evaluate](int from, int end, int slot, const UtxSpan& span, const UtxLineStart& at)
+				{
+					evaluations++;
+					return evaluate(from, end, slot, span, at);
+				};
+				return UtxBreakParagraph(paragraph);
+			};
+			int alone = 0;
+			int shared = 0;
+			const std::vector<UtxBreak> plain = set(false, alone);
+			const std::vector<UtxBreak> breaks = set(true, shared);
+			const std::string name = ids[0];
+			Ok(!plain.empty() && breaks.size() == plain.size(), name + ": as many lines");
+			for (size_t n = 0; n < breaks.size() && n < plain.size(); n++)
+			{
+				Ok(breaks[n].end == plain[n].end && breaks[n].slot == plain[n].slot && breaks[n].span.x1 == plain[n].span.x1,
+				   name + ": line " + std::to_string(n));
+			}
+			Ok(shared < alone, name + ": " + std::to_string(shared) + " evaluations, " + std::to_string(alone) + " without sharing");
 		}
 	});
 

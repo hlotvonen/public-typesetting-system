@@ -56,6 +56,7 @@ namespace
 		wordSpacing.max = 1.33;
 		UtxParagraph paragraph;
 		paragraph.count = count;
+		paragraph.sharesAcrossLines = UtxSharesAcrossLines(stack);
 		paragraph.ends = [items, count](int from)
 		{
 			std::vector<int> ends;

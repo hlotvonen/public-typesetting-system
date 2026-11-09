@@ -1051,6 +1051,7 @@ bool16 UtxLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 	};
 	paragraph.isHyphen = [&text, &settings](int end) { return UtxHyphenAt(text, end, settings) == kTrue; };
 	paragraph.hyphenLimit = settings.hyphenation.limit;
+	paragraph.sharesAcrossLines = UtxSharesAcrossLines(settings.stack);
 	paragraph.span = [&](int from, int slot, const UtxLineStart& at)
 	{
 		return hasSlot(slot) ? UtxTileSpan(text, from, tileOf(slot).x, tileOf(slot).width, settings, at) : UtxSpan();

@@ -10,8 +10,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <map>
+#include <memory>
 #include <tuple>
 
 #include "UtxJson.h"
@@ -255,6 +257,48 @@ namespace
 		UtxSpan span;
 	};
 
+	/** A tentative line evaluated, and the next line's line state after it,
+		worked out the first time it's asked for. */
+	struct EvaluatedLine
+	{
+		UtxEvaluation evaluation;
+		bool finished = false;
+		UtxState next;
+	};
+
+	/** The tentative lines from one position, evaluated once for every node
+		there that may share them (UtxParagraph::sharesAcrossLines): by end,
+		span, line state and whether it's the paragraph's first line. */
+	typedef std::map<std::tuple<int, double, double, UtxState, bool>, std::shared_ptr<EvaluatedLine>> SharedLines;
+
+	std::shared_ptr<EvaluatedLine> Evaluate(const UtxParagraph& paragraph, SharedLines* shared, int from, int end, int slot,
+											 const UtxSpan& span, const UtxLineStart& at)
+	{
+		if (shared == nullptr)
+		{
+			std::shared_ptr<EvaluatedLine> line = std::make_shared<EvaluatedLine>();
+			line->evaluation = paragraph.evaluate(from, end, slot, span, at);
+			return line;
+		}
+		const std::tuple<int, double, double, UtxState, bool> key(end, span.x0, span.x1, at.lineState, at.lineIndex == 0);
+		SharedLines::iterator found = shared->find(key);
+		if (found == shared->end())
+		{
+			found = shared->emplace(key, Evaluate(paragraph, nullptr, from, end, slot, span, at)).first;
+		}
+		return found->second;
+	}
+
+	UtxState NextState(const UtxParagraph& paragraph, EvaluatedLine& line)
+	{
+		if (!line.finished)
+		{
+			line.next = paragraph.finish ? paragraph.finish(line.evaluation) : UtxState();
+			line.finished = true;
+		}
+		return line.next;
+	}
+
 	/** The tentative lines the paragraph composer considers from one break:
 		the longest that fits and up to kShorterLines shorter ones, those with
 		a cost within tolerance at an allowed break. Forbidden breaks don't
@@ -268,8 +312,10 @@ namespace
 		allowed line costs no more: pins are dropped when longer lines are
 		worse, as a one-word line can be beside one stretched far, not to cut
 		a line short, with room for more words, so that fewer lines are
-		ragged. engine.js's linesFrom. */
-	std::vector<TentativeLine> LinesFrom(const UtxParagraph& paragraph, int from, int slot, const UtxLineStart& at)
+		ragged. engine.js's linesFrom. Lines are evaluated through shared, if
+		not null. */
+	std::vector<TentativeLine> LinesFrom(const UtxParagraph& paragraph, int from, int slot, const UtxLineStart& at,
+										 SharedLines* shared)
 	{
 		// No hyphen once the lines before reach the limit.
 		std::vector<int> ends = paragraph.ends(from);
@@ -280,26 +326,29 @@ namespace
 		}
 		const int count = static_cast<int>(ends.size());
 		const UtxSpan span = paragraph.span(from, slot, at);
-		// Each tentative line, and the slot and span it went in.
+		// Each tentative line, the slot and span it went in, and whether it
+		// fits there: not if it may not go in the slot (refit). The line may
+		// be shared, so that's kept here.
 		struct Fitted
 		{
-			UtxEvaluation evaluation;
+			std::shared_ptr<EvaluatedLine> line;
 			int slot;
 			UtxSpan span;
+			bool fits;
 		};
 		std::map<int, Fitted> evaluations;
-		const auto fitted = [&](int n) -> const Fitted&
+		const auto fitted = [&](int n) -> Fitted&
 		{
 			std::map<int, Fitted>::iterator found = evaluations.find(n);
 			if (found == evaluations.end())
 			{
-				Fitted line{paragraph.evaluate(from, ends[n], slot, span, at), slot, span};
+				Fitted line{Evaluate(paragraph, shared, from, ends[n], slot, span, at), slot, span, true};
 				for (int retry = 0; paragraph.refit && retry < 2; retry++)
 				{
 					int to = line.slot;
 					if (!paragraph.refit(line.slot, from, ends[n], &to))
 					{
-						line.evaluation.fits = false;
+						line.fits = false;
 						break;
 					}
 					if (to == line.slot)
@@ -308,14 +357,15 @@ namespace
 					}
 					line.slot = to;
 					line.span = paragraph.span(from, to, at);
-					line.evaluation = paragraph.evaluate(from, ends[n], to, line.span, at);
+					line.line = Evaluate(paragraph, shared, from, ends[n], to, line.span, at);
 				}
+				line.fits = line.fits && line.line->evaluation.fits;
 				found = evaluations.emplace(n, line).first;
 			}
 			return found->second;
 		};
-		const auto evaluate = [&](int n) -> const UtxEvaluation& { return fitted(n).evaluation; };
-		const auto fits = [&evaluate](int n) { return evaluate(n).fits; };
+		const auto evaluate = [&](int n) -> const UtxEvaluation& { return fitted(n).line->evaluation; };
+		const auto fits = [&fitted](int n) { return fitted(n).fits; };
 		const auto naturalWidth = [&](int n) { return paragraph.naturalWidth(from, ends[n]); };
 		const int longest = count == 0 ? -1 : LongestFitting(count, fits, GuessIndex(count, naturalWidth, span.x1 - span.x0));
 		if (longest < 0)
@@ -325,18 +375,16 @@ namespace
 				return {TentativeLine{from, 0.0, 0.0, 1, true, false, at.lineState, slot, span}};
 			}
 			const int end = std::max(paragraph.overflow(from, span), from + 1);
-			const UtxEvaluation overflow = paragraph.evaluate(from, end, slot, span, at);
-			return {TentativeLine{end, overflow.solution.cost.total, 0.0, overflow.solution.fitness, false,
-								  paragraph.isHyphen && paragraph.isHyphen(end), paragraph.finish ? paragraph.finish(overflow) : UtxState(),
-								  slot, span}};
+			const std::shared_ptr<EvaluatedLine> overflow = Evaluate(paragraph, shared, from, end, slot, span, at);
+			return {TentativeLine{end, overflow->evaluation.solution.cost.total, 0.0, overflow->evaluation.solution.fitness, false,
+								  paragraph.isHyphen && paragraph.isHyphen(end), NextState(paragraph, *overflow), slot, span}};
 		}
 		const auto line = [&](int n)
 		{
-			const Fitted& f = fitted(n);
-			const UtxEvaluation& e = f.evaluation;
+			Fitted& f = fitted(n);
+			const UtxEvaluation& e = f.line->evaluation;
 			return TentativeLine{ends[n], e.solution.cost.total, e.penalty, e.solution.fitness, false,
-								 paragraph.isHyphen && paragraph.isHyphen(ends[n]), paragraph.finish ? paragraph.finish(e) : UtxState(),
-								 f.slot, f.span};
+								 paragraph.isHyphen && paragraph.isHyphen(ends[n]), NextState(paragraph, *f.line), f.slot, f.span};
 		};
 		std::vector<TentativeLine> accepted;
 		std::vector<TentativeLine> fitting;
@@ -1064,6 +1112,23 @@ int UtxBestLine(int count, const std::function<double(int)>& naturalWidth, doubl
 	return before >= 0 && total(before) < total(best) ? before : best;
 }
 
+bool UtxSharesAcrossLines(const UtxModifierStack& stack)
+{
+	// The modifiers in ../modifiers whose hooks read neither ctx.lineIndex
+	// nor line.baseline, and the C++ ones. Not alternate-rag, alternate-justify,
+	// fuzzyD, swiss-rag, supported-rag, continue-x, run-in or tail-shift.
+	static const char* const kReadNeither[] = {
+		"justify", "justify-all", "semi-justify", "center", "flush-right", "short-last-right", "short-words",
+		"soft-justify", "tex-justify", "sentence-justify", "space-axis", "letter-axis", "mesostic", "cascade",
+		"pattern-size", "direction",
+	};
+	return std::all_of(stack.begin(), stack.end(), [](const std::shared_ptr<const UtxModifier>& modifier)
+	{
+		return std::any_of(std::begin(kReadNeither), std::end(kReadNeither),
+						   [&modifier](const char* id) { return std::strcmp(id, modifier->GetID()) == 0; });
+	});
+}
+
 std::vector<UtxBreak> UtxBreakParagraph(const UtxParagraph& paragraph)
 {
 	// Each node keeps the slot its line went in and the node before it.
@@ -1106,6 +1171,11 @@ std::vector<UtxBreak> UtxBreakParagraph(const UtxParagraph& paragraph)
 	// same line state, and both under the hyphen limit or both at it, get the
 	// same lines.
 	std::map<std::tuple<int, int, int, bool, UtxState>, std::vector<TentativeLine>> shared;
+	// And if no hook reads a line's index or baseline, nodes at the same
+	// position in other slots and as other lines get the same evaluations of
+	// them where their span and line state are the same (plan-performance.md,
+	// section 1). Kept for one position at a time.
+	SharedLines sharedLines;
 
 	// A line leads to a later position, and a slot left empty to a greater
 	// slot at the same position, so visiting both in order sees each node
@@ -1138,7 +1208,7 @@ std::vector<UtxBreak> UtxBreakParagraph(const UtxParagraph& paragraph)
 			const std::tuple<int, int, int, bool, UtxState> key(position, node.slot, node.at.lineIndex, blocked, node.at.lineState);
 			if (shared.find(key) == shared.end())
 			{
-				shared[key] = LinesFrom(paragraph, position, node.slot, node.at);
+				shared[key] = LinesFrom(paragraph, position, node.slot, node.at, paragraph.sharesAcrossLines ? &sharedLines : nullptr);
 			}
 			for (const TentativeLine& line : shared[key])
 			{
@@ -1175,6 +1245,7 @@ std::vector<UtxBreak> UtxBreakParagraph(const UtxParagraph& paragraph)
 			}
 		}
 		// The lines from this position are done with; keep memory bounded.
+		sharedLines.clear();
 		shared.erase(shared.begin(), shared.lower_bound(std::make_tuple(position + 1, std::numeric_limits<int>::min(),
 																		  std::numeric_limits<int>::min(), false, UtxState())));
 	}
