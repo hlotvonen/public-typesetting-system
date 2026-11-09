@@ -5,7 +5,8 @@
   "description": "Hookable composer demo. The page needs no build step; this file is only for the tests.",
   "scripts": {
     "test": "node --import ./tests/register.mjs --test \"tests/*.test.mjs\"",
-    "test:update": "UPDATE_SNAPSHOTS=1 node --import ./tests/register.mjs --test \"tests/*.test.mjs\""
+    "test:update": "UPDATE_SNAPSHOTS=1 node --import ./tests/register.mjs --test \"tests/*.test.mjs\"",
+    "bench": "node --import ./tests/register.mjs bench/compose.mjs"
   },
   "devDependencies": {
     "bidi-js": "1.0.3",

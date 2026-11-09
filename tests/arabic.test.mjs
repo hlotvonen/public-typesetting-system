@@ -54,7 +54,7 @@ function set(text, { direction = "rtl", width = 100, modifiers = ["justify"], ka
     text: t,
     style: { font, fontSize: 10, leading: 12, direction, kashida, modifiers: modifiers.map((id) => ({ id, enabled: true, params })), ...style },
   }));
-  return compose({ paragraphs }, createFrame(0, 0, width, 1000), { shape, modifiers: { ...registry, ...extra } }).lines;
+  return compose({ paragraphs }, createFrame(0, 0, width, 1000), { checkFast: true, shape, modifiers: { ...registry, ...extra } }).lines;
 }
 
 // Six words with a kashida point each, 30 or 40 wide.

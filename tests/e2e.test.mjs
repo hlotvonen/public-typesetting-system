@@ -79,7 +79,7 @@ for (const composer of ["single-line", "paragraph"]) {
       const paragraphStyle = { font: garamond, fontSize: 12, leading: 15, composer, modifiers, ...style };
       const objectsIn = (t) => (size ? [...t.matchAll(/\uFFFC/g)].map((m) => ({ char: m.index, ...size })) : []);
       const story = { paragraphs: text.split("\n").map((t) => ({ text: t, style: paragraphStyle, objects: objectsIn(t) })) };
-      const { lines } = compose(story, createFrame(24, 24, width, 400, frameOptions), { shape, hyphenate, bidi, modifiers: registry });
+      const { lines } = compose(story, createFrame(24, 24, width, 400, frameOptions), { checkFast: true, shape, hyphenate, bidi, modifiers: registry });
       checkLines(key, lines);
       const snapshot = lines.map(describe);
       written[key] = snapshot;
@@ -122,7 +122,7 @@ for (const composer of ["single-line", "paragraph"]) {
       const { width = 200, frame: frameOptions, ...style } = options;
       const paragraphStyle = { font: naskh, fontSize: 12, leading: 18, direction: "rtl", language: "ar", composer, modifiers, ...style };
       const story = { paragraphs: SAMPLES.arabic.text.split("\n").map((t) => ({ text: t, style: paragraphStyle })) };
-      const { lines } = compose(story, createFrame(24, 24, width, 600, frameOptions), { shape, hyphenate, bidi, modifiers: registry });
+      const { lines } = compose(story, createFrame(24, 24, width, 600, frameOptions), { checkFast: true, shape, hyphenate, bidi, modifiers: registry });
       assert.ok(lines.every((line) => line.direction === "rtl" && line.break !== "hyphen"));
       assert.ok(lines.every((line) => line.expansions.every((e) => e.kind !== "letter")));
       // Kashidas are Noto Naskh's tatweel, each in its gap.
@@ -155,7 +155,7 @@ for (const composer of ["single-line", "paragraph"]) {
     test(key, () => {
       const paragraphStyle = { fontSize: 12, leading: 18, composer, modifiers, ...style };
       const story = { paragraphs: text.split("\n").map((t) => ({ text: t, style: paragraphStyle })) };
-      const { lines } = compose(story, createFrame(24, 24, width, 600), { shape, hyphenate, bidi, modifiers: registry });
+      const { lines } = compose(story, createFrame(24, 24, width, 600), { checkFast: true, shape, hyphenate, bidi, modifiers: registry });
       checkLines(key, lines);
       // Numbers read left to right, wherever they are.
       for (const line of lines) {
@@ -175,7 +175,7 @@ for (const composer of ["single-line", "paragraph"]) {
 test("mixed: the paragraphs' directions, Arabic in the fallback font, the English kept in EB Garamond", () => {
   const style = { font: garamond, fallbackFonts: [naskh], fontSize: 12, leading: 18, direction: "auto" };
   const story = { paragraphs: MIXED_TEXT.split("\n").map((t) => ({ text: t, style })) };
-  const { lines } = compose(story, createFrame(24, 24, 200, 600), { shape, hyphenate, bidi, modifiers: registry });
+  const { lines } = compose(story, createFrame(24, 24, 200, 600), { checkFast: true, shape, hyphenate, bidi, modifiers: registry });
   const directions = story.paragraphs.map((_, p) => lines.find((line) => line.paragraph === p).direction);
   assert.deepEqual(directions, ["ltr", "rtl"]);
   const items = lines.filter((line) => line.paragraph === 0).flatMap((line) => line.items);
@@ -241,9 +241,9 @@ test("an item's baselineShift, set in placeLine, moves it up or down where it's 
   const style = { font: garamond, fontSize: 12, leading: 15, composer: "single-line", modifiers: [M("justify")] };
   const story = { paragraphs: [{ text: "Call me Ishmael. Some years ago, never mind how long.", style }] };
   const frame = createFrame(24, 24, 200, 400);
-  const plain = compose(story, frame, { shape, hyphenate, bidi, modifiers: registry });
+  const plain = compose(story, frame, { checkFast: true, shape, hyphenate, bidi, modifiers: registry });
   const shifted = compose({ paragraphs: [{ ...story.paragraphs[0], style: { ...style, modifiers: [M("justify"), M("shift")] } }] },
-    frame, { shape, hyphenate, bidi, modifiers: { ...registry, shift } });
+    frame, { checkFast: true, shape, hyphenate, bidi, modifiers: { ...registry, shift } });
   assert.deepEqual(shifted.lines.map(describe), plain.lines.map(describe));
   const ys = (result) => [...render(result, story, frame).matchAll(/translate\([\d.-]+ ([\d.-]+)\)/g)].slice(0, 3).map((m) => Math.round(Number(m[1]) * 100) / 100);
   const baseline = Math.round(shifted.lines[0].baseline * 100) / 100;

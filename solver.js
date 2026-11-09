@@ -129,7 +129,7 @@ function dropCostOf(group) {
 // what a zone or target adds isn't capped, so the paragraph composer can
 // still tell a line just past its zone from one far past it. Past a zone of
 // 0, 10000 and the usual cost of the room past it.
-function raggedCost(unused, width, zone, target) {
+export function raggedCost(unused, width, zone, target) {
   const usual = (room) => 100 * (room / (RAG_ZONE * width)) ** 3;
   const targeted = Number.isFinite(target) && target > 0;
   let cost = targeted
@@ -141,7 +141,7 @@ function raggedCost(unused, width, zone, target) {
 }
 
 // TeX's fitness class, from the segment that went furthest.
-function fitnessOf(segments) {
+export function fitnessOf(segments) {
   let worst = null;
   for (const s of segments) {
     if (!worst || badness(s) > badness(worst)) worst = s;
@@ -158,7 +158,7 @@ function fitnessOf(segments) {
 // it isn't capped at 10000, so the paragraph composer can still tell very
 // loose lines apart. Overstretching expansions with no stretch at all are
 // infinitely bad: 10000, plus their stretch measured against natural width.
-function badness(s) {
+export function badness(s) {
   if (Math.abs(s.diff) < EPSILON) return 0;
   const ratio = (limit) => 100 * Math.abs(s.diff / limit) ** 3;
   if (s.diff < 0) return s.shrink > EPSILON ? ratio(s.shrink) : 0;

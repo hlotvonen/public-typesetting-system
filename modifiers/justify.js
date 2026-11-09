@@ -33,4 +33,12 @@ export default {
     if (ctx.isLastLine && !params?.lastLine) return [];
     return [{ at: "start", x: line.span.x0 }, { at: "end", x: line.span.x1 }];
   },
+
+  // What glue and pins do, for the engine's fast path (fast.js), which
+  // works out a line's cost from it without calling them.
+  fast(params) {
+    return {
+      limits: true, overstretch: true, kashida: params?.kashida ?? 0, pins: "edges", lastLine: params?.lastLine ? "pins" : "align",
+    };
+  },
 };

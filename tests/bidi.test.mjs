@@ -30,7 +30,7 @@ function set(text, direction, { width = 100, modifiers = [], shape = shapeWith()
     text: t,
     style: { font, fontSize: 10, leading: 12, direction, modifiers: modifiers.map((id) => ({ id, enabled: true, params: {} })), ...style },
   }));
-  return compose({ paragraphs }, createFrame(0, 0, width, 1000), { shape, bidi: withBidi ? bidi : null, modifiers: registry }).lines;
+  return compose({ paragraphs }, createFrame(0, 0, width, 1000), { checkFast: true, shape, bidi: withBidi ? bidi : null, modifiers: registry }).lines;
 }
 
 // The line's characters, left to right as set.
@@ -128,14 +128,14 @@ test("fallback fonts: a script run the font lacks goes to the first fallback tha
   assert.equal(fonts(set(text, "ltr", { ...fallbacks, fallbackFonts: [] })), Array(12).fill("latin").join(" "));
   const back = { id: "back", styleRuns: (runs) => runs.map((run) => ({ ...run, font: latin })) };
   const paragraphs = [{ text, style: { font: latin, fallbackFonts: [arabic], fontSize: 10, leading: 12, modifiers: [{ id: "back", enabled: true, params: {} }] } }];
-  const lines = compose({ paragraphs }, createFrame(0, 0, 400, 100), { shape: shapeWith(fontOf), bidi, modifiers: { back } }).lines;
+  const lines = compose({ paragraphs }, createFrame(0, 0, 400, 100), { checkFast: true, shape: shapeWith(fontOf), bidi, modifiers: { back } }).lines;
   assert.ok(lines[0].items.every((item) => item.font === latin));
 });
 
 test("lineStart text at a line's end takes the paragraph's level: in Arabic ending in Latin, it ends the line on the left", () => {
   const tail = { id: "tail", lineStart: () => ({ text: "x", space: 7, at: "end" }) };
   const paragraphs = [{ text: "سس سس aa bb", style: { font, fontSize: 10, leading: 12, direction: "rtl", modifiers: [{ id: "tail", enabled: true, params: {} }] } }];
-  const [line] = compose({ paragraphs }, createFrame(0, 0, 400, 100), { shape: shapeWith(), bidi, modifiers: { tail } }).lines;
+  const [line] = compose({ paragraphs }, createFrame(0, 0, 400, 100), { checkFast: true, shape: shapeWith(), bidi, modifiers: { tail } }).lines;
   const mark = line.items.find((item) => item.char === -1);
   assert.equal(mark.level, 1);
   const visible = line.items.filter((item) => !item.isSpace);
@@ -164,7 +164,7 @@ test("pins hold in lines with both directions: such lines are solved in the orde
   let reordered = 0;
   for (const text of texts) for (const direction of ["ltr", "rtl"]) for (const width of [90, 140, 400]) for (const stack of stacks) {
     const paragraphs = [{ text, style: { font, fontSize: 10, leading: 12, direction, modifiers: stack.map(([id, params = {}]) => ({ id, enabled: true, params })) } }];
-    for (const line of compose({ paragraphs }, createFrame(0, 0, width, 1000), { shape: shapeWith(), bidi, modifiers: registry }).lines) {
+    for (const line of compose({ paragraphs }, createFrame(0, 0, width, 1000), { checkFast: true, shape: shapeWith(), bidi, modifiers: registry }).lines) {
       if (line.meta.reordered) reordered++;
       for (const pin of line.pins) {
         const what = `${JSON.stringify(text)} ${direction} ${width} ${stack.map(([id]) => id)}: ${pin.at} pin`;
@@ -193,7 +193,7 @@ test("kashida in a right-to-left quote in English: each tatweel fills its gap, b
     const paragraphs = [{ text, style: { font, fontSize: 10, leading: 12, direction: "ltr", kashida: { enabled: true, max: 1 }, modifiers: [{ id: "justify", enabled: true, params: {} }] } }];
     // Glyph ids are code points here, so the tatweel has one.
     const shape = (segment) => shapeWith()(segment).map((item, k) => ({ ...item, gid: segment.text.codePointAt(k) }));
-    const lines = compose({ paragraphs }, createFrame(0, 0, width, 1000), { shape, bidi, modifiers: registry }).lines;
+    const lines = compose({ paragraphs }, createFrame(0, 0, width, 1000), { checkFast: true, shape, bidi, modifiers: registry }).lines;
     const tatweels = lines.flatMap((line) => line.items.filter((item) => item.kashida).map((item) => [line, item]));
     assert.ok(tatweels.length > 0, `${width}: some kashida`);
     for (const [line, tatweel] of tatweels) {

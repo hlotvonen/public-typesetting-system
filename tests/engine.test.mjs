@@ -36,7 +36,7 @@ function setLines(text, { width = 100, frame: frameOptions, modifiers = [], shap
     text: t,
     style: { font, fontSize: 10, leading: 12, modifiers: modifiers.map((id) => ({ id, enabled: true, params: {} })), ...style },
   }));
-  return compose({ paragraphs }, createFrame(0, 0, width, 1000, frameOptions), { shape, hyphenate, modifiers: registry }).lines;
+  return compose({ paragraphs }, createFrame(0, 0, width, 1000, frameOptions), { checkFast: true, shape, hyphenate, modifiers: registry }).lines;
 }
 
 // The text of a line, with an added hyphen shown.
@@ -71,7 +71,7 @@ test("supported rag moves a word on air down to the line below, on either compos
   const modifiers = { ...registry, [supportedRag.id]: supportedRag };
   for (const composer of ["paragraph", "single-line"]) {
     const set = (stack) => compose({ paragraphs: [{ text, style: { font, fontSize: 10, leading: 12, composer, modifiers: stack } }] },
-      createFrame(0, 0, 120, 1000), { shape: shapeWith(), modifiers }).lines.map((l) => lineText(text, l));
+      createFrame(0, 0, 120, 1000), { checkFast: true, shape: shapeWith(), modifiers }).lines.map((l) => lineText(text, l));
     assert.deepEqual(set([]), ["aaa bbb ccc", "dddd eee fff", "gg hhhh i"]);
     assert.deepEqual(set([{ id: "supported-rag", enabled: true, params: {} }]), ["aaa bbb ccc", "dddd eee", "fff gg hhhh i"]);
   }
@@ -83,7 +83,7 @@ test("soft justify stretches a line that ends short of the zone to its edge, as 
   const text = "aaa bbb cccccccccc aaaa bbbb cccccccccc";
   const ends = (max) => compose({ paragraphs: [{ text, style: { font, fontSize: 10, leading: 12, wordSpacing: { min: 1, desired: 1, max },
     modifiers: [{ id: "soft-justify", enabled: true, params: { zone: 20 } }] } }] },
-  createFrame(0, 0, 100, 1000), { shape: shapeWith(), modifiers: { [softJustify.id]: softJustify } }).lines
+  createFrame(0, 0, 100, 1000), { checkFast: true, shape: shapeWith(), modifiers: { [softJustify.id]: softJustify } }).lines
     .map((l) => { const last = l.items.findLast((item) => !item.isSpace); return Math.round((last.x + last.width) * 100) / 100; });
   assert.deepEqual(ends(10), [80, 100, 85, 100]);
   assert.deepEqual(ends(2), [70, 100, 85, 100]); // one space of 5 may only double
@@ -93,7 +93,7 @@ test("swiss rag: each line's band from the pattern, repeating; reaching past the
   const set = (pattern, zone, strength) => compose({ paragraphs: [{ text: "aaa bbb ccc ddd eee fff ggg hhh iii jjj kkk", style: { font, fontSize: 10, leading: 12,
     wordSpacing: { min: 0.5, desired: 1, max: 10 }, modifiers: [{ id: "soft-justify", enabled: true, params: { zone } },
       { id: "swiss-rag", enabled: true, params: { pattern, strength } }] } }] },
-  createFrame(0, 0, 100, 1000), { shape: shapeWith(), modifiers: { [softJustify.id]: softJustify, [swissRag.id]: swissRag } }).lines;
+  createFrame(0, 0, 100, 1000), { checkFast: true, shape: shapeWith(), modifiers: { [softJustify.id]: softJustify, [swissRag.id]: swissRag } }).lines;
   const ends = (lines) => lines.slice(0, -1).map((l) => { const last = l.items.findLast((item) => !item.isSpace); return Math.round(last.x + last.width); });
   const pattern = [0, 20, 10];
   // At 0%: each line's zone its target plus 4, and a line may reach past its target.
@@ -113,7 +113,7 @@ test("last line too: justify, semi justify, soft justify and swiss rag set a par
   const end = (id, params, above = []) => {
     const [line] = compose({ paragraphs: [{ text: "aaa bbb cc", style: { font, fontSize: 10, leading: 12, wordSpacing: { min: 0.5, desired: 1, max: 10 },
       modifiers: [...above, { id, enabled: true, params }] } }] }, createFrame(0, 0, 100, 1000),
-    { shape: shapeWith(), modifiers: { ...registry, [softJustify.id]: softJustify, [swissRag.id]: swissRag } }).lines;
+    { checkFast: true, shape: shapeWith(), modifiers: { ...registry, [softJustify.id]: softJustify, [swissRag.id]: swissRag } }).lines;
     const last = line.items.findLast((item) => !item.isSpace);
     return Math.round(last.x + last.width);
   };
@@ -123,7 +123,7 @@ test("last line too: justify, semi justify, soft justify and swiss rag set a par
   // And its zone is costed and shown on it: line.ragLastLine.
   const lastOf = (lastLine) => compose({ paragraphs: [{ text: "aaa bbb ccc ddd", style: { font, fontSize: 10, leading: 12,
     modifiers: [{ id: "soft-justify", enabled: true, params: { zone: 5, lastLine } }] } }] }, createFrame(0, 0, 100, 1000),
-  { shape: shapeWith(), modifiers: { ...registry, [softJustify.id]: softJustify } }).lines.at(-1);
+  { checkFast: true, shape: shapeWith(), modifiers: { ...registry, [softJustify.id]: softJustify } }).lines.at(-1);
   assert.deepEqual([false, true].map((lastLine) => Boolean(lastOf(lastLine).ragLastLine)), [false, true]);
   assert.ok(lastOf(true).cost > lastOf(false).cost, "a short last line costs with Last line too");
   assert.deepEqual([false, true].map((lastLine) => end("swiss-rag", { pattern: "4", strength: 100, lastLine },
@@ -133,7 +133,7 @@ test("last line too: justify, semi justify, soft justify and swiss rag set a par
 test("fuzzy D and swiss rag take their zone from soft justify above them", () => {
   const zones = (stack) => compose({ paragraphs: [{ text: "aaa bbb ccc ddd eee fff ggg hhh iii jjj kkk lll mmm nnn ooo ppp", style: { font, fontSize: 10, leading: 12,
     modifiers: stack.map(([id, params]) => ({ id, enabled: true, params })) } }] }, createFrame(0, 0, 100, 1000),
-  { shape: shapeWith(), modifiers: { ...registry, [softJustify.id]: softJustify, [swissRag.id]: swissRag } }).lines.slice(0, 3).map((l) => l.ragZone);
+  { checkFast: true, shape: shapeWith(), modifiers: { ...registry, [softJustify.id]: softJustify, [swissRag.id]: swissRag } }).lines.slice(0, 3).map((l) => l.ragZone);
   // Swiss rag's band: 6 alone, or soft justify's 3, beyond each target.
   assert.deepEqual(zones([["swiss-rag", { pattern: "0 12" }]]), [6, 18, 6]);
   assert.deepEqual(zones([["soft-justify", { zone: 3 }], ["swiss-rag", { pattern: "0 12" }]]), [3, 15, 3]);
@@ -146,7 +146,7 @@ test("fuzzy D and swiss rag take their zone from soft justify above them", () =>
 test("fuzzy D's forms and ramp: the zone from the first line to the one before the last", () => {
   const zones = (form, ramp, ends = {}) => compose({ paragraphs: [{ text: "aaa bbb ccc ddd eee fff ggg hhh iii jjj kkk lll mmm nnn ooo ppp qqq rrr sss ttt uuu vvv www xxx yyy zzz", style: { font, fontSize: 10, leading: 12,
     modifiers: [{ id: "fuzzyD", enabled: true, params: { form, ramp, endZone: 30, shape: 0, ...ends } }] } }] }, createFrame(0, 0, 100, 1000),
-  { shape: shapeWith(), modifiers: registry }).lines.slice(0, -1).map((l) => Math.round(l.ragZone));
+  { checkFast: true, shape: shapeWith(), modifiers: registry }).lines.slice(0, -1).map((l) => Math.round(l.ragZone));
   // 8 lines before the last, from 30 at the ends to the middle zone, 6 alone.
   assert.deepEqual(zones("round", 50), [30, 13, 8, 6, 6, 8, 13, 30]); // a half circle
   assert.deepEqual(zones("d", 50), [30, 23, 16, 9, 9, 16, 23, 30]); // an arrow
@@ -162,7 +162,7 @@ test("soft justify with space axis: each end held if it fits, on its own", () =>
   // still can be met, and is; the start is dropped, at no cost.
   const [line] = compose({ paragraphs: [{ text: "a bbb cc", style: { font, fontSize: 10, leading: 12, wordSpacing: { min: 1, desired: 1, max: 10 },
     modifiers: [{ id: "soft-justify", enabled: true, params: { zone: 20, lastLine: true } }, { id: "space-axis", enabled: true, params: {} }] } }] },
-  createFrame(0, 0, 100, 1000), { shape: shapeWith(), modifiers: { ...registry, [softJustify.id]: softJustify } }).lines;
+  createFrame(0, 0, 100, 1000), { checkFast: true, shape: shapeWith(), modifiers: { ...registry, [softJustify.id]: softJustify } }).lines;
   const last = line.items.findLast((item) => !item.isSpace);
   assert.equal(Math.round(last.x + last.width), 90);
   assert.equal(line.meta.dropped, "start");
@@ -179,7 +179,7 @@ test("hyphenation honors the minimum letters before and after", () => {
 test("short last line right: a last line shorter than half the width flush right, else left", () => {
   const ends = (text) => compose({ paragraphs: [{ text, style: { font, fontSize: 10, leading: 12,
     modifiers: [{ id: "short-last-right", enabled: true, params: {} }, { id: "center", enabled: true, params: {} }] } }] },
-  createFrame(0, 0, 100, 1000), { shape: shapeWith(), modifiers: registry }).lines.map((line) => {
+  createFrame(0, 0, 100, 1000), { checkFast: true, shape: shapeWith(), modifiers: registry }).lines.map((line) => {
     const items = line.items.filter((item) => !item.isSpace);
     return [items[0].x, items.at(-1).x + items.at(-1).width].map(Math.round);
   });
@@ -570,7 +570,7 @@ function setRuns(text, runs, { width = 100, frame: frameOptions, modifiers = [],
     style: { font, fontSize: 10, leading: 12, modifiers: modifiers.map((id) => ({ id, enabled: true, params: {} })), ...style },
   };
   return compose({ paragraphs: [paragraph] }, createFrame(0, 0, width, 1000, frameOptions),
-    { shape: sized, hyphenate, modifiers: registry }).lines;
+    { checkFast: true, shape: sized, hyphenate, modifiers: registry }).lines;
 }
 
 const big = (start, end, more = {}) => ({ start, end, fontSize: 20, leading: 24, ...more });
@@ -583,7 +583,7 @@ function setObjects(text, { width = 100, objectWidth = 30, objectHeight = 20, mo
     text, objects: objectsIn(text, objectWidth, objectHeight),
     style: { font, fontSize: 10, leading: 12, modifiers: modifiers.map((id) => ({ id, enabled: true, params: {} })), ...style },
   };
-  return compose({ paragraphs: [paragraph] }, createFrame(0, 0, width, 1000), { shape: sized, modifiers: registry }).lines;
+  return compose({ paragraphs: [paragraph] }, createFrame(0, 0, width, 1000), { checkFast: true, shape: sized, modifiers: registry }).lines;
 }
 
 test("an anchored object is a box as wide as the object, and the paragraph keeps its modifiers", () => {
@@ -684,7 +684,7 @@ function setStyled(text, uses, options = {}) {
   const paragraph = { text, style: { font, fontSize: 10, leading: 12, modifiers: stackOf(uses) } };
   const extra = { "test-runs": options.modifier };
   return compose({ paragraphs: [paragraph] }, createFrame(0, 0, options.width ?? 200, 1000),
-    { shape: sized, modifiers: { ...registry, ...extra } }).lines;
+    { checkFast: true, shape: sized, modifiers: { ...registry, ...extra } }).lines;
 }
 
 const sizes = (lines) => lines.flatMap((line) => line.items.filter((item) => !item.isSpace).map((item) => item.size));

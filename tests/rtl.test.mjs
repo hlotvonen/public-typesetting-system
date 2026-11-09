@@ -34,7 +34,7 @@ function set(text, direction, { modifiers = [], wraps = [], side, indents, hyphe
     },
   }));
   const frame = createFrame(...FRAME, { wraps: wraps.map((points) => ({ points, offset: 2 })), side });
-  return compose({ paragraphs }, frame, { shape, hyphenate, modifiers: registry }).lines;
+  return compose({ paragraphs }, frame, { checkFast: true, shape, hyphenate, modifiers: registry }).lines;
 }
 
 const axis = 2 * FRAME[0] + FRAME[2];

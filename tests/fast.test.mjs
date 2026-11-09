@@ -1,0 +1,130 @@
+// The fast path (fast.js, plan-performance.md 5.1) against the solver: 200
+// random paragraphs, each composed with options.checkFast, which evaluates
+// every line on both paths and throws if their cost, fitness, feasibility,
+// dropped pins or height differ. Random text from the samples, widths,
+// spacing ranges, glyph scaling, the width axis, kashida, hyphenation,
+// indents and wraps, on both composers, with stacks the fast path takes.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { compose, createFrame, ellipse } from "../engine.js";
+import { fastEffect } from "../fast.js";
+import { loadFont, shape } from "../shaper.js";
+import { createHyphenator } from "../hyphenator.js";
+import { bidi } from "../bidi.js";
+import modifierList from "../modifiers/index.js";
+import { SAMPLES } from "../samples.js";
+
+const root = new URL("../", import.meta.url);
+const read = (path) => fs.readFileSync(new URL(path, root));
+const registry = Object.fromEntries(modifierList.map((m) => [m.id, m]));
+const garamond = loadFont(read("fonts/EBGaramond.ttf"), "EB Garamond");
+const noto = loadFont(read("fonts/NotoSerif-wdth-wght.ttf"), "Noto Serif");
+const naskh = loadFont(read("fonts/NotoNaskhArabic-wght.ttf"), "Noto Naskh Arabic");
+const hyphenate = createHyphenator(read("hyphenation/hyph-en-us.pat.txt").toString(), read("hyphenation/hyph-en-us.hyp.txt").toString());
+
+const M = (id, params = {}) => ({ id, enabled: true, params });
+
+// Mulberry32: the same paragraphs every run.
+function random(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const words = {
+  latin: SAMPLES.english.text.split(/\s+/).filter(Boolean),
+  arabic: SAMPLES.arabic.text.split(/\s+/).filter(Boolean),
+};
+
+const stacks = [
+  [],
+  [M("justify")],
+  [M("justify", { lastLine: true })],
+  [M("justify", { kashida: 2 })],
+  [M("center")],
+  [M("justify"), M("center")],
+  [M("justify"), M("short-words")],
+];
+
+function paragraphFor(seed) {
+  const r = random(seed);
+  const pick = (list) => list[Math.floor(r() * list.length)];
+  const between = (a, b) => a + r() * (b - a);
+  const arabic = r() < 0.4;
+  const font = arabic ? naskh : r() < 0.3 ? noto : garamond;
+  // Words, with now and then a double space, a dash between two words or a
+  // run of spaces at the start.
+  const count = 5 + Math.floor(r() * 120);
+  let text = r() < 0.05 ? "  " : "";
+  for (let k = 0; k < count; k++) {
+    text += pick(arabic ? words.arabic : words.latin);
+    if (k + 1 < count) text += r() < 0.05 ? "  " : r() < 0.04 && !arabic ? "-" : " ";
+  }
+  const desired = r() < 0.8 ? 1 : between(0.6, 1.2);
+  const style = {
+    font, fontSize: pick([9, 10, 12, 14]), leading: pick(["auto", 15, 18]),
+    direction: arabic ? "rtl" : "ltr", language: arabic ? "ar" : "en",
+    composer: r() < 0.6 ? "paragraph" : "single-line",
+    tolerance: pick([100, 200, 1000]),
+    modifiers: pick(stacks),
+    wordSpacing: { min: desired * between(0.5, 1), desired, max: desired * between(1, 3) },
+    hyphenation: { enabled: !arabic && r() < 0.6, minWord: pick([3, 5]) },
+    indents: r() < 0.3 ? { left: between(0, 20), right: between(0, 20), firstLine: between(-10, 20) } : {},
+  };
+  if (r() < 0.5) {
+    const ls = between(0, 0.1);
+    style.letterSpacing = { min: -ls, desired: r() < 0.7 ? 0 : between(-ls, ls), max: ls * between(0.5, 2) };
+  }
+  if (r() < 0.5) style.glyphScaling = { min: between(0.95, 1), desired: 1, max: between(1, 1.05) };
+  if (font === noto && r() < 0.7) style.widthAxis = { enabled: true, min: between(62.5, 90), desired: 90, max: between(90, 100) };
+  if (arabic && r() < 0.6) style.kashida = { enabled: true, max: between(0, 7) };
+  const width = between(60, 400);
+  const frame = r() < 0.2
+    ? createFrame(10, 10, width, 4000, { wraps: [{ points: ellipse(10 + width / 2, 60, width / 4, 40), offset: 4 }] })
+    : createFrame(10, 10, width, 4000);
+  return { paragraph: { text, style }, frame };
+}
+
+test("the fast path agrees with the solver on 200 random paragraphs", () => {
+  const stats = {};
+  for (let seed = 1; seed <= 200; seed++) {
+    const { paragraph, frame } = paragraphFor(seed);
+    try {
+      compose({ paragraphs: [paragraph] }, frame, { shape, hyphenate, bidi, modifiers: registry, checkFast: true, stats });
+    } catch (error) {
+      error.message = `seed ${seed}: ${error.message}`;
+      throw error;
+    }
+  }
+  // Most lines went the fast way, and only chosen ones were built.
+  assert.ok(stats.fast > 10 * stats.evaluated, `${stats.fast} fast, ${stats.evaluated} on the general path`);
+  assert.ok(stats.built < stats.fast / 2);
+});
+
+test("the fast path and the general path choose the same lines", () => {
+  for (let seed = 201; seed <= 240; seed++) {
+    const { paragraph, frame } = paragraphFor(seed);
+    const set = (fast) => compose({ paragraphs: [paragraph] }, frame, { shape, hyphenate, bidi, modifiers: registry, fast }).lines
+      .map((line) => ({ start: line.start, end: line.end, baseline: line.baseline, cost: line.cost, xs: line.items.map((item) => item.x), meta: line.meta }));
+    assert.deepEqual(set(true), set(false), `seed ${seed}`);
+  }
+});
+
+test("which stacks the fast path takes", () => {
+  const stack = (...ids) => ids.map((id) => ({ modifier: registry[id], params: {} }));
+  assert.ok(fastEffect(stack()));
+  assert.deepEqual(fastEffect(stack("justify", "center")), {
+    limits: true, overstretch: true, kashida: 0, pins: "edges", lastLine: "align", align: 0.5,
+  });
+  assert.ok(fastEffect(stack("justify", "short-words")), "breakPenalty alone doesn't touch the line");
+  for (const id of ["semi-justify", "alternate-rag", "space-axis", "run-in", "supported-rag", "continue-x"]) {
+    assert.equal(fastEffect(stack("justify", id)), null, id);
+  }
+  const twice = [{ modifier: registry.justify, params: {} }, { modifier: registry.justify, params: { lastLine: true } }];
+  assert.equal(fastEffect(twice), null, "two modifiers that pin");
+});
