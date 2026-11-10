@@ -210,3 +210,89 @@ test("an axis between two word spaces equally near it: the same line as the gene
     { shape, bidi, modifiers: registry, fast, stats, checkFast: fast }).lines.map((line) => line.items.map((item) => item.x));
   assert.deepEqual(set(true), set(false));
 });
+
+test("a paragraph that ends in spaces, with glue that reads isLastLine: no line of only a space", () => {
+  // The last line and the one before its trailing space hold the same
+  // text and cost the same: rounding mustn't choose the shorter.
+  const style = {
+    font: garamond, fontSize: 12, leading: 15, composer: "single-line",
+    modifiers: [M("semi-justify", { lastLine: true })], letterSpacing: { min: -0.05, desired: 0, max: 0.1 },
+  };
+  for (let n = 3; n < 20; n++) {
+    const text = `${words.latin.slice(0, n).join(" ")}  `;
+    for (const width of [120, 180, 240]) {
+      const set = (fast) => compose({ paragraphs: [{ text, style }] }, createFrame(0, 0, width, 1000), { shape, hyphenate, bidi, modifiers: registry, fast })
+        .lines.map((line) => [line.start, line.end, line.cost, line.items.every((item) => item.isSpace)]);
+      const lines = set(true);
+      assert.deepEqual(lines, set(false), `${n} words, width ${width}`);
+      assert.ok(!lines.some(([, , , spaces]) => spaces), `${n} words, width ${width}: ${JSON.stringify(lines)}`);
+    }
+  }
+});
+
+test("a lineSpan hook that reads the line number: nodes aren't merged, the lines are those of full nodes", () => {
+  const odd = { id: "odd", lineSpan: (span, items, ctx) => (ctx.lineIndex % 2 ? { x0: span.x0 + 30, x1: span.x1 } : span) };
+  const style = {
+    font: garamond, fontSize: 12, leading: 15, composer: "paragraph", modifiers: [M("justify"), M("odd")], tolerance: 10000,
+    wordSpacing: { min: 0.5, desired: 1, max: 4 }, hyphenation: { enabled: true },
+  };
+  const text = long(SAMPLES.english.text).slice(0, 3000);
+  for (const width of [100, 120]) {
+    const set = (fast) => compose({ paragraphs: [{ text, style }] }, createFrame(0, 0, width, 1e5), { shape, hyphenate, bidi, modifiers: { ...registry, odd }, fast })
+      .lines.map((line) => [line.end, line.span.x0, line.cost]);
+    assert.deepEqual(set(true), set(false), `width ${width}`);
+  }
+});
+
+test("glue that changes a space's limits in place: the paragraph's own aren't changed", () => {
+  const wide = {
+    id: "wide",
+    glue(space, ctx) {
+      if (space.kind === "space") space.limits.stretch *= 2;
+      space.shrink = space.limits.shrink;
+      space.stretch = space.limits.stretch;
+      if (ctx.isLastLine) space.overstretch = false;
+    },
+    pins: (line) => [{ at: "start", x: line.span.x0 }, { at: "end", x: line.span.x1 }],
+  };
+  const style = { font: garamond, fontSize: 12, leading: 15, composer: "paragraph", modifiers: [M("wide")], wordSpacing: { min: 0.8, desired: 1, max: 1.5 } };
+  for (let n = 3; n < 40; n += 3) {
+    for (const width of [150, 250]) {
+      compose({ paragraphs: [{ text: words.latin.slice(0, n).join(" "), style }] }, createFrame(0, 0, width, 1e5),
+        { shape, bidi, modifiers: { ...registry, wide }, checkFast: true });
+    }
+  }
+});
+
+test("a pin by item index: the line is built, and held as on the general path", () => {
+  const pinner = { id: "pinner", pins: (line) => [{ at: "item", item: 0, x: line.span.x0 + 20, required: true }] };
+  const style = { font: garamond, fontSize: 12, leading: 15, composer: "paragraph", modifiers: [M("justify"), M("pinner")] };
+  const set = (fast) => compose({ paragraphs: [{ text: long(SAMPLES.english.text).slice(0, 800), style }] }, createFrame(0, 0, 250, 1e5),
+    { shape, bidi, modifiers: { ...registry, pinner }, fast }).lines.map((line) => [line.end, line.items.map((item) => item.x)]);
+  assert.deepEqual(set(true), set(false));
+});
+
+test("an anchor on a character outside the Basic Multilingual Plane: matched whole", () => {
+  const text = "one 😀 two three 🍀 four five six 😀 seven eight nine 🍀 ten eleven twelve 😀 thirteen";
+  const style = { font: garamond, fontSize: 12, leading: 15, composer: "single-line", modifiers: [M("mesostic", { string: "😀🍀" })] };
+  const set = (fast) => compose({ paragraphs: [{ text, style }] }, createFrame(0, 0, 120, 1000), { shape, bidi, modifiers: registry, fast })
+    .lines.map((line) => line.pins.length);
+  // 😀 held; no 🍀 on the second line, so it's carried over; 🍀 held, then 😀.
+  assert.deepEqual(set(true), [1, 0, 1, 1]);
+  assert.deepEqual(set(false), [1, 0, 1, 1]);
+});
+
+test("alternate justify with an axis: ragged lines not stretched, on the axis", () => {
+  const text = long(SAMPLES.english.text).slice(0, 1500);
+  for (const composer of ["paragraph", "single-line"]) {
+    const style = { font: garamond, fontSize: 12, leading: 15, composer, hyphenation: { enabled: true }, modifiers: [M("alternate-justify"), M("space-axis")] };
+    const { lines } = compose({ paragraphs: [{ text, style }] }, createFrame(0, 0, 250, 1e5), { shape, hyphenate, bidi, modifiers: registry });
+    lines.forEach((line, k) => {
+      assert.ok(!line.meta.overflow, `${composer} line ${k} overflows`);
+      if (k % 2 === 0) return;
+      // Natural, or shrunk where only that keeps the axis in the span.
+      assert.ok((line.meta.wordSpace ?? 1) <= 1, `${composer} line ${k}: ${line.meta.wordSpace}`);
+      assert.deepEqual(line.pins.map((pin) => pin.at), ["expansion"], `${composer} line ${k}`);
+    });
+  }
+});

@@ -919,9 +919,25 @@ namespace
 	}
 
 	/** A letter for an anchor's match, its case folded unless it must match. */
-	char16_t Folded(char16_t c, bool matchCase)
+	char32_t Folded(char32_t c, bool matchCase)
 	{
-		return matchCase ? c : static_cast<char16_t>(std::towlower(static_cast<wint_t>(c)));
+		return matchCase ? c : static_cast<char32_t>(std::towlower(static_cast<wint_t>(c)));
+	}
+
+	/** The code point at text[c]: a surrogate pair's whole, a lone
+		surrogate as it is. */
+	char32_t CodePointAt(const std::u16string& text, int c)
+	{
+		const char32_t high = text[c];
+		if (high >= 0xD800 && high < 0xDC00 && c + 1 < static_cast<int>(text.size()))
+		{
+			const char32_t low = text[c + 1];
+			if (low >= 0xDC00 && low < 0xE000)
+			{
+				return 0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00);
+			}
+		}
+		return high;
 	}
 
 	/** Turns an anchor pin into a pin on what it holds on the line: of its
@@ -940,7 +956,7 @@ namespace
 		{
 			return;
 		}
-		const char16_t target = Folded(pin.letter, pin.matchCase);
+		const char32_t target = Folded(pin.letter, pin.matchCase);
 		const double near = std::isfinite(pin.near) ? std::min(std::max(pin.near, 0.0), 1.0) : 0.0;
 		const double middle = line.naturalWidth * near;
 		int best = -1;
@@ -955,7 +971,7 @@ namespace
 			else if (item >= 0)
 			{
 				const int c = line.items[item].charIndex;
-				matches = c >= 0 && c < static_cast<int>(text->size()) && Folded((*text)[c], pin.matchCase) == target;
+				matches = c >= 0 && c < static_cast<int>(text->size()) && Folded(CodePointAt(*text, c), pin.matchCase) == target;
 			}
 			if (!matches)
 			{
@@ -1020,15 +1036,6 @@ UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine
 	light.baseline = glued.baseline;
 	for (const std::shared_ptr<const UtxModifier>& modifier : stack)
 	{
-		double align = 0.0;
-		if (modifier->Align(light, ctx, &align))
-		{
-			light.align = align;
-			break; // the earliest defined value wins, as with pins
-		}
-	}
-	for (const std::shared_ptr<const UtxModifier>& modifier : stack)
-	{
 		UtxRag rag;
 		if (!modifier->Rag(light, ctx, rag))
 		{
@@ -1045,6 +1052,17 @@ UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine
 		if (rag.lastLine >= 0)
 		{
 			light.ragLastLine = rag.lastLine > 0;
+		}
+	}
+	// Align after the rag hooks, as in the demo, where it's asked for when
+	// first read: by pins, which see the rag settings, or for a line built.
+	for (const std::shared_ptr<const UtxModifier>& modifier : stack)
+	{
+		double align = 0.0;
+		if (modifier->Align(light, ctx, &align))
+		{
+			light.align = align;
+			break; // the earliest defined value wins, as with pins
 		}
 	}
 	glued.align = light.align;

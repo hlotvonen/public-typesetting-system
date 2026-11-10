@@ -133,8 +133,10 @@ struct UtxPin
 	/** For an anchor: the share of the line's natural width whose nearest
 		word space, or letter, it holds. */
 	double near = 0.0;
-	/** For kLetter: the letter, and whether its case must match. */
-	char16_t letter = 0;
+	/** For kLetter: the letter, a code point (one outside the Basic
+		Multilingual Plane, such as an emoji, whole), and whether its case
+		must match. */
+	char32_t letter = 0;
 	bool matchCase = false;
 	double x = 0.0;
 	bool required = false;

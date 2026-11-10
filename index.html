@@ -311,6 +311,17 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     });
   }
 
+  // Draws again when the pixel ratio changes (zooming, or the window moved
+  // to another screen), so the canvas stays sharp: a query for the ratio
+  // drawn at, asked again for each new one.
+  (function watchPixelRatio() {
+    const query = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    query.addEventListener("change", () => {
+      watchPixelRatio();
+      scheduleUpdate();
+    }, { once: true });
+  })();
+
   // The wrap object, from the Text wrap controls, in frame coordinates.
   function wrapOptions() {
     const shape = $("wrapShape").value;

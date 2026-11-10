@@ -90,6 +90,15 @@ const SHORTER_LINES = 6;
 // hyphens) can ever win back. Line state and line numbers could in principle
 // win back more, so for modifiers that use them this is a heuristic.
 const PRUNE_MARGIN = ADJACENT_DEMERITS + DOUBLE_HYPHEN_DEMERITS + FINAL_HYPHEN_DEMERITS;
+
+// Whether a cost is below another by more than rounding: the fast path's
+// sums and the solver may round the same cost differently in its last
+// bits (plan-performance.md 7.2), so a tie between lines that cost the
+// same, such as breaks at either space in a run of them, goes the same way
+// on both: to the one found first.
+function below(a, b) {
+  return a < b && (b === Infinity || b - a > Math.abs(b) * 1e-9);
+}
 // The paragraph composer goes on from at most this many nodes at a break, the
 // best by demerits. Nodes differ in line number and row, so when lines can
 // stretch far (kashida, wide word spacing) and every line from a break is
@@ -287,8 +296,10 @@ export function compose(story, frame, options) {
     // The expansion e glued, char being where it is in the text: the hooks
     // get a copy of what they may read and change (modifiers/README.md).
     const glueSpace = (e, char, isLastLine) => {
+      const limits = e.limits && { ...e.limits };
+      if (limits?.more) limits.more = limits.more.map((part) => ({ ...part }));
       const space = {
-        kind: e.kind, natural: e.natural, shrink: e.shrink, stretch: e.stretch, priority: e.priority, limits: e.limits, char,
+        kind: e.kind, natural: e.natural, shrink: e.shrink, stretch: e.stretch, priority: e.priority, limits, char,
       };
       if (e.more) space.more = e.more.map((part) => ({ ...part }));
       if (e.em !== undefined) space.em = e.em;
@@ -351,22 +362,34 @@ export function compose(story, frame, options) {
       frameKey, startKey, JSON.stringify(state), nextText,
     ].join("\n");
     const kept = paragraphKey && cache.recall(paragraphKey);
-    const by = kept && shifts ? start.baseline - kept.baseline : 0;
-    if (kept && (kept.paragraphIndex === paragraphIndex || !kept.readsIndex) && (by === 0 || (!kept.readsBaseline
-      && kept.lines.every((line) => oversetAt(line.baseline + by, line, frame) === Boolean(line.meta.overset))))) {
+    // A kept paragraph that starts elsewhere: each of its lines placed from
+    // where it starts now as it was before, with the height it was placed
+    // with, so its baselines are what composing it there gives, not ones
+    // moved by a difference that rounds.
+    const slots = kept && shifts && start.baseline !== kept.baseline ? [] : null;
+    if (slots) {
+      let at = start;
+      for (const height of kept.heights) {
+        const slot = placeLine(paragraphFrame, at, height, style);
+        slots.push(slot);
+        at = afterSlot(slot);
+      }
+    }
+    if (kept && (kept.paragraphIndex === paragraphIndex || !kept.readsIndex) && (!slots || (!kept.readsBaseline
+      && kept.lines.every((line, k) => oversetAt(slots[k].baseline, line, frame) === Boolean(line.meta.overset))))) {
       if (stats) {
         stats.reused++;
-        if (by !== 0) stats.moved++;
+        if (slots) stats.moved++;
       }
-      for (const line of kept.lines) {
+      kept.lines.forEach((line, k) => {
         const copy = copyComposed(line);
-        copy.baseline += by;
+        if (slots) copy.baseline = slots[k].baseline;
         copy.paragraph = paragraphIndex;
         lines.push(copy);
-      }
+      });
       state = kept.state;
-      cursor = by === 0 ? kept.cursor : { ...kept.cursor, baseline: kept.cursor.baseline + by };
-      lastSlot = by === 0 ? kept.lastSlot : { ...kept.lastSlot, baseline: kept.lastSlot.baseline + by };
+      lastSlot = slots ? slots[slots.length - 1] : kept.lastSlot;
+      cursor = slots ? afterSlot(lastSlot) : kept.cursor;
       return;
     }
     // Lines tried without being built, measured from the totals of what
@@ -430,6 +453,18 @@ export function compose(story, frame, options) {
     // not, made when first asked for.
     const onIndex = () => { readsIndex = true; };
     const lineContext = (fields, isLastLine) => new LineContext(base, fields, isLastLine, paragraphIndex, reads, onIndex);
+    // lineSpan's and lineStart's ctx. They're asked once for each place a
+    // line may go from a break, before its lines are tried, so a read of
+    // lineIndex there turns sharing off for the paragraph, as one while a
+    // line is tried does: lines from one break then differ by their number.
+    const spanContext = ({ lineIndex, ...fields }) => Object.defineProperty(indexed({ ...base, ...fields }), "lineIndex", {
+      get() {
+        evaluated.off = true;
+        evaluated.lines.clear();
+        return lineIndex;
+      },
+      enumerable: true, configurable: true,
+    });
     // Where a line no pin holds sits: the earliest align a hook gives, 0 if none.
     const alignOf = (line, ctx) => {
       for (const { modifier, params } of stack) {
@@ -478,7 +513,10 @@ export function compose(story, frame, options) {
       let points = null;
       for (const group of groups) {
         for (const pin of group) {
-          if (pin.at !== "space" && pin.at !== "letter") continue;
+          if (pin.at === "start" || pin.at === "end") continue;
+          // A pin by item or expansion index (the API before 5.8) only the
+          // solver holds: the line is built.
+          if (pin.at !== "space" && pin.at !== "letter") return null;
           const point = fast.anchor(sums, pin);
           if (point === null) return null;
           (points ??= new Map()).set(pin, point);
@@ -554,7 +592,7 @@ export function compose(story, frame, options) {
         let remaining = null;
         callEach(stack, "lineSpan", (hook, params) => {
           remaining ??= items.slice(i);
-          span = hook(span, remaining, indexed({ ...base, lineState, lineIndex, startChar, span }), params) ?? span;
+          span = hook(span, remaining, spanContext({ lineState, lineIndex, startChar, span }), params) ?? span;
         });
 
         // Text a modifier sets at the start of the line, such as a paragraph
@@ -562,7 +600,7 @@ export function compose(story, frame, options) {
         // earliest defined wins.
         let lineStart = null;
         for (const { modifier, params } of stack) {
-          lineStart = modifier.lineStart?.(indexed({ ...base, lineState, lineIndex, startChar, span }), params) ?? null;
+          lineStart = modifier.lineStart?.(spanContext({ lineState, lineIndex, startChar, span }), params) ?? null;
           if (lineStart) break;
         }
         const lead = {
@@ -778,6 +816,7 @@ export function compose(story, frame, options) {
     if (paragraphKey) {
       cache.keep(paragraphKey, {
         lines: paragraphLines.map(copyComposed), state, cursor, lastSlot, baseline: start.baseline, readsBaseline, paragraphIndex, readsIndex,
+        heights: entries.map((entry) => entry.setup.height),
       });
     }
   });
@@ -1079,7 +1118,7 @@ function bestLine({ ends, guess, evaluate }) {
   const before = allowedBelow(best - 1);
   const previous = before >= 0 ? evaluate(ends[before]) : null;
   const total = (entry) => entry.cost + entry.penalty;
-  return previous && total(previous) < total(chosen) ? previous : chosen;
+  return previous && below(total(previous), total(chosen)) ? previous : chosen;
 }
 
 // The paragraph composer: Knuth and Plass's total-fit line breaking, as in
@@ -1157,7 +1196,7 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
           : `${next.lineIndex}|${next.hyphens}|${fitness}|${cursorKey(next.cursor)}|${keyOfState(lineState)}`;
         if (!nodes.has(next.i)) nodes.set(next.i, new Map());
         const there = nodes.get(next.i);
-        if (!there.has(key) || next.demerits < there.get(key).demerits) there.set(key, next);
+        if (!there.has(key) || below(next.demerits, there.get(key).demerits)) there.set(key, next);
       }
     }
   }
@@ -1165,7 +1204,7 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
   if (alike && !composer.sharing()) return composeParagraph(composer, false);
   let best = null;
   for (const node of nodes.get(items.length)?.values() ?? []) {
-    if (!best || node.demerits < best.demerits) best = node;
+    if (!best || below(node.demerits, best.demerits)) best = node;
   }
   if (!best) return null;
   const entries = [];
@@ -1433,6 +1472,13 @@ function naturalWidths(items, style, spaceWidth) {
     prefix.push(prefix[k] + width);
     visibleEnd.push(item.isSpace ? visibleEnd[k] : k + 1);
   });
+  return widthsBetween(prefix, visibleEnd);
+}
+
+// Kept in the cache, so made outside naturalWidths: a closure made there
+// would share its scope with spaceWidth's, and keep the compose that made
+// it alive.
+function widthsBetween(prefix, visibleEnd) {
   return {
     between: (start, { end, pre }) => prefix[Math.max(visibleEnd[end], start)] - prefix[start]
       + pre.reduce((sum, item) => sum + item.width, 0),
@@ -1915,9 +1961,27 @@ function copyLine(line, baseline, span, deep) {
 // expansions, pins, span and meta, so changing them changes no other copy.
 function copyComposed(line) {
   return {
-    ...line, span: { ...line.span }, meta: structuredClone(line.meta), pins: line.pins.map((pin) => ({ ...pin })),
+    ...line, span: { ...line.span }, meta: copyMeta(line.meta), pins: line.pins.map((pin) => ({ ...pin })),
     items: line.items.map((item) => ({ ...item })), expansions: line.expansions.map((e) => ({ ...e })),
   };
+}
+
+// A line's meta, each of its notes cloned; one that can't be (an item with
+// its font, a function: meta may hold what a hook likes) is shared.
+function copyMeta(meta) {
+  const copy = {};
+  for (const [key, value] of Object.entries(meta)) {
+    if (value === null || typeof value !== "object") {
+      copy[key] = value;
+      continue;
+    }
+    try {
+      copy[key] = structuredClone(value);
+    } catch {
+      copy[key] = value;
+    }
+  }
+  return copy;
 }
 
 // A paragraph's style for its key in the cache: fonts by id.
@@ -2025,7 +2089,9 @@ function anchoredOn(line, pin, text) {
   if (pin.at !== "space" && pin.at !== "letter") return null;
   const { items, expansions } = line;
   const spaces = pin.at === "space";
-  const letter = spaces ? "" : String(pin.letter ?? "").slice(0, 1);
+  // Its first character, one outside the Basic Multilingual Plane (an
+  // emoji) whole: matched against as many code units of the text.
+  const letter = spaces ? "" : [...String(pin.letter ?? "")][0] ?? "";
   if (!spaces && !letter) return null;
   const normalize = (value) => (pin.matchCase ? value : value.toLowerCase());
   const target = normalize(letter);
@@ -2035,7 +2101,7 @@ function anchoredOn(line, pin, text) {
   eachNaturalCenter(line, (item, expansion, center) => {
     const matches = spaces
       ? expansion >= 0 && expansions[expansion].count > 0 && items[expansions[expansion].after + 1].isSpace
-      : item >= 0 && items[item].char >= 0 && normalize(text[items[item].char] ?? "") === target;
+      : item >= 0 && items[item].char >= 0 && normalize(text.slice(items[item].char, items[item].char + letter.length)) === target;
     if (!matches) return;
     const distance = Math.abs(center - middle);
     if (distance < bestDistance) {

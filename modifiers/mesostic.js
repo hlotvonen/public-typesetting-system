@@ -71,5 +71,6 @@ function has(line, text, char) {
   const { items, expansions } = line;
   if (char.trim() === "") return expansions.some((e) => e.count > 0 && items[e.after + 1].isSpace);
   const target = char.toLowerCase();
-  return items.some((item) => !item.isSpace && item.char >= 0 && (text[item.char] ?? "").toLowerCase() === target);
+  return items.some((item) => !item.isSpace && item.char >= 0
+    && text.slice(item.char, item.char + char.length).toLowerCase() === target);
 }

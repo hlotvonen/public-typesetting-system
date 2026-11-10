@@ -1423,7 +1423,15 @@ namespace
 						value.at = at == "space" ? UtxPin::kSpace : UtxPin::kLetter;
 						value.near = NumberOf(context, pin.Get(), "near", 0.0);
 						const std::u16string letter = ToUTF16(StringOf(context, pin.Get(), "letter"));
-						value.letter = letter.empty() ? 0 : letter[0];
+						value.letter = 0;
+						if (!letter.empty())
+						{
+							value.letter = letter[0];
+							if (letter.size() > 1 && letter[0] >= 0xD800 && letter[0] < 0xDC00 && letter[1] >= 0xDC00 && letter[1] < 0xE000)
+							{
+								value.letter = 0x10000 + ((static_cast<char32_t>(letter[0]) - 0xD800) << 10) + (letter[1] - 0xDC00);
+							}
+						}
 						value.matchCase = BoolOf(context, pin.Get(), "matchCase");
 					}
 					value.x = NumberOf(context, pin.Get(), "x", 0.0);

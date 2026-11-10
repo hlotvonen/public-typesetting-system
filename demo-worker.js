@@ -42,36 +42,44 @@ let font = null;
 let fallbackFonts = [];
 let hyphenate = null;
 let last = null; // the last page drawn, for svg
-let latest = null; // the compose request waiting, if any
 let requested = null; // the last compose request, to compose again when something arrives
 
 // Messages are handled one after another, each after the one before has
 // finished (a font loads, modifier files import), so a compose never runs
-// ahead of the font or modifiers sent before it. Compose requests only note
-// the latest and queue one compose for it.
+// ahead of the font or modifiers sent before it. Compose requests in a row
+// share one queued compose, of the latest of them; one after another
+// message gets its own compose, queued after that message's, and a compose
+// with a newer one queued after it is skipped.
 let queue = Promise.resolve();
 const next = (task) => {
   queue = queue.then(task).catch((error) => postMessage({ type: "error", message: error.message ?? String(error) }));
 };
-let scheduled = false;
-function scheduleCompose() {
-  if (scheduled) return;
-  scheduled = true;
+let open = null; // the queued compose requests may still join: { data, skip }
+let waiting = null; // the last compose queued that hasn't run
+function scheduleCompose(data) {
+  if (open) {
+    open.data = data;
+    return;
+  }
+  if (waiting) waiting.skip = true;
+  const mine = { data, skip: false };
+  open = mine;
+  waiting = mine;
   // A turn of the event loop first, so requests sent meanwhile replace this one.
   next(() => new Promise((resolve) => setTimeout(resolve, 0)).then(() => {
-    scheduled = false;
-    if (latest) composeAndDraw(latest);
-    latest = null;
+    if (open === mine) open = null;
+    if (waiting === mine) waiting = null;
+    if (!mine.skip) composeAndDraw(mine.data);
   }));
 }
 
 self.onmessage = ({ data }) => {
   if (data.type === "compose") {
-    latest = data;
     requested = data;
-    scheduleCompose();
+    scheduleCompose(data);
     return;
   }
+  open = null; // a compose request after this waits for it
   next(() => handle(data));
 };
 postMessage({ type: "ready" });
@@ -132,9 +140,7 @@ function composeAndDraw({ paragraphs, style, frame: frameOptions, overlays: show
 // fonts, text the font lacks shows as missing glyphs. Each composes the
 // last request again when it arrives.
 const composeAgain = () => {
-  if (!requested) return;
-  latest = requested;
-  scheduleCompose();
+  if (requested) scheduleCompose(requested);
 };
 const fetched = async (url, as) => {
   const response = await fetch(new URL(url, import.meta.url));

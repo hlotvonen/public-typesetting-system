@@ -312,3 +312,29 @@ test("no built-in modifier changes the paragraph's items, which tried lines shar
     assert.equal(items(), before, modifier.id);
   }
 });
+
+test("meta a hook fills with what can't be cloned: kept and copied with the cache", () => {
+  const noting = { id: "noting", placeLine(line) { line.meta.first = line.items[0]; } };
+  const story = storyOf(english.slice(0, 2), { ...englishStyle, modifiers: [M("justify"), M("noting")] });
+  const cache = {};
+  const modifiers = { ...registry, noting };
+  const first = compose(story, createFrame(0, 0, 220, 2000), { shape, hyphenate, bidi, modifiers, cache }).lines;
+  const again = compose(story, createFrame(0, 0, 220, 2000), { shape, hyphenate, bidi, modifiers, cache }).lines;
+  assert.equal(again.length, first.length);
+  assert.ok(again.every((line, k) => line.meta.first === first[k].meta.first), "what can't be cloned is shared");
+});
+
+test("moved paragraphs: their baselines exactly as set there afresh", () => {
+  // Pattern size gives lines of other heights, so moved baselines are sums
+  // of other leadings.
+  const style = { ...englishStyle, modifiers: [M("pattern-size"), M("justify")] };
+  const texts = english.slice(0, 4);
+  const cache = {};
+  set(storyOf(texts, style), cache);
+  for (const top of ["A short one.", "Another short paragraph, of a line or two, at the top of the story."]) {
+    const moved = [top, ...texts];
+    const stats = {};
+    assert.deepEqual(set(storyOf(moved, style), cache, stats), set(storyOf(moved, style), {}));
+    assert.ok(stats.moved > 0);
+  }
+});

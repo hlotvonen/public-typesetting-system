@@ -22,14 +22,16 @@ export default {
     if (isWordSpace(space)) space.overstretch = true;
   },
 
-  // A justified line's ends at the span's; a ragged one's where align puts
-  // it at its natural width, required, so its spaces don't shrink and a line
-  // too long doesn't fit.
+  // A justified line's ends at the span's. A ragged one has no pins, so it
+  // sits at its natural width where align, or another modifier's pins, put
+  // it; but one too long for its span would shrink to fit, so it gets ends
+  // at its natural width, required, that can't: it doesn't fit, as it
+  // wouldn't with its spaces unglued.
   pins(line, ctx, params) {
     const { x0, x1 } = line.span;
     if (justified(ctx, params)) return [{ at: "start", x: x0 }, { at: "end", x: x1 }];
-    const start = x0 + Math.min(Math.max(line.align, 0), 1) * (x1 - x0 - line.naturalWidth);
-    return [{ at: "start", x: start, required: true }, { at: "end", x: start + line.naturalWidth, required: true }];
+    if (line.naturalWidth <= x1 - x0) return [];
+    return [{ at: "start", x: x0, required: true }, { at: "end", x: x0 + line.naturalWidth, required: true }];
   },
 
   // Across paragraphs, carries whether an odd number of lines came before,

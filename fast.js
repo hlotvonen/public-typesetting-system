@@ -117,52 +117,52 @@ export function fastLines(setting) {
     pair[k] ??= valuesOf(glue(e, k === 1), heldOf(e));
     return pair[k];
   };
-  // Running totals by slot, FIELDS to a slot, in Sums' order.
-  const totals = new Float64Array((slots + 1) * FIELDS);
-  for (let s = 0; s < slots; s++) {
-    const sum = new Sums();
-    for (const e of bySlot[s]) sum.add(valueOf(e, false));
-    const at = s * FIELDS;
-    const to = at + FIELDS;
-    totals[to] = totals[at] + sum.natural;
-    totals[to + 1] = totals[at + 1] + sum.held;
-    totals[to + 2] = totals[at + 2] + sum.shrink;
-    totals[to + 3] = totals[at + 3] + sum.stretch;
-    totals[to + 4] = totals[at + 4] + sum.infinite;
-    totals[to + 5] = totals[at + 5] + sum.soft;
-    totals[to + 6] = totals[at + 6] + sum.softNatural;
-    totals[to + 7] = totals[at + 7] + sum.rawShrink;
-    totals[to + 8] = totals[at + 8] + sum.rawStretch;
-  }
-  // What slots from s to t hold, for a line that is or isn't the last: from
-  // the totals, or for the last line, if its glue differs, slot by slot.
+  // Running totals by slot, FIELDS to a slot, in Sums' order: for lines
+  // that aren't the last, and, made when first asked for if glue differs
+  // there, for the last. Both are totals, so lines whose glue is the same
+  // either way cost exactly the same, as they do in the solver: a tie
+  // between them isn't decided by rounding.
+  const totalsOf = (isLastLine) => {
+    const totals = new Float64Array((slots + 1) * FIELDS);
+    for (let s = 0; s < slots; s++) {
+      const sum = new Sums();
+      for (const e of bySlot[s]) sum.add(valueOf(e, isLastLine));
+      const at = s * FIELDS;
+      const to = at + FIELDS;
+      totals[to] = totals[at] + sum.natural;
+      totals[to + 1] = totals[at + 1] + sum.held;
+      totals[to + 2] = totals[at + 2] + sum.shrink;
+      totals[to + 3] = totals[at + 3] + sum.stretch;
+      totals[to + 4] = totals[at + 4] + sum.infinite;
+      totals[to + 5] = totals[at + 5] + sum.soft;
+      totals[to + 6] = totals[at + 6] + sum.softNatural;
+      totals[to + 7] = totals[at + 7] + sum.rawShrink;
+      totals[to + 8] = totals[at + 8] + sum.rawStretch;
+    }
+    return totals;
+  };
+  const totals = totalsOf(false);
+  let lastTotals = null;
+  // What slots from s to t hold, for a line that is or isn't the last.
   const sumOf = (s, t, isLastLine) => {
     const sum = new Sums();
     if (t <= s) return sum;
-    if (!isLastLine || sameLast()) {
-      const a = s * FIELDS;
-      const b = t * FIELDS;
-      sum.natural = totals[b] - totals[a];
-      sum.held = totals[b + 1] - totals[a + 1];
-      sum.shrink = totals[b + 2] - totals[a + 2];
-      sum.stretch = totals[b + 3] - totals[a + 3];
-      sum.infinite = totals[b + 4] - totals[a + 4];
-      sum.soft = totals[b + 5] - totals[a + 5];
-      sum.softNatural = totals[b + 6] - totals[a + 6];
-      sum.rawShrink = totals[b + 7] - totals[a + 7];
-      sum.rawStretch = totals[b + 8] - totals[a + 8];
-      return sum;
-    }
-    for (let k = s; k < t; k++) for (const e of bySlot[k]) sum.add(valueOf(e, true));
+    const from = !isLastLine || sameLast() ? totals : (lastTotals ??= totalsOf(true));
+    const a = s * FIELDS;
+    const b = t * FIELDS;
+    sum.natural = from[b] - from[a];
+    sum.held = from[b + 1] - from[a + 1];
+    sum.shrink = from[b + 2] - from[a + 2];
+    sum.stretch = from[b + 3] - from[a + 3];
+    sum.infinite = from[b + 4] - from[a + 4];
+    sum.soft = from[b + 5] - from[a + 5];
+    sum.softNatural = from[b + 6] - from[a + 6];
+    sum.rawShrink = from[b + 7] - from[a + 7];
+    sum.rawStretch = from[b + 8] - from[a + 8];
     return sum;
   };
   // One slot's values, for half of it either side of an anchor on it.
-  const slotValues = (s, isLastLine) => {
-    if (!isLastLine || sameLast()) return sumOf(s, s + 1, false);
-    const sum = new Sums();
-    for (const e of bySlot[s]) sum.add(valueOf(e, isLastLine));
-    return sum;
-  };
+  const slotValues = (s, isLastLine) => sumOf(s, s + 1, isLastLine);
 
   const width = new Float64Array(n + 1); // running total of the items' widths
   const space = new Uint8Array(n);
@@ -253,7 +253,7 @@ export function fastLines(setting) {
   const anchors = new Map();
   const nextAnchor = (pin) => {
     const spaces = pin.at === "space";
-    const letter = spaces ? "" : String(pin.letter ?? "").slice(0, 1);
+    const letter = spaces ? "" : [...String(pin.letter ?? "")][0] ?? ""; // as anchoredOn's
     const key = spaces ? " " : `${pin.matchCase ? "=" : "~"}${letter}`;
     if (anchors.has(key)) return anchors.get(key);
     const normalize = (value) => (pin.matchCase ? value : value.toLowerCase());
@@ -261,7 +261,8 @@ export function fastLines(setting) {
     const next = new Int32Array(n + 1).fill(n);
     for (let p = n - 1; p >= 0; p--) {
       const anchor = spaces ? space[p] && (p === 0 || !space[p - 1]) && bySlot[2 * p + 1].length > 0
-        : letter !== "" && !space[p] && items[p].char >= 0 && normalize(text[items[p].char] ?? "") === target;
+        : letter !== "" && !space[p] && items[p].char >= 0
+          && normalize(text.slice(items[p].char, items[p].char + letter.length)) === target;
       next[p] = anchor ? p : next[p + 1];
     }
     anchors.set(key, next);
