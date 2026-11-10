@@ -1303,8 +1303,8 @@ bool UtxSharesAcrossLines(const UtxModifierStack& stack)
 	// fuzzyD, swiss-rag, supported-rag, continue-x, run-in or tail-shift.
 	static const char* const kReadNeither[] = {
 		"justify", "justify-all", "semi-justify", "center", "flush-right", "short-last-right", "short-words",
-		"soft-justify", "tex-justify", "sentence-justify", "space-axis", "letter-axis", "mesostic", "cascade",
-		"pattern-size", "direction",
+		"avoid-runts", "soft-justify", "tex-justify", "sentence-justify", "space-axis", "letter-axis", "mesostic",
+		"cascade", "pattern-size", "direction",
 	};
 	return std::all_of(stack.begin(), stack.end(), [](const std::shared_ptr<const UtxModifier>& modifier)
 	{

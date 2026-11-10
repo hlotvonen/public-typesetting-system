@@ -34,7 +34,7 @@ function shapeWith(ligatures = new Set()) {
 function setLines(text, { width = 100, frame: frameOptions, modifiers = [], shape = shapeWith(), hyphenate, ...style } = {}) {
   const paragraphs = text.split("\n").map((t) => ({
     text: t,
-    style: { font, fontSize: 10, leading: 12, modifiers: modifiers.map((id) => ({ id, enabled: true, params: {} })), ...style },
+    style: { font, fontSize: 10, leading: 12, modifiers: modifiers.map((m) => (typeof m === "string" ? { id: m, enabled: true, params: {} } : { enabled: true, params: {}, ...m })), ...style },
   }));
   return compose({ paragraphs }, createFrame(0, 0, width, 1000, frameOptions), { checkFast: true, shape, hyphenate, modifiers: registry }).lines;
 }
@@ -218,6 +218,35 @@ test("a break penalty of 10000 forbids the break unless nothing else fits", () =
   const bound = setLines(text, { width: 50, modifiers: ["short-words"] });
   assert.equal(lineText(text, bound[0]), "aa");
   assert.equal(lineText(text, bound[1]), "a bb");
+});
+
+test("avoid runts brings a word down to a lone last word, on either composer", () => {
+  // Letters 10 wide, spaces 5: "aaa bbb ccc" fills a line of 100.
+  const text = "aaa bbb ccc d";
+  const set = (modifiers, composer) => setLines(text, { composer, modifiers }).map((l) => lineText(text, l));
+  for (const composer of ["single-line", "paragraph"]) {
+    assert.deepEqual(set([], composer), ["aaa bbb ccc", "d"], composer);
+    assert.deepEqual(set(["avoid-runts"], composer), ["aaa bbb", "ccc d"], composer);
+    // Two words, but fewer than 6 characters: three come down.
+    assert.deepEqual(set([{ id: "avoid-runts", params: { minChars: 6 } }], composer), ["aaa", "bbb ccc d"], composer);
+    // A penalty that only discourages: the paragraph composer weighs it.
+    assert.deepEqual(set([{ id: "avoid-runts", params: { penalty: 0 } }], composer), ["aaa bbb ccc", "d"], composer);
+  }
+});
+
+test("avoid runts counts a hyphenated word's end as a word, and leaves a runt that can't be helped", () => {
+  const hyphenate = () => [13]; // dddd-dddd
+  const set = (text, modifiers) => setLines(text, { width: 120, hyphenate, hyphenation: { enabled: true }, modifiers }).map((l) => lineText(text, l));
+  // "aa bb cc dddd-" fills the line, leaving "dddd" alone, as "aa bb cc" would
+  // "dddddddd"; "aa bb" leaves two words.
+  assert.deepEqual(set("aa bb cc dddddddd", []), ["aa bb cc dddd-", "dddd"]);
+  assert.deepEqual(set("aa bb cc dddddddd", ["avoid-runts"]), ["aa bb", "cc dddddddd"]);
+  // Every break leaves one word alone: forbidden all, the lines are as without it.
+  const text = "aaaa bbbbbbbbbb";
+  const alone = (modifiers) => setLines(text, { hyphenate: () => [10], hyphenation: { enabled: true }, modifiers }).map((l) => lineText(text, l));
+  assert.deepEqual(alone(["avoid-runts"]), alone([]));
+  // One word in the paragraph: nothing to bring down.
+  assert.deepEqual(setLines("aaa", { modifiers: ["avoid-runts"] }).map((l) => lineText("aaa", l)), ["aaa"]);
 });
 
 // No line over max characters, trailing spaces left out, from ctx.startChar.
@@ -566,7 +595,7 @@ function sized({ text, style: { font: runFont, fontSize } }) {
 function setRuns(text, runs, { width = 100, frame: frameOptions, modifiers = [], hyphenate, ...style } = {}) {
   const paragraph = {
     text, runs,
-    style: { font, fontSize: 10, leading: 12, modifiers: modifiers.map((id) => ({ id, enabled: true, params: {} })), ...style },
+    style: { font, fontSize: 10, leading: 12, modifiers: modifiers.map((m) => (typeof m === "string" ? { id: m, enabled: true, params: {} } : { enabled: true, params: {}, ...m })), ...style },
   };
   return compose({ paragraphs: [paragraph] }, createFrame(0, 0, width, 1000, frameOptions),
     { checkFast: true, shape: sized, hyphenate, modifiers: registry }).lines;
@@ -580,7 +609,7 @@ const objectsIn = (text, width, height) => [...text.matchAll(/\uFFFC/g)].map((m)
 function setObjects(text, { width = 100, objectWidth = 30, objectHeight = 20, modifiers = [], ...style } = {}) {
   const paragraph = {
     text, objects: objectsIn(text, objectWidth, objectHeight),
-    style: { font, fontSize: 10, leading: 12, modifiers: modifiers.map((id) => ({ id, enabled: true, params: {} })), ...style },
+    style: { font, fontSize: 10, leading: 12, modifiers: modifiers.map((m) => (typeof m === "string" ? { id: m, enabled: true, params: {} } : { enabled: true, params: {}, ...m })), ...style },
   };
   return compose({ paragraphs: [paragraph] }, createFrame(0, 0, width, 1000), { checkFast: true, shape: sized, modifiers: registry }).lines;
 }

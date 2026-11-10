@@ -128,8 +128,8 @@ int main(int argc, char** argv)
 		const std::shared_ptr<UtxScriptHost> host = Host();
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 22 && ids[0] == "center" && ids[1] == "justify" && ids[2] == "semi-justify" && ids[3] == "soft-justify" &&
-		   ids[4] == "fuzzyD" && ids[5] == "swiss-rag" && ids[10] == "short-last-right" && ids[20] == "tail-shift" && ids[21] == "direction", "ids");
+		Ok(ids.size() == 23 && ids[0] == "center" && ids[1] == "justify" && ids[2] == "semi-justify" && ids[3] == "soft-justify" &&
+		   ids[4] == "fuzzyD" && ids[5] == "swiss-rag" && ids[10] == "short-last-right" && ids[17] == "avoid-runts" && ids[21] == "tail-shift" && ids[22] == "direction", "ids");
 	});
 
 	Test("justify, semi justify and center set lines as the C++ ones do", []

@@ -272,6 +272,18 @@
   "1 86-96 end ink 24.00–75.34 y 156.08 span 24.00–224.00",
   "2 0-42 end ink 24.00–203.63 y 171.08 span 24.00–224.00"
  ],
+ "single-line: avoid runts, 3 words": [
+  "0 0-39 space ink 24.00–224.00 y 36.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 39-84 space ink 24.00–224.00 y 51.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 84-126 space ink 24.00–224.00 y 66.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 126-169 space ink 24.00–224.00 y 81.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 169-213 space ink 24.00–224.00 y 96.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 213-226 end ink 24.00–82.76 y 111.08 span 24.00–224.00",
+  "1 0-45 space ink 24.00–224.00 y 126.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "1 45-80 space ink 24.00–224.00 y 141.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "1 80-96 end ink 24.00–104.74 y 156.08 span 24.00–224.00",
+  "2 0-42 end ink 24.00–203.63 y 171.08 span 24.00–224.00"
+ ],
  "single-line: run-in": [
   "0 0-39 space ink 24.00–224.00 y 36.08 span 24.00–224.00 pins start@24.00 end@224.00",
   "0 39-78 end ink 24.00–196.61 y 51.08 span 24.00–224.00",
@@ -716,6 +728,18 @@
   "1 0-45 space ink 24.00–224.00 y 126.08 span 24.00–224.00 pins start@24.00 end@224.00",
   "1 45-86 space ink 24.00–224.00 y 141.08 span 24.00–224.00 pins start@24.00 end@224.00",
   "1 86-96 end ink 24.00–75.34 y 156.08 span 24.00–224.00",
+  "2 0-42 end ink 24.00–203.63 y 171.08 span 24.00–224.00"
+ ],
+ "paragraph: avoid runts, 3 words": [
+  "0 0-39 space ink 24.00–224.00 y 36.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 39-84 space ink 24.00–224.00 y 51.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 84-126 space ink 24.00–224.00 y 66.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 126-169 space ink 24.00–224.00 y 81.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 169-213 space ink 24.00–224.00 y 96.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "0 213-226 end ink 24.00–82.76 y 111.08 span 24.00–224.00",
+  "1 0-37 space ink 24.00–224.00 y 126.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "1 37-75 space ink 24.00–224.00 y 141.08 span 24.00–224.00 pins start@24.00 end@224.00",
+  "1 75-96 end ink 24.00–128.64 y 156.08 span 24.00–224.00",
   "2 0-42 end ink 24.00–203.63 y 171.08 span 24.00–224.00"
  ],
  "paragraph: run-in": [

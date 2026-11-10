@@ -49,6 +49,8 @@ const stacks = [
   [M("center")],
   [M("justify"), M("center")],
   [M("justify"), M("short-words")],
+  [M("justify"), M("avoid-runts")],
+  [M("semi-justify"), M("avoid-runts", { minWords: 3, minChars: 12 })],
   [M("semi-justify")],
   [M("semi-justify", { lastLine: true }), M("center")],
   [M("alternate-rag")],

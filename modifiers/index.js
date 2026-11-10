@@ -12,6 +12,7 @@ import letterAxis from "./letter-axis.js";
 import mesostic from "./mesostic.js";
 import texJustify from "./tex-justify.js";
 import shortWords from "./short-words.js";
+import avoidRunts from "./avoid-runts.js";
 import runIn from "./run-in.js";
 import cascade from "./cascade.js";
 import patternSize from "./pattern-size.js";
@@ -30,7 +31,7 @@ export default [
   center, justify, semiJustify, softJustify, fuzzyD, swissRag, texJustify, sentenceJustify, alternateJustify, alternateRag, shortLastRight,
   spaceAxis, letterAxis, mesostic,
   continueX, runIn,
-  shortWords, supportedRag,
+  shortWords, avoidRunts, supportedRag,
   cascade, patternSize,
   tailShift,
   direction,

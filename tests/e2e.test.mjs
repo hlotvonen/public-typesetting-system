@@ -57,6 +57,7 @@ const cases = {
   "semi + mesostic": [[M("semi-justify"), M("mesostic")], { wordSpacing: { min: 0.8, desired: 1, max: 3 } }],
   "tex justify": [[M("tex-justify")], { wordSpacing: { min: 2 / 3, desired: 1, max: 1.5 } }],
   "bind short words": [[M("justify"), M("short-words")]],
+  "avoid runts, 3 words": [[M("justify"), M("avoid-runts", { minWords: 3 })]],
   "run-in": [[M("justify"), M("run-in")], {}, "Call me Ishmael. Some years ago, never mind how long precisely, having little.\nNo money.\nNothing on shore.\nI thought I would sail about a little and see the watery part of the world."],
   "hyphenation + justify": [[M("justify")], { hyphenation: { enabled: true } }],
   "letter spacing + scaling": [[M("justify")], { letterSpacing: { min: -0.05, desired: 0, max: 0.1 }, glyphScaling: { min: 0.97, desired: 1, max: 1.03 } }],
