@@ -9,20 +9,15 @@ import { applyLimits, isWordSpace } from "./util.js";
 //
 // Arabic lengthens joins with kashida before its word spaces stretch, if the
 // paragraph's justification settings turn it on (InDesign's Naskh methods,
-// only in its Middle East editions). Kashida, if more than 0, turns it on
-// here instead, each join lengthened by at most that many ems of its
-// letter's size.
+// only in its Middle East editions), or the Kashida modifier does.
 export default {
   id: "justify",
   name: "Justify",
   params: {
     lastLine: { type: "boolean", default: false, label: "Last line too" },
-    kashida: { type: "number", default: 0, min: 0, max: 5, step: 0.25, label: "Kashida (em)" },
   },
 
-  glue(space, ctx, params) {
-    const kashida = params?.kashida ?? 0;
-    if (space.kind === "kashida" && kashida > 0 && space.em > 0) space.limits = { shrink: 0, stretch: kashida * space.em };
+  glue(space) {
     applyLimits(space);
     if (isWordSpace(space)) space.overstretch = true;
   },

@@ -115,7 +115,7 @@ struct UtxExpansion
 		glue sees it (space.unit); 0 for others. The solver doesn't read it. */
 	double unit = 0.0;
 	/** A kashida's letter's size in points, which a modifier gives it a
-		limit in ems by (Justify's Kashida); 0 for others. The solver doesn't read it. */
+		limit in ems by (the Kashida modifier); 0 for others. The solver doesn't read it. */
 	double em = 0.0;
 };
 

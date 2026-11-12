@@ -49,10 +49,12 @@ function shape({ text }) {
   }));
 }
 
+// A modifier in the stack, by id, with params, or as [id, its own params].
 function set(text, { direction = "rtl", width = 100, modifiers = ["justify"], kashida = { enabled: true, max: 1 }, extra = {}, params = {}, ...style } = {}) {
+  const use = (m) => (Array.isArray(m) ? { id: m[0], enabled: true, params: m[1] } : { id: m, enabled: true, params });
   const paragraphs = text.split("\n").map((t) => ({
     text: t,
-    style: { font, fontSize: 10, leading: 12, direction, kashida, modifiers: modifiers.map((id) => ({ id, enabled: true, params })), ...style },
+    style: { font, fontSize: 10, leading: 12, direction, kashida, modifiers: modifiers.map(use), ...style },
   }));
   return compose({ paragraphs }, createFrame(0, 0, width, 1000), { checkFast: true, shape, modifiers: { ...registry, ...extra } }).lines;
 }
@@ -76,13 +78,30 @@ test("justified with kashida, word spaces stay as they are and the kashidas fill
   assert.ok(off.every((line) => line.meta.kashida === undefined));
 });
 
-test("Justify's Kashida turns kashida on, up to that many ems, with the paragraph's off", () => {
+test("the Kashida modifier turns kashida on, up to that many ems, with the paragraph's off", () => {
   const off = set(TEXT, { width: 100, kashida: { enabled: false } });
-  const on = set(TEXT, { width: 100, kashida: { enabled: false }, params: { kashida: 0.5 } });
+  const on = set(TEXT, { width: 100, kashida: { enabled: false }, modifiers: [["kashida", { max: 0.5 }], "justify"] });
   assert.ok(off.every((line) => line.meta.kashida === undefined), "off without it");
   assert.ok(on.some((line) => line.meta.kashida > 0), "on with it");
-  const [first] = set("سلام محمد كتاب", { width: 100, kashida: { enabled: false }, params: { kashida: 0.5 } });
+  const [first] = set("سلام محمد كتاب", { width: 100, kashida: { enabled: false }, modifiers: [["kashida", { max: 0.5 }], "justify"] });
   for (const item of first.items.filter((item) => item.kashida)) near(item.drawnWidth, 5, "at most 0.5 em");
+  const alone = set(TEXT, { width: 100, kashida: { enabled: false }, modifiers: ["kashida"] });
+  assert.ok(alone.every((line) => line.items.every((item) => !item.kashida)), "on its own, ragged");
+});
+
+test("the Kashida modifier with Soft justify, above it or below: kashida first, none on the last line", () => {
+  const soft = (modifiers) => set(TEXT, { width: 100, kashida: { enabled: false }, modifiers });
+  const above = soft([["kashida", { max: 1 }], ["soft-justify", { zone: 0 }]]);
+  const below = soft([["soft-justify", { zone: 0 }], ["kashida", { max: 1 }]]);
+  const without = soft([["soft-justify", { zone: 0 }]]);
+  assert.ok(above.some((line) => line.meta.kashida > 0));
+  assert.ok(without.every((line) => line.meta.kashida === undefined));
+  for (const line of above.slice(0, -1)) {
+    const spaces = line.items.filter((item, k) => item.isSpace && k < line.items.length - 1);
+    if (line.meta.kashida > 0) for (const space of spaces) near(space.drawnWidth ?? space.width, 5, "word space");
+  }
+  assert.ok(above.at(-1).items.every((item) => !item.kashida), "last line");
+  assert.equal(JSON.stringify(below.map((l) => l.items.map((i) => [i.x, i.drawnWidth]))), JSON.stringify(above.map((l) => l.items.map((i) => [i.x, i.drawnWidth]))));
 });
 
 test("a kashida is a tatweel in the gap, stretched to it; none on a last line or a ragged one", () => {

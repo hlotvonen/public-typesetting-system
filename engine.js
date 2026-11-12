@@ -236,7 +236,7 @@ export function compose(story, frame, options) {
     const items = cache.remember(`items|${shapeKey}`, () => shapeRuns(paragraph, info, runs, style, shape, givenRuns));
     const spaceWidth = spaceWidthsOf(usesLetterSpacing(style), runs, shapeText);
     // Kashida points, even with the paragraph's kashida off, as a modifier
-    // may turn it on (Justify's Kashida).
+    // may turn it on (the Kashida modifier).
     const breaksKey = `${shapeKey}|${cache.id(hyphenate)}|${JSON.stringify(style.hyphenation)}`;
     const { candidates, kashidaAt } = cache.remember(`breaks|${breaksKey}`, () => ({
       candidates: breakCandidates(paragraph, items, runs, info.scripts, style, shapeText, hyphenate),
@@ -1860,7 +1860,7 @@ function letterSpaces(items, { letterSpacing: { min, desired, max } }, spaceWidt
 // paragraph's items), if it and the item before it are on the line: nothing
 // at first, stretching up to the style's max, in ems of the letter's size,
 // before word spaces do. With the style's kashida off, its limit is 0, unless
-// a modifier gives it one (Justify's Kashida).
+// a modifier gives it one (the Kashida modifier).
 function kashidas(items, leadLength, start, end, kashidaAt, style) {
   const expansions = [];
   for (let k = leadLength + 1; k < leadLength + end - start; k++) {

@@ -1304,7 +1304,7 @@ bool UtxSharesAcrossLines(const UtxModifierStack& stack)
 	static const char* const kReadNeither[] = {
 		"justify", "justify-all", "semi-justify", "center", "flush-right", "short-last-right", "short-words",
 		"avoid-runts", "soft-justify", "tex-justify", "sentence-justify", "space-axis", "letter-axis", "mesostic",
-		"cascade", "pattern-size", "direction",
+		"cascade", "pattern-size", "direction", "kashida",
 	};
 	return std::all_of(stack.begin(), stack.end(), [](const std::shared_ptr<const UtxModifier>& modifier)
 	{

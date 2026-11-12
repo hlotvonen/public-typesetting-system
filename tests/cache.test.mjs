@@ -210,7 +210,7 @@ test("what hooks see of the story: a paragraph is set again when the state befor
 
 test("right to left and left to right paragraphs in turn: reused where they start as before", () => {
   const arabic = SAMPLES.arabic.text.split("\n");
-  const rtl = { font: naskh, fontSize: 12, leading: 18, direction: "rtl", composer: "paragraph", modifiers: [M("justify", { kashida: 1 })] };
+  const rtl = { font: naskh, fontSize: 12, leading: 18, direction: "rtl", composer: "paragraph", modifiers: [M("kashida", { max: 1 }), M("justify")] };
   const paragraphs = [[arabic[0], rtl], [english[0], englishStyle], [arabic[1], rtl], [english[1], englishStyle]];
   const given = { paragraphs: paragraphs.map(([text, style]) => ({ text, style })) };
   const frame = createFrame(10, 10, 260, 2000, { wraps: [{ points: ellipse(140, 120, 50, 40), offset: 4 }] });

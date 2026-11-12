@@ -123,7 +123,7 @@ struct UtxParagraphSettings
 	UtxKashida kashida;
 	/** The characters a kashida may go before (UtxKashidaPoints), sorted, by
 		text index from paragraphStart, even with kashida off, as a modifier
-		may turn it on (Justify's Kashida). Characters with Insert Kashidas
+		may turn it on (the Kashida modifier). Characters with Insert Kashidas
 		off (IKashidaAttr) are left out. */
 	std::vector<int> kashidaPoints;
 

@@ -1,5 +1,7 @@
 // Available modifiers, in the order they appear in the UI.
 
+import left from "./left.js";
+import right from "./right.js";
 import center from "./center.js";
 import justify from "./justify.js";
 import semiJustify from "./semi-justify.js";
@@ -23,16 +25,17 @@ import supportedRag from "./supported-rag.js";
 import tailShift from "./tail-shift.js";
 import shortLastRight from "./short-last-right.js";
 import direction from "./direction.js";
+import kashida from "./kashida.js";
 
-// Grouped by what they do: alignment and justification; an axis down the
-// text; where lines start; where lines may break; sizes; baseline shifts;
-// the paragraph's direction.
+// Grouped by what they do: alignment and justification; what justifying may
+// stretch; an axis down the text; where lines start; where lines may break;
+// sizes; baseline shifts; the paragraph's direction.
 export default [
-  center, justify, semiJustify, softJustify, fuzzyD, swissRag, texJustify, sentenceJustify, alternateJustify, alternateRag, shortLastRight,
+  left, right, center, justify, semiJustify, softJustify, fuzzyD, swissRag, texJustify, sentenceJustify, alternateJustify, alternateRag, shortLastRight,
+  kashida, direction,
   spaceAxis, letterAxis, mesostic,
   continueX, runIn,
   shortWords, avoidRunts, supportedRag,
   cascade, patternSize,
   tailShift,
-  direction,
 ];

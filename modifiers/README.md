@@ -118,7 +118,7 @@ When several modifiers have the same hook, each is called in stack order: `glue`
 | `char` | Where the space is in `ctx.text`: a word space's first space, a glyph's own character, letter spacing's or a kashida's letter after it. So `ctx.text.slice(0, space.char)` is the text before it. -1 when it's at Untext's own text (a hyphen) |
 | `natural` | Its width before it shrinks or stretches |
 | `shrink`, `stretch` | How much narrower or wider it may get, in points. 0 at first. `stretch` may be `Infinity`: such spaces take all the stretch their line needs, before any other, the lowest `priority` first |
-| `limits` | `{ shrink, stretch }`: what the Justification settings allow. `applyLimits(space)` copies them. A kashida's stretch is 0 unless the paragraph's settings turn kashida on; `glue` may give it one, as Justify's Kashida does |
+| `limits` | `{ shrink, stretch }`: what the Justification settings allow. `applyLimits(space)` copies them. A kashida's stretch is 0 unless the paragraph's settings turn kashida on; `glue` may give it one, as the Kashida modifier does |
 | `em` | A kashida's letter's size in points, for a limit in ems |
 | `priority` | Lower priorities change first: word spaces 0, letter spacing 1, glyphs 2 and 3 |
 | `more` | Further parts that change after the first, each `{ priority, shrink, stretch }`: a glyph's scaling after its width axis. `applyLimits` sets them too |

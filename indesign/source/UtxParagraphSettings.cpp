@@ -504,7 +504,7 @@ namespace
 			return;
 		}
 		// Its points, even with its kashida off, as a modifier may turn it on
-		// (Justify's Kashida); less the letters with Insert Kashidas off.
+		// (the Kashida modifier); less the letters with Insert Kashidas off.
 		for (const UtxKashidaPoint& point : UtxKashidaPoints(text))
 		{
 			InterfacePtr<const IAttrReport> report(composeScanner->QueryAttributeAt(settings.paragraphStart + point.charIndex,

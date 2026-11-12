@@ -128,8 +128,9 @@ int main(int argc, char** argv)
 		const std::shared_ptr<UtxScriptHost> host = Host();
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 23 && ids[0] == "center" && ids[1] == "justify" && ids[2] == "semi-justify" && ids[3] == "soft-justify" &&
-		   ids[4] == "fuzzyD" && ids[5] == "swiss-rag" && ids[10] == "short-last-right" && ids[17] == "avoid-runts" && ids[21] == "tail-shift" && ids[22] == "direction", "ids");
+		Ok(ids.size() == 24 && ids[0] == "center" && ids[1] == "justify" && ids[2] == "semi-justify" && ids[3] == "soft-justify" &&
+		   ids[4] == "fuzzyD" && ids[5] == "swiss-rag" && ids[10] == "short-last-right" && ids[11] == "kashida" && ids[18] == "avoid-runts" &&
+		   ids[22] == "tail-shift" && ids[23] == "direction", "ids");
 	});
 
 	Test("justify, semi justify and center set lines as the C++ ones do", []
@@ -188,7 +189,7 @@ int main(int argc, char** argv)
 		}
 	});
 
-	Test("justify's Kashida turns kashida on, up to that many ems; its Last line too justifies the last line", []
+	Test("Kashida turns kashida on, up to that many ems; justify's Last line too justifies the last line", []
 	{
 		const std::shared_ptr<UtxScriptHost> host = Host();
 		if (host == nullptr) return;
@@ -208,7 +209,10 @@ int main(int argc, char** argv)
 		ctx.text = &text;
 		const auto kashida = [&](const std::string& params)
 		{
-			const UtxEvaluation e = UtxEvaluateLine(Scripted(host, {"justify"}, params), UtxMakeLine(items, span, UtxJustification()), ctx);
+			UtxModifierStack stack = params.empty() ? UtxModifierStack() : Scripted(host, {"kashida"}, params);
+			const UtxModifierStack justify = Scripted(host, {"justify"});
+			stack.insert(stack.end(), justify.begin(), justify.end());
+			const UtxEvaluation e = UtxEvaluateLine(stack, UtxMakeLine(items, span, UtxJustification()), ctx);
 			double sum = 0.0;
 			for (size_t k = 0; k < e.line.expansions.size(); k++)
 			{
@@ -217,8 +221,8 @@ int main(int argc, char** argv)
 			return sum;
 		};
 		Near(kashida(""), 0, "off");
-		Near(kashida("{\"kashida\":1}"), 20, "the kashidas fill the line");
-		Near(kashida("{\"kashida\":0.5}"), 15, "each at most 5");
+		Near(kashida("{\"max\":1}"), 20, "the kashidas fill the line");
+		Near(kashida("{\"max\":0.5}"), 15, "each at most 5");
 		const auto end = [&](const std::string& params)
 		{
 			return Set(Scripted(host, {"justify"}, params), u"abc de fgh", true, 100).solution.xs.back() + 10;
@@ -495,8 +499,8 @@ int main(int argc, char** argv)
 		}
 		std::string json;
 		Ok(!host->Describe("nothing", json), "unknown");
-		Ok(infos.size() == 22 && infos[0].name == "Center" && infos[0].params.empty(), "center");
-		const UtxModifierInfo& mesostic = infos[13];
+		Ok(infos.size() == 24 && infos[0].name == "Center" && infos[0].params.empty(), "center");
+		const UtxModifierInfo& mesostic = infos[14];
 		Ok(mesostic.id == "mesostic" && mesostic.params.size() == 3, "mesostic's params");
 		Ok(mesostic.params[0].type == "text" && mesostic.params[0].defaultValue.string == "Call me Ishmael", "text");
 		Ok(mesostic.params[1].type == "select" && mesostic.params[1].options.size() == 2 &&
@@ -621,7 +625,7 @@ int main(int argc, char** argv)
 		Ok(host != nullptr, "load: " + error);
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 25 && ids[22] == "mine" && ids[23] == "zed" && ids[24] == "zone", "the built-in ones, then the user's, by file name");
+		Ok(ids.size() == 27 && ids[24] == "mine" && ids[25] == "zed" && ids[26] == "zone", "the built-in ones, then the user's, by file name");
 		const auto logged = [](const std::string& file, const std::string& why)
 		{
 			for (const std::string& message : messages)

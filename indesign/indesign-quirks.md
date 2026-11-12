@@ -49,7 +49,7 @@ Found Nov 8–9, 2026, setting Arabic with InDesign's own HarfBuzz (from WRServi
 
 ### Paragraph Direction and Justification method only in Middle East editions
 
-Other editions have no Paragraph Direction or Justification method (kashida) in their UI, though the attributes are there (`ICompositionStyle::GetParagraphDirection`, `IJustificationStyle::GetJustificationMethod`). Untext's Direction modifier sets a paragraph's direction, and Justify's Kashida param its kashida, in any edition. InDesign's own direction attribute stays left to right, so its arrow keys and the Paragraph panel's alignment icons don't follow.
+Other editions have no Paragraph Direction or Justification method (kashida) in their UI, though the attributes are there (`ICompositionStyle::GetParagraphDirection`, `IJustificationStyle::GetJustificationMethod`). Untext's Direction modifier sets a paragraph's direction, and the Kashida modifier turns kashida on, in any edition. InDesign's own direction attribute stays left to right, so its arrow keys and the Paragraph panel's alignment icons don't follow.
 
 ### The World-Ready Composer's wax
 
