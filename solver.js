@@ -420,6 +420,24 @@ function shares(model, s, diff) {
     return remaining;
   };
 
+  // Expansions that gather (the Kashida modifier's Lengthen): the last of
+  // them in the text takes all the segment's stretch, what it and everything
+  // else might have taken. The line costs as if they hadn't.
+  if (diff > 0) {
+    let last = null;
+    let lastChar = -Infinity;
+    for (const part of parts) {
+      const e = model.expansions[part.i];
+      if (part.p !== 0 || !e.gather) continue;
+      const char = model.items[e.after + 1]?.char ?? -1;
+      if (char >= lastChar) [last, lastChar] = [part, char];
+    }
+    if (last) {
+      last.delta = diff;
+      return [last];
+    }
+  }
+
   if (diff < 0) {
     const remaining = byPriority((part) => part.shrink);
     // Past every shrink: only an overflowing line, set fully shrunk.

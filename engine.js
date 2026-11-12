@@ -240,7 +240,7 @@ export function compose(story, frame, options) {
     const breaksKey = `${shapeKey}|${cache.id(hyphenate)}|${JSON.stringify(style.hyphenation)}`;
     const { candidates, kashidaAt } = cache.remember(`breaks|${breaksKey}`, () => ({
       candidates: breakCandidates(paragraph, items, runs, info.scripts, style, shapeText, hyphenate),
-      kashidaAt: kashidaItems(info.text, items),
+      kashidaAt: kashidaItems(info.text, items, shapeText),
     }));
     // The tatweel a kashida is drawn with, in an item's font and size.
     const tatweels = new Map();
@@ -304,13 +304,21 @@ export function compose(story, frame, options) {
       if (e.more) space.more = e.more.map((part) => ({ ...part }));
       if (e.em !== undefined) space.em = e.em;
       if (e.unit !== undefined) space.unit = e.unit;
+      if (e.ligature) space.ligature = { width: e.ligature.width };
+      if (e.fallback) space.fallback = true;
       for (const { modifier, params } of glues) modifier.glue(space, glueContexts[isLastLine ? 1 : 0], params);
+      // A kashida inside a ligature a hook breaks (unligate) holds the
+      // unligated word's extra width from the start, so its tatweel grows
+      // from nothing.
+      space.unligate = Boolean(e.ligature && space.unligate);
+      if (space.unligate) space.natural = (e.ligature.held ?? 0) + e.ligature.width;
+      space.gather = Boolean(space.gather);
       return space;
     };
     const glued = (e, char, isLastLine) => {
       if (glues.length === 0) return e;
-      const { kind, natural, shrink, stretch, priority, more, overstretch } = glueSpace(e, char, isLastLine);
-      return { ...e, kind, natural, shrink, stretch, priority, more, overstretch };
+      const { kind, natural, shrink, stretch, priority, more, overstretch, unligate, gather } = glueSpace(e, char, isLastLine);
+      return { ...e, kind, natural, shrink, stretch, priority, more, overstretch, unligate, gather };
     };
     // A built line's expansions, glued in place.
     const glueLine = (line, isLastLine) => {
@@ -324,6 +332,8 @@ export function compose(story, frame, options) {
         e.priority = space.priority;
         e.more = space.more;
         e.overstretch = space.overstretch;
+        e.unligate = space.unligate;
+        e.gather = space.gather;
       }
     };
 
@@ -809,7 +819,8 @@ export function compose(story, frame, options) {
     state = Object.freeze(Object.assign({}, ...results));
     for (const line of paragraphLines) {
       line.direction = direction;
-      insertKashidas(line, tatweelOf);
+      insertKashidas(line, tatweelOf, (item) => Boolean(line.solvedVisually && bidiLevels
+        && (bidiLevels.levels[item.char] - bidiLevels.level) % 2));
       if (bidiLevels) reorderLine(line, info, bidiLevels.level, bidi.trailing);
       if (rtl) flipLine(line, axis);
       if (line.kashidas) spreadKashidas(line);
@@ -1862,44 +1873,142 @@ function letterSpaces(items, { letterSpacing: { min, desired, max } }, spaceWidt
 // at first, stretching up to the style's max, in ems of the letter's size,
 // before word spaces do. With the style's kashida off, its limit is 0, unless
 // a modifier gives it one (the Kashida modifier).
+//
+// One inside a ligature (ligature, see kashidaItems) has no limit of the
+// style's, which keeps ligatures: only a modifier breaks one. The word's
+// best join outside it is its fallback. A word that is one ligature glyph
+// (with its marks) has no gap of its own: its kashida holds it, as glyph
+// scaling holds a glyph, so it's left out when glyphs are held already.
 function kashidas(items, leadLength, start, end, kashidaAt, style) {
   const expansions = [];
-  for (let k = leadLength + 1; k < leadLength + end - start; k++) {
-    if (!kashidaAt.has(start + k - leadLength)) continue;
-    expansions.push({
-      after: k - 1, count: 0, kind: "kashida", natural: 0, shrink: 0, stretch: 0, priority: PRIORITY.kashida,
-      // Its letter's size, which a modifier gives a limit in ems by; and the
-      // paragraph's own limit, none with its kashida off.
-      em: items[k].size,
-      limits: { shrink: 0, stretch: style.kashida.enabled ? style.kashida.max * items[k].size : 0 },
-    });
+  const holdsGlyphs = usesGlyphExpansions(style);
+  for (let k = leadLength; k < leadLength + end - start; k++) {
+    const here = kashidaAt.get(start + k - leadLength);
+    if (!here) continue;
+    for (const { ligature, fallback } of here) {
+      const count = ligature?.count ?? 0;
+      if (count > 0 ? holdsGlyphs || k + count > leadLength + end - start : k === leadLength) continue;
+      // Its letter's size, which a modifier gives a limit in ems by: the
+      // letter after it, or inside a ligature the ligature's.
+      const em = ligature ? items[count > 0 ? k : k - 1].size : items[k].size;
+      expansions.push({
+        after: k - 1, count, kind: "kashida", natural: ligature?.held ?? 0, shrink: 0, stretch: 0, priority: PRIORITY.kashida, em,
+        // The paragraph's own limit, none with its kashida off.
+        limits: { shrink: 0, stretch: style.kashida.enabled && !ligature ? style.kashida.max * em : 0 },
+        ...(ligature ? { ligature } : {}),
+        ...(fallback ? { fallback } : {}),
+      });
+    }
   }
   return expansions;
 }
 
-// The paragraph's items a kashida may go before: the first item of each
-// kashida point's letter (arabic.js). A letter may take one if it starts a
-// glyph of its own (not inside a ligature glyph) that the shaper didn't
+// The paragraph's kashidas, by the index of the item each goes before (or
+// holds, see below): a list of { ligature?, fallback? } (most have one,
+// plain).
+//
+// Each word's best join (arabic.js) the font allows: its letter must start
+// a glyph of its own (not inside a ligature glyph) that the shaper didn't
 // mark noTatweel (inside a ligature of separate glyphs, or a contextual
-// form); a word whose best join can't takes its next best.
-function kashidaItems(text, items) {
+// form); a word whose best join isn't allowed takes its next best.
+//
+// A word whose best join by the rules alone is inside a ligature also gets
+// a kashida there, with ligature: { width, start, end, glyphs, gap, count,
+// held }, the word text[start, end) shaped as if a tatweel were typed at
+// that join (unligated()). A modifier may break the ligature (the Kashida
+// modifier's Ligatures: Break); its kashida is then off (fallback: true).
+// Where it goes doesn't change how the word is drawn, which is made anew,
+// only that it must be inside the word, on any line the word is: at the
+// join, if it's between two glyphs; else before the ligature glyph, or
+// after it if it starts the word. A word that is the ligature glyph alone
+// (في, in many fonts) has no gap inside: the kashida holds its count items,
+// held wide.
+function kashidaItems(text, items, reshape) {
   const first = new Map();
   items.forEach((item, j) => {
     if (j > 0 && item.char !== items[j - 1].char && !first.has(item.char)) first.set(item.char, j);
   });
   const allowed = (char) => first.has(char) && !items[first.get(char)].noTatweel;
-  return new Set(kashidaPoints(text, allowed).map((point) => first.get(point.char)));
+  const at = new Map();
+  const add = (j, kashida) => {
+    if (!at.has(j)) at.set(j, []);
+    at.get(j).push(kashida);
+    return kashida;
+  };
+  const kept = new Map();
+  for (const point of kashidaPoints(text, allowed)) kept.set(point.start, add(first.get(point.char), {}));
+  for (const point of kashidaPoints(text)) {
+    if (allowed(point.char)) continue; // the best join is the one kept
+    const ligature = unligated(text, items, point, reshape);
+    if (!ligature) continue;
+    // The word's items, lo to hi, and the glyph holding the join's first
+    // letter, with its marks: g to h.
+    const lo = items.findIndex((item) => item.char >= point.start);
+    let hi = lo;
+    while (hi < items.length && items[hi].char < point.end) hi++;
+    let g = items.findIndex((item, j) => j >= lo && item.char >= point.char);
+    if (g < 0) g = hi;
+    const split = g < hi && items[g].char === point.char && g > lo;
+    if (!split) {
+      g--;
+      while (g > lo && items[g - 1].char === items[g].char) g--;
+    }
+    let h = g + 1;
+    while (h < hi && items[h].char === items[g].char) h++;
+    if (split || g > lo) add(g, { ligature });
+    else if (h < hi) add(h, { ligature });
+    else add(lo, { ligature: { ...ligature, count: hi - lo, held: items.slice(lo, hi).reduce((sum, item) => sum + item.width, 0) } });
+    if (kept.has(point.start)) kept.get(point.start).fallback = true;
+  }
+  return at;
+}
+
+// A word with a tatweel typed at a kashida point's join, which the font
+// makes a ligature of, or of a contextual form: { width, start, end,
+// glyphs, gap }. glyphs are the word's, so shaped, without the tatweel, char
+// indexing text; the tatweel goes before glyphs[gap]. width: how much wider
+// they are than the word's own items. Null for a word in more than one font
+// or size, or if the font has no tatweel.
+function unligated(text, items, { char, start, end }, reshape) {
+  const own = items.filter((item) => item.char >= start && item.char < end);
+  if (own.length === 0 || own.some((item) => item.font !== own[0].font || item.size !== own[0].size)) return null;
+  const at = char - start;
+  const word = text.slice(start, end);
+  const shaped = reshape(`${word.slice(0, at)}ـ${word.slice(at)}`, { font: own[0].font, fontSize: own[0].size, leading: own[0].leading });
+  if (!shaped.some((item) => item.char === at && item.gid !== 0 && item.width > 0)) return null;
+  const glyphs = shaped.filter((item) => item.char !== at).map((item) => ({
+    ...item, char: start + (item.char > at ? item.char - 1 : item.char),
+  }));
+  const widthOf = (list) => list.reduce((sum, item) => sum + item.width, 0);
+  return {
+    width: widthOf(glyphs) - widthOf(own), start, end, glyphs, gap: glyphs.filter((item) => item.char < char).length,
+  };
 }
 
 // A chosen line's kashidas, as tatweel glyphs set in their gaps, each as
 // wide as its gap: items added after paragraphEnd, so hooks never see them,
 // and before reordering and flipping, which move them with their letters.
 // Then spreadKashidas makes each copies. Expansions after them move along.
-function insertKashidas(line, tatweelOf) {
+// reversed(item): whether the item is already where a reversed run puts it
+// (a line solved in visual order).
+function insertKashidas(line, tatweelOf, reversed) {
   if (!line.kashidas) return;
+  // Words a kashida breaks the ligature of set unligated first, from the
+  // line's end, moving the kashidas after each along.
+  const kashidas = [];
+  for (const kashida of [...line.kashidas].sort((a, b) => b.after - a.after)) {
+    if (!kashida.ligature) {
+      kashidas.push(kashida);
+      continue;
+    }
+    const { after, width, moved, end } = unligateWord(line, kashida, reversed);
+    for (const later of kashidas) if (later.after >= end - 1) later.after += moved;
+    kashidas.push({ after, width });
+  }
   const { items } = line;
   const added = []; // by the item they follow, in order
-  for (const { after, width } of [...line.kashidas].sort((a, b) => a.after - b.after)) {
+  for (const { after, width } of kashidas.sort((a, b) => a.after - b.after)) {
+    if (!(width > 0.01)) continue;
     const before = items[after];
     const tatweel = tatweelOf(before);
     if (!tatweel) continue; // the font has none: the gap stays
@@ -1915,6 +2024,59 @@ function insertKashidas(line, tatweelOf) {
   }
   if (added.length === 0) return;
   insertAfter(line, added);
+}
+
+// A word a kashida breaks the ligature of (ligature, see kashidaItems), its
+// items replaced by its unligated glyphs, set across what the word and its
+// kashida had: the glyphs at their widths, the rest the tatweel's gap. The
+// line's expansions move along. { after, width }: the kashida's new item
+// before it and its tatweel's width; moved: how many items more the line
+// has, after the word's old end (end, the index past its last item).
+function unligateWord(line, { after, count, width, ligature: { start, end, glyphs, gap } }, reversed) {
+  const { items } = line;
+  const right = (item) => item.x + (item.drawnWidth ?? item.width);
+  // The word's items, lo to hi, and where it and its gap are, set in the
+  // text's order from the left, or from the right in a run already
+  // reversed: one the kashida holds is as wide as the kashida, from its
+  // first item.
+  let lo, hi, forward, x0, x1;
+  if (count > 0) {
+    [lo, hi] = [after + 1, after + 1 + count];
+    forward = !reversed(items[lo]);
+    x0 = items[lo].x;
+    x1 = x0 + width;
+  } else {
+    const inWord = (item) => item.char >= start && item.char < end;
+    lo = after;
+    while (lo > 0 && inWord(items[lo - 1])) lo--;
+    hi = after + 1;
+    while (hi < items.length && inWord(items[hi])) hi++;
+    forward = items[after + 1].x >= items[after].x;
+    const gapStart = forward ? right(items[after]) : items[after].x - width;
+    const own = items.slice(lo, hi);
+    x0 = Math.min(gapStart, ...own.map((item) => item.x));
+    x1 = Math.max(gapStart + width, ...own.map(right));
+  }
+  const leading = items[lo].leading;
+  const tatweel = Math.max(x1 - x0 - glyphs.reduce((sum, item) => sum + item.width, 0), 0);
+  let cursor = forward ? x0 : x1;
+  const set = glyphs.map((glyph, k) => {
+    if (k === gap) cursor += forward ? tatweel : -tatweel;
+    const x = forward ? cursor : cursor - glyph.width;
+    cursor += forward ? glyph.width : -glyph.width;
+    return { ...glyph, leading, x };
+  });
+  items.splice(lo, hi - lo, ...set);
+  const moved = set.length - (hi - lo);
+  const newAfter = lo + gap - 1;
+  for (const e of line.expansions) {
+    if (e.kind === "kashida" && e.after === after && e.ligature) {
+      if (count > 0) e.count = set.length;
+      else e.after = newAfter;
+    } else if (e.after >= hi - 1) e.after += moved;
+    else if (e.after >= lo) e.after = Math.min(e.after, lo + set.length - 1);
+  }
+  return { after: newAfter, width: tatweel, moved, end: hi };
 }
 
 // A line's tatweels, once it's reordered and flipped to where it's drawn,
@@ -2256,8 +2418,14 @@ function describe(line, solution, style) {
       letters.count++;
       letters.shown ||= flexible(e) || e.natural !== 0;
     } else if (e.kind === "kashida") {
-      if (width > 0.01) kashidas.drawn.push({ after: e.after, width });
-      kashidas.total += width;
+      // Its tatweel: what's past its natural width, which is the unligated
+      // word's extra width, or the width of a word it holds. One breaking a
+      // ligature is drawn even with no tatweel: its word is set unligated.
+      // One holding a word it doesn't break has nowhere to go.
+      const tatweel = width - e.natural;
+      if (e.unligate) kashidas.drawn.push({ after: e.after, count: e.count, width, ligature: e.ligature });
+      else if (tatweel > 0.01 && e.count === 0) kashidas.drawn.push({ after: e.after, width: tatweel });
+      kashidas.total += tatweel;
       kashidas.flexible ||= flexible(e);
     }
   });

@@ -61,7 +61,7 @@ test("tatweel copies: as few as cover the gap, at their own width, overlapping e
 
 test("kashida points: marks stay with their letter, so kashida goes after them", () => {
   const text = "لمّا";
-  assert.deepEqual(kashidaPoints(text), [{ char: 3, priority: 3 }]); // after the shadda, before alef
+  assert.deepEqual(kashidaPoints(text), [{ char: 3, priority: 3, start: 0, end: 4 }]); // after the shadda, before alef
 });
 
 function shape({ text }) {
@@ -173,6 +173,125 @@ test("a letter the shaper marks noTatweel takes no kashida: the word's next best
   const before = line.items.map((item, k) => (item.kashida && !line.items[k - 1].kashida ? line.items[k - 1].char : null)).filter((c) => c !== null);
   assert.ok(before.length > 0);
   for (const char of before) assert.equal("محمد محمد"[char + 1], "م", "before the second meem, not the dal");
+});
+
+// A font that ligates fa and yeh, as Plex's rlig does في: one glyph, 15
+// wide, that HarfBuzz lets no tatweel into. A typed tatweel parts them.
+const FI = 0xfc31;
+function ligating({ text }) {
+  const chars = [...text];
+  const out = [];
+  for (let k = 0; k < chars.length; k++) {
+    const [item] = shape({ text: chars[k] });
+    if (chars[k] === "ف" && chars[k + 1] === "ي") out.push({ ...item, gid: FI, char: k, width: 15 }), k++;
+    else out.push({ ...item, char: k });
+  }
+  return out;
+}
+
+function setLigating(text, ligatures, width = 70) {
+  const paragraphs = [{
+    text,
+    style: {
+      font, fontSize: 10, leading: 12, direction: "rtl", kashida: { enabled: false },
+      modifiers: [{ id: "kashida", enabled: true, params: { max: 2, ligatures } }, { id: "justify", enabled: true, params: {} }],
+    },
+  }];
+  return compose({ paragraphs }, createFrame(0, 0, width, 1000), { checkFast: true, shape: ligating, modifiers: registry }).lines;
+}
+
+const FI_TEXT = "في كتاب في سلام في محمد في بيت في";
+
+test("Ligatures Keep: a ligature stays whole, and its word takes no kashida; the other words do", () => {
+  const lines = setLigating(FI_TEXT, "keep");
+  const items = lines.flatMap((line) => line.items);
+  assert.equal(items.filter((item) => item.gid === FI).length, 5, "every في a ligature");
+  assert.ok(items.some((item) => item.kashida), "kashida elsewhere");
+  for (const line of lines) {
+    line.items.forEach((item, k) => {
+      if (item.gid !== FI) return;
+      assert.ok(!line.items[k - 1]?.kashida && !line.items[k + 1]?.kashida, "none beside it");
+    });
+  }
+});
+
+test("Ligatures Break: every في is set as فـي, on every line, its tatweel growing from nothing", () => {
+  const lines = setLigating(FI_TEXT, "break");
+  const items = lines.flatMap((line) => line.items);
+  assert.equal(items.filter((item) => item.gid === FI).length, 0, "no ligature left");
+  let stretched = 0;
+  for (const line of lines) {
+    line.items.forEach((fa, k) => {
+      if (fa.gid !== "ف".codePointAt(0)) return;
+      const copies = [];
+      let j = k + 1;
+      while (line.items[j].kashida) copies.push(line.items[j++]);
+      const yeh = line.items[j];
+      assert.equal(yeh.gid, "ي".codePointAt(0));
+      assert.equal(yeh.char, fa.char + 1, "its own char");
+      near(fa.width, 10);
+      near(yeh.width, 10, "the letters at their unligated widths");
+      // Right to left: yeh to the left of fa, the tatweel between.
+      const gap = fa.x - right(yeh);
+      near(gap, copies.reduce((sum, item) => sum + item.drawnWidth, 0), "the gap is the tatweel's");
+      if (gap > 0.01) stretched++;
+    });
+  }
+  assert.ok(stretched > 0, "some stretched");
+  const last = lines.at(-1).items;
+  assert.ok(last.every((item) => !item.kashida), "the last line unstretched, its في unligated all the same");
+});
+
+// Each kashida gap on a line, its copies added up, in the text's order.
+const gaps = (line) => {
+  const out = [];
+  line.items.forEach((item, k) => {
+    if (!item.kashida) return;
+    if (line.items[k - 1].kashida) out[out.length - 1] += item.drawnWidth;
+    else out.push(item.drawnWidth);
+  });
+  return out;
+};
+
+test("Lengthen, Each line's last word: a line's kashida all in its last word that takes one, word spaces as they are", () => {
+  for (const order of ["above", "below"]) {
+    const kashida = ["kashida", { max: 1, lengthen: "line" }];
+    const lines = set(TEXT, { width: 100, kashida: { enabled: false }, modifiers: order === "above" ? [kashida, "justify"] : ["justify", kashida] });
+    // The same breaks as Every word: only where the stretch goes differs.
+    const letters = (all) => all.map((line) => line.items.filter((item) => !item.kashida).length);
+    assert.deepEqual(letters(lines), letters(set(TEXT, { width: 100 })), order);
+    for (const line of lines.slice(0, -1)) {
+      assert.equal(gaps(line).length, 1, order);
+      const k = line.items.findIndex((item) => item.kashida);
+      const later = line.items.slice(k + 1).filter((item) => !item.kashida && !item.isSpace).map((item) => item.char);
+      const word = later.length > 0 && later.every((char, j) => j === 0 || char === later[j - 1] + 1);
+      assert.ok(word, `${order}: in the line's last word`);
+      for (const space of line.items.filter((item, j) => item.isSpace && j < line.items.length - 1)) near(space.drawnWidth ?? space.width, 5, "word space");
+    }
+    assert.ok(lines.some((line) => gaps(line)[0] > 10), "past Max");
+    assert.ok(lines.at(-1).items.every((item) => !item.kashida), "the last line as Justify leaves it");
+  }
+});
+
+test("Lengthen, Last line's last word: the last line filled by its last word; the others as Every word", () => {
+  const every = set(TEXT, { width: 100, kashida: { enabled: false }, modifiers: [["kashida", { max: 1 }], "justify"] });
+  for (const modifiers of [[["kashida", { max: 1, lengthen: "last" }], "justify"], ["justify", ["kashida", { max: 1, lengthen: "last" }]]]) {
+    const lines = set(TEXT, { width: 100, kashida: { enabled: false }, modifiers });
+    const strip = (line) => line.items.map((item) => [item.gid, item.x, item.drawnWidth]);
+    assert.deepEqual(lines.slice(0, -1).map(strip), every.slice(0, -1).map(strip));
+    const last = lines.at(-1);
+    assert.deepEqual(gaps(last).length, 1);
+    const visible = last.items.filter((item) => !item.isSpace);
+    near(Math.min(...visible.map((item) => item.x)), last.span.x0);
+    near(Math.max(...visible.map(right)), last.span.x1);
+    const k = last.items.findIndex((item) => item.kashida);
+    assert.ok(last.items.slice(k + 1).every((item) => !item.isSpace), "in the last word");
+  }
+  // A last line without a join to lengthen stays as Justify leaves it.
+  const [only] = set("لا لا", { width: 100, kashida: { enabled: false }, modifiers: [["kashida", { max: 1, lengthen: "last" }], "justify"] });
+  assert.ok(only.items.every((item) => !item.kashida));
+  near(Math.max(...only.items.map(right)), 100, "flush right, as it was");
+  near(Math.min(...only.items.map((item) => item.x)), 55);
 });
 
 test("kashida stretches up to its max, then word spaces take the rest", () => {

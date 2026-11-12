@@ -120,9 +120,13 @@ When several modifiers have the same hook, each is called in stack order: `glue`
 | `shrink`, `stretch` | How much narrower or wider it may get, in points. 0 at first. `stretch` may be `Infinity`: such spaces take all the stretch their line needs, before any other, the lowest `priority` first |
 | `limits` | `{ shrink, stretch }`: what the Justification settings allow. `applyLimits(space)` copies them. A kashida's stretch is 0 unless the paragraph's settings turn kashida on; `glue` may give it one, as the Kashida modifier does |
 | `em` | A kashida's letter's size in points, for a limit in ems |
+| `ligature` | On a kashida inside a ligature the font makes (Plex's في), where a word's best join is: `{ width }`, how much wider the word is set unligated, with a tatweel typed there. Its stretch is 0 unless `glue` sets `unligate` |
+| `fallback` | `true` on such a word's next best join, the one it takes while the ligature is kept |
+| `unligate` | Set `true` on a `ligature` kashida to break the ligature: the word is set unligated on every line, `ligature.width` its kashida's natural width, its tatweel growing from 0. The Kashida modifier's Ligatures: Break does, and gives the `fallback` no stretch. Lam-alef is never offered |
 | `priority` | Lower priorities change first: word spaces 0, letter spacing 1, glyphs 2 and 3 |
 | `more` | Further parts that change after the first, each `{ priority, shrink, stretch }`: a glyph's scaling after its width axis. `applyLimits` sets them too |
 | `overstretch` | `true` lets it stretch past `stretch` when nothing else is left, at a high cost, rather than give up the pins. Justify sets it on word spaces |
+| `gather` | `true`: on a line that stretches, the last space in the text with `gather` (between pins) takes all of it, what every space there would have taken, and none other stretches. The line costs as if it hadn't, so the breaks don't change. The Kashida modifier's Lengthen sets it on kashidas, to put a line's stretch in its last word |
 
 Its `ctx` has only `text`, `style`, `measure` and `isLastLine`: a space is glued once, whatever line it ends up on, so there's no line number or span. A `glue` that reads `ctx.isLastLine` has the paragraph glued twice, once for its last line.
 

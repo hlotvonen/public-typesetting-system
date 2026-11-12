@@ -173,8 +173,6 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       <input type="number" id="wdthMax" step="0.5">
     </div>
     <output id="axisNote"></output>
-    <label class="field"><span>Kashida (Arabic, before word spaces)</span><input type="checkbox" id="kashida"></label>
-    <label class="field"><span>Kashida max (em)</span><input type="number" id="kashidaMax" value="1" min="0" step="0.25"></label>
   </fieldset>
 
   <fieldset>
@@ -366,7 +364,6 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       direction: $("direction").value,
       ...($("language").value.trim() ? { language: $("language").value.trim() } : {}),
       wordSpacing, letterSpacing, glyphScaling, widthAxis,
-      kashida: { enabled: $("kashida").checked, max: Math.max($("kashidaMax").valueAsNumber || 0, 0) },
       indents: { left, right, firstLine },
       composer: $("composer").value,
       tolerance,

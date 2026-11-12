@@ -80,8 +80,9 @@ const joinsAfter = (type) => type === "D" || type === "L" || type === "C";
 const joinsBefore = (type) => type === "D" || type === "R" || type === "C";
 
 // The kashida opportunities in text: at most one per word, its best, the
-// last of equals. Each is { char, priority }: kashida goes just before
-// text[char], the letter b of its join, after a and a's marks.
+// last of equals. Each is { char, priority, start, end }: kashida goes just
+// before text[char], the letter b of its join, after a and a's marks, in
+// the word text[start, end) (its letters and their marks).
 // allowed(char): whether the font lets a kashida go there (not inside a
 // ligature or a contextual form); a word whose best join isn't allowed
 // takes its next best.
@@ -89,7 +90,7 @@ export function kashidaPoints(text, allowed = () => true) {
   const points = [];
   // Letters of the word so far, marks skipped: { index, char, type, group }.
   let word = [];
-  const finish = () => {
+  const finish = (end) => {
     let best = null;
     for (let k = 0; k + 1 < word.length; k++) {
       const [a, b] = [word[k], word[k + 1]];
@@ -103,7 +104,7 @@ export function kashidaPoints(text, allowed = () => true) {
       else if (BEH_LIKE.has(b.group) && c && BEFORE_BEH_OF.has(c.group)) priority = 4;
       if (a.type === "C" || b.type === "C") priority = 6; // next to a tatweel
       if (best && priority > best.priority) continue;
-      if (allowed(b.index)) best = { char: b.index, priority };
+      if (allowed(b.index)) best = { char: b.index, priority, start: word[0].index, end };
     }
     if (best) points.push(best);
     word = [];
@@ -114,12 +115,12 @@ export function kashidaPoints(text, allowed = () => true) {
     if (type === "T") {
       // A mark stays with its letter; a mark alone isn't part of a word.
     } else if (type === "U") {
-      finish();
+      finish(index);
     } else {
       word.push({ index, char, type, group: joiningGroup(char) });
     }
     index += char.length;
   }
-  finish();
+  finish(index);
   return points;
 }
