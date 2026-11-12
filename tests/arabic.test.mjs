@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { joiningGroup, joiningType, kashidaPoints } from "../arabic.js";
-import { compose, createFrame } from "../engine.js";
+import { compose, createFrame, tatweelCopies } from "../engine.js";
 import modifierList from "../modifiers/index.js";
 
 const font = { ascender: 0.8, descender: -0.2, upem: 1000 };
@@ -35,6 +35,28 @@ test("kashida points: never inside lam-alef, between letters that don't join, or
   assert.deepEqual(points("دار"), [], "dal and reh join nothing after them");
   assert.deepEqual(points("Call me"), []);
   assert.deepEqual(points("a"), []);
+});
+
+test("kashida points: a join the font doesn't allow gives way to the word's next best", () => {
+  // سلام: after seen (1) not allowed, then before alef is lam-alef, so none.
+  // محمد: before final dal (2) not allowed, so the last of the others (6).
+  const text = "سلام محمد";
+  const notAt = (chars) => (char) => !chars.includes(char);
+  const pts = (allowed) => kashidaPoints(text, allowed).map(({ char, priority }) => [char, priority]);
+  assert.deepEqual(pts(), [[1, 1], [8, 2]]);
+  assert.deepEqual(pts(notAt([1, 8])), [[7, 6]]);
+  assert.deepEqual(pts(notAt([8, 7])), [[1, 1], [6, 6]]);
+});
+
+test("tatweel copies: as few as cover the gap, at their own width, overlapping evenly; one narrowed for a narrow gap", () => {
+  assert.deepEqual(tatweelCopies(4, 10), [{ offset: 0, slot: 4, scaleX: 0.4 }]);
+  assert.deepEqual(tatweelCopies(10, 10), [{ offset: 0, slot: 10, scaleX: 1 }]);
+  const copies = tatweelCopies(25, 10);
+  assert.equal(copies.length, 3);
+  assert.ok(copies.every((c) => c.scaleX === 1));
+  copies.forEach((c, k) => near(c.offset, k * 7.5));
+  near(copies.reduce((sum, c) => sum + c.slot, 0), 25, "the slots tile the gap");
+  near(copies.at(-1).offset + 10, 25, "the last ends at the gap's end");
 });
 
 test("kashida points: marks stay with their letter, so kashida goes after them", () => {
@@ -104,7 +126,7 @@ test("the Kashida modifier with Soft justify, above it or below: kashida first, 
   assert.equal(JSON.stringify(below.map((l) => l.items.map((i) => [i.x, i.drawnWidth]))), JSON.stringify(above.map((l) => l.items.map((i) => [i.x, i.drawnWidth]))));
 });
 
-test("a kashida is a tatweel in the gap, stretched to it; none on a last line or a ragged one", () => {
+test("a kashida narrower than a tatweel is one, narrowed to its gap; none on a last line or a ragged one", () => {
   const lines = set(TEXT, { width: 100 });
   const line = lines.find((l) => l.meta.kashida > 0);
   const k = line.items.findIndex((item) => item.kashida);
@@ -117,6 +139,40 @@ test("a kashida is a tatweel in the gap, stretched to it; none on a last line or
   near(right(after), tatweel.x);
   assert.ok(lines.at(-1).items.every((item) => !item.kashida), "last line");
   assert.ok(set(TEXT, { modifiers: [] }).every((l) => l.items.every((item) => !item.kashida)), "ragged");
+});
+
+test("a kashida wider than a tatweel is copies of it at its own width, filling the gap and never past it", () => {
+  // One word on a line, 80 wide in 135: its kashida is 55, six tatweels 10
+  // wide, overlapping. Each is drawn rightwards from its x, so whichever way
+  // the text runs, none may reach past the gap's right end, into the letter
+  // there.
+  for (const direction of ["rtl", "ltr"]) {
+    const [line] = set("سلامسلام سلامسلام", { width: 135, direction, kashida: { enabled: true, max: 10 } });
+    const k = line.items.findIndex((item) => item.kashida);
+    const copies = line.items.filter((item) => item.kashida);
+    assert.equal(copies.length, 6, direction);
+    assert.ok(copies.every((item) => item.scaleX === 1 && item.dx === undefined));
+    const [before, after] = [line.items[k - 1], line.items[k + copies.length]];
+    const [x0, x1] = direction === "rtl" ? [right(after), before.x] : [right(before), after.x];
+    near(x1 - x0, 55, "the gap");
+    near(copies.reduce((sum, item) => sum + item.drawnWidth, 0), 55, "the slots tile it");
+    for (const item of copies) {
+      assert.ok(item.x >= x0 - 1e-6 && item.x + item.width <= x1 + 1e-6, `${direction}: drawn inside the gap`);
+    }
+    // In the text's order: right to left, the first copy is the rightmost.
+    const xs = copies.map((item) => item.x);
+    assert.deepEqual(xs, [...xs].sort((a, b) => (direction === "rtl" ? b - a : a - b)), direction);
+  }
+});
+
+test("a letter the shaper marks noTatweel takes no kashida: the word's next best join does", () => {
+  // محمد's best is before its final dal; with dal marked, the last other join.
+  const marking = (input) => shape(input).map((item) => (input.text[item.char] === "د" ? { ...item, noTatweel: true } : item));
+  const paragraphs = [{ text: "محمد محمد محمد", style: { font, fontSize: 10, leading: 12, direction: "rtl", kashida: { enabled: true, max: 1 }, modifiers: [{ id: "justify", enabled: true, params: {} }] } }];
+  const [line] = compose({ paragraphs }, createFrame(0, 0, 100, 1000), { checkFast: true, shape: marking, modifiers: registry }).lines;
+  const before = line.items.map((item, k) => (item.kashida && !line.items[k - 1].kashida ? line.items[k - 1].char : null)).filter((c) => c !== null);
+  assert.ok(before.length > 0);
+  for (const char of before) assert.equal("محمد محمد"[char + 1], "م", "before the second meem, not the dal");
 });
 
 test("kashida stretches up to its max, then word spaces take the rest", () => {

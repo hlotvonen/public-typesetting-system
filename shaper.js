@@ -6,6 +6,7 @@
 // glyph for each of the text's characters, for fallback fonts.
 
 import * as hb from "https://cdn.jsdelivr.net/npm/harfbuzzjs@1.6.3/dist/index.mjs";
+import { joiningType } from "./arabic.js";
 
 // Breaking spaces. No-break and figure spaces are not break candidates.
 const SPACE = /[ \u2000-\u2006\u2008-\u200A\u205F\u3000]/;
@@ -102,6 +103,11 @@ export function variationKey(variations) {
 // left text HarfBuzz gives each mark before its base, positioned from the
 // base's left edge; reversed into logical order the mark follows its base,
 // and set right to left it lands at that edge again.
+//
+// A joining letter (Arabic's) a tatweel can't go before gets noTatweel:
+// HarfBuzz's SAFE_TO_INSERT_TATWEEL, which it leaves off where a lookup
+// spans the join (a ligature, a contextual form, cursive attachment), so a
+// kashida there would break what the font made.
 export function shape(segment, variations) {
   const { text, style: { font, fontSize }, direction, script, language, context } = segment;
   const buffer = new hb.Buffer();
@@ -113,6 +119,7 @@ export function shape(segment, variations) {
   if (script && script !== "Zzzz" && script !== "Zyyy") buffer.setScript(script);
   if (language) buffer.setLanguage(language);
   buffer.guessSegmentProperties(); // whatever wasn't set
+  buffer.setFlags(hb.BufferFlag.PRODUCE_SAFE_TO_INSERT_TATWEEL);
   hb.shape(font.instance(variations), buffer);
 
   let infos = buffer.getGlyphInfos();
@@ -146,6 +153,10 @@ export function shape(segment, variations) {
       scaleX: 1,
       x: 0,
       ...(xOffset || yOffset ? { dx: xOffset * scale, dy: yOffset * scale } : {}),
+      ...(!(info.flags & hb.GlyphFlag.SAFE_TO_INSERT_TATWEEL) && joins(text[char]) ? { noTatweel: true } : {}),
     };
   });
 }
+
+// Whether a character is a letter that joins: dual, right or join causing.
+const joins = (char) => char !== undefined && "DRC".includes(joiningType(char));

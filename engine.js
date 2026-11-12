@@ -812,6 +812,7 @@ export function compose(story, frame, options) {
       insertKashidas(line, tatweelOf);
       if (bidiLevels) reorderLine(line, info, bidiLevels.level, bidi.trailing);
       if (rtl) flipLine(line, axis);
+      if (line.kashidas) spreadKashidas(line);
     }
     if (paragraphKey) {
       cache.keep(paragraphKey, {
@@ -1877,18 +1878,23 @@ function kashidas(items, leadLength, start, end, kashidaAt, style) {
 }
 
 // The paragraph's items a kashida may go before: the first item of each
-// kashida point's letter (arabic.js), so not inside a ligature.
+// kashida point's letter (arabic.js). A letter may take one if it starts a
+// glyph of its own (not inside a ligature glyph) that the shaper didn't
+// mark noTatweel (inside a ligature of separate glyphs, or a contextual
+// form); a word whose best join can't takes its next best.
 function kashidaItems(text, items) {
   const first = new Map();
   items.forEach((item, j) => {
     if (j > 0 && item.char !== items[j - 1].char && !first.has(item.char)) first.set(item.char, j);
   });
-  return new Set(kashidaPoints(text).map((point) => first.get(point.char)).filter((j) => j !== undefined));
+  const allowed = (char) => first.has(char) && !items[first.get(char)].noTatweel;
+  return new Set(kashidaPoints(text, allowed).map((point) => first.get(point.char)));
 }
 
-// A chosen line's kashidas, as tatweel glyphs set in their gaps, each
-// stretched to its width: items added after paragraphEnd, so hooks never see
-// them. Expansions after them move along.
+// A chosen line's kashidas, as tatweel glyphs set in their gaps, each as
+// wide as its gap: items added after paragraphEnd, so hooks never see them,
+// and before reordering and flipping, which move them with their letters.
+// Then spreadKashidas makes each copies. Expansions after them move along.
 function insertKashidas(line, tatweelOf) {
   if (!line.kashidas) return;
   const { items } = line;
@@ -1908,6 +1914,37 @@ function insertKashidas(line, tatweelOf) {
     });
   }
   if (added.length === 0) return;
+  insertAfter(line, added);
+}
+
+// A line's tatweels, once it's reordered and flipped to where it's drawn,
+// each as copies of itself at its own width, overlapping evenly, as the
+// font's own tatweels join: a tatweel's ends are drawn to meet a letter's or
+// another tatweel's (rounded, or cut at an angle), and stretching one would
+// stretch its ends too, out past the letters. A gap narrower than a tatweel
+// keeps one, narrowed to fit. A glyph is drawn rightwards from its x, so
+// each copy reaches over the slot to its right, and the rightmost, a whole
+// tatweel wide, ends at the gap's end. Copies are in the text's order:
+// right to left if the letter before the gap is to its right.
+function spreadKashidas(line) {
+  const { items } = line;
+  const added = [];
+  items.forEach((item, k) => {
+    if (!item.kashida || item.scaleX <= 1) return;
+    const copies = tatweelCopies(item.drawnWidth, item.width).map(({ offset, slot, scaleX }) => ({
+      ...item, x: item.x + offset, drawnWidth: slot, scaleX,
+    }));
+    if (items[k - 1].x > item.x) copies.reverse();
+    Object.assign(item, copies[0]);
+    for (const copy of copies.slice(1)) added.push({ after: k, item: copy });
+  });
+  if (added.length > 0) insertAfter(line, added);
+}
+
+// Items added to a line, each { after, item } after the item at after, in
+// order; the line's expansions move along.
+function insertAfter(line, added) {
+  const { items } = line;
   const all = [];
   for (let k = 0, a = 0; k < items.length; k++) {
     all.push(items[k]);
@@ -1920,6 +1957,20 @@ function insertKashidas(line, tatweelOf) {
     while (before < added.length && added[before].after < e.after) before++;
     e.after += before;
   }
+}
+
+// The tatweels that fill a gap of a width, each tatweel a given width
+// wide: as few as cover it, overlapping evenly, at their own width; one,
+// narrowed, if the gap is narrower. Each is { offset, slot, scaleX }: where
+// its slot starts from the gap's left, and how wide it is. The slots tile
+// the gap from left to right, the last a whole tatweel's.
+export function tatweelCopies(width, tatweelWidth) {
+  const count = Math.max(Math.ceil(width / tatweelWidth - 1e-9), 1);
+  if (count === 1) return [{ offset: 0, slot: width, scaleX: Math.min(width / tatweelWidth, 1) }];
+  const step = (width - tatweelWidth) / (count - 1);
+  return Array.from({ length: count }, (_, k) => ({
+    offset: k * step, slot: k < count - 1 ? step : tatweelWidth, scaleX: 1,
+  }));
 }
 
 // Each glyph as an expansion holding itself: a width-axis part, then a glyph

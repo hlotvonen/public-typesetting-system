@@ -65,3 +65,12 @@ test("brackets are mirrored in right-to-left text: an opening one is drawn as a 
   assert.equal(arabic("(")[0].gid, ltr(")"));
   assert.equal(arabic("»")[0].gid, ltr("«"));
 });
+
+test("a letter a tatweel can't go before, inside a ligature of separate glyphs, is marked noTatweel", () => {
+  // Noto Naskh's lam-alef is two glyphs of rlig: lam and alef in forms for
+  // each other. Seen and lam join plainly; seen, first, and meem, after
+  // alef, join nothing before them.
+  const items = bases(arabic("سلام"));
+  assert.deepEqual(items.map((item) => [item.char, Boolean(item.noTatweel)]), [[0, true], [1, false], [2, true], [3, true]]);
+  assert.ok(shape({ text: "Call me", style }).every((item) => item.noTatweel === undefined), "only joining letters");
+});
