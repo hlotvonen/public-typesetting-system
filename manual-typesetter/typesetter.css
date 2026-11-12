@@ -1,0 +1,150 @@
+/* Browser defaults everywhere, except: colors that mean something, the page
+   layout, and what the typesetting needs to work (the text face, which the
+   measurer and the engine share; the frame's absolutely positioned words,
+   lines, marks and line stats; the hyphen-point markers). */
+
+@font-face {
+  font-family: "MT Vollkorn";
+  src: url("fonts/Vollkorn-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+}
+@font-face {
+  font-family: "MT Vollkorn";
+  src: url("fonts/Vollkorn-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+}
+
+/* ---- Colors that mean something ---- */
+
+:root {
+  --face: "MT Vollkorn", Georgia, serif;
+
+  --frame-edge: #29ADFF;        /* the frame's edge, soft returns */
+  --current: #FFEC2780;         /* the line being adjusted */
+  --selected: #29ADFF52;        /* the selected word */
+  --overset: #FF004D;           /* overset, high badness, warnings */
+  --overset-soft: #FF004D2E;
+  --hyphen: #FF004D;            /* hyphen points */
+  --dash: #5F574F;              /* breaks after dashes already in the text */
+}
+
+/* One color per spacing value: --value-color for text, --key-color for its key. */
+.word-spacing { --value-color: #008751; --key-color: #00E436; }
+.letter-spacing { --value-color: #7E2553; --key-color: #FF77A8; }
+.glyph-scale { --value-color: #AB5236; --key-color: #FFA300; }
+
+.word-spacing, .letter-spacing, .glyph-scale,
+.word-spacing input, .letter-spacing input, .glyph-scale input { color: var(--value-color); }
+kbd.word-spacing, kbd.letter-spacing, kbd.glyph-scale, .setting > kbd { background: var(--key-color); color: #000; }
+.setting.held { background: color-mix(in srgb, var(--key-color) 22%, transparent); }
+.line-stats .default-value { color: color-mix(in srgb, var(--value-color) 40%, transparent); }
+
+.frame-edge { background: var(--frame-edge); }
+.soft-return-mark { color: var(--frame-edge); }
+.line.current { background: var(--current); }
+.word.selected { background: var(--selected); }
+.word.overset, .overset, .badness.high, #auto-msg { color: var(--overset); }
+.overset-mark { background: var(--overset-soft); }
+
+#word-big .letter-gap.hover::after { background: color-mix(in srgb, var(--hyphen) 30%, transparent); }
+#word-big .letter-gap.hyphen-point::after { background: var(--hyphen); }
+#word-big .letter-gap.dash-point::after { background: var(--dash); }
+#word-big .letter-gap.in-use::after { box-shadow: 0 0 0 2px var(--current); }
+
+/* ---- Layout: named grid areas ---- */
+
+html, body { height: 100%; margin: 0; }
+
+body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-areas: "stage panel";
+  overflow: hidden;
+}
+main { 
+  grid-area: stage; 
+  overflow: auto; 
+  display:grid;
+  place-items: center;
+}
+aside { grid-area: panel; overflow: auto; }
+
+/* Number fields wide enough for their values, not the browser's default. */
+input[type="number"] { width: 5em; }
+
+@media (max-width: 820px) {
+  body {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "stage"
+      "panel";
+    height: auto;
+    overflow: auto;
+  }
+}
+
+/* ---- The frame: what typesetting needs ---- */
+
+#frame { position: relative; font-family: var(--face); }
+
+.frame-edge { position: absolute; top: 0; bottom: 0; right: -1px; width: 1px; pointer-events: none; z-index: 3; }
+.line { position: absolute; left: 0; z-index: 0; }
+.soft-return-mark { position: absolute; pointer-events: none; z-index: 2; }
+.overset-mark { position: absolute; pointer-events: none; z-index: 0; }
+
+/* A word, or the piece of a hyphenated word on one line, set where the
+   script measured it: its own letter spacing and glyph scale (inline), the
+   same shaping as the measurer. */
+.word {
+  position: absolute;
+  white-space: pre;
+  transform-origin: 0 0;
+  font-variant-ligatures: none;
+  font-kerning: normal;
+  z-index: 1;
+}
+
+/* The figures beside each line, and the total under the badness column. */
+.line-stats {
+  position: absolute;
+  white-space: nowrap;
+  pointer-events: none;
+  display: grid;
+  /* in ems of the frame's text, which the columns are set in */
+  grid-template-columns: 3.2em 4em 3.6em 4em 3.4em;
+  grid-template-areas: "slack word-spacing letter-spacing glyph-scale badness";
+  justify-items: end;
+}
+.line-stats.total { grid-template-areas: "label label label label badness"; }
+.line-stats.total .total-label { grid-area: label; }
+.line-stats.total .badness { grid-area: badness; }
+
+/* Measures words in the frame's face, off screen. */
+.measurer {
+  position: absolute;
+  left: -99999px;
+  top: 0;
+  visibility: hidden;
+  white-space: pre;
+  font: 100px/1 var(--face);
+  font-variant-ligatures: none;
+  font-kerning: normal;
+}
+
+/* The selected word, large enough to click between its letters, with a
+   mark in each letter gap that has a hyphen point. */
+#word-big {
+  font: 54px/1.25 var(--face);
+  font-variant-ligatures: none;
+  white-space: pre;
+  user-select: none;
+}
+#word-big .letter-gap { position: relative; display: inline-block; width: 0; height: 1em; }
+#word-big .letter-gap::after { content: ""; position: absolute; left: -1px; top: -0.78em; bottom: -0.32em; width: 2px; }
+
+/* ---- H: hide the guides, leaving the set text and the sidebar ---- */
+
+body.guides-hidden :is(.frame-edge, .line-stats, .overset-mark, .soft-return-mark) { display: none; }
+body.guides-hidden .line.current, body.guides-hidden .word.selected { background: none; }

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manual Typesetter</title>
+<link rel="stylesheet" href="typesetter.css">
+</head>
+<body>
+<main>
+  <div id="frame"></div>
+</main>
+
+<aside>
+  <section>
+    <h2 id="line-title">Line</h2>
+    <div id="params"></div>
+    <p>
+      <span id="slack"></span>
+      <button id="reset-line" type="button">Reset line <kbd>R</kbd></button>
+    </p>
+  </section>
+
+  <section>
+    <h2>Word</h2>
+    <div id="word-box" hidden>
+      <div id="word-big"></div>
+      <button id="word-clear" type="button">Clear points</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Auto</h2>
+    <table>
+      <thead>
+        <tr><td></td><th scope="col">Min</th><th scope="col">Desired</th><th scope="col">Max</th><td></td></tr>
+      </thead>
+      <tbody id="auto-ranges"></tbody>
+    </table>
+    <p><label><input type="checkbox" id="auto-patterns"> Hyphenate with patterns</label></p>
+    <p>
+      <button id="auto-run" type="button">Autocalculate lines</button>
+      <button id="reset-all" type="button">Clear all</button>
+      <button id="undo" type="button" title="Undo (⌘Z)" aria-label="Undo">↶</button>
+      <button id="redo" type="button" title="Redo (⇧⌘Z)" aria-label="Redo">↷</button>
+    </p>
+    <p id="auto-msg" role="alert" hidden></p>
+  </section>
+
+  <section>
+    <h2>Frame</h2>
+    <p><label>Size <input id="f-size" type="number" min="6" max="96" step="0.5"> px</label></p>
+    <p><label>Leading <input id="f-leading" type="number" min="6" max="160" step="0.5"> px</label></p>
+    <details>
+      <summary>Text</summary>
+      <textarea id="f-text" rows="8" cols="36" spellcheck="false"></textarea>
+      <button id="f-apply" type="button">Apply text</button>
+    </details>
+  </section>
+
+  <section>
+    <h2>Data</h2>
+    <p>
+      <button id="export" type="button">Export JSON</button>
+      <button id="import" type="button">Import JSON</button>
+      <input id="import-file" type="file" accept="application/json,.json" hidden>
+    </p>
+  </section>
+
+  <section>
+    <h2>Keys</h2>
+    <dl>
+      <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Choose line</dd>
+      <dt><kbd class="word-spacing">A</kbd> + <kbd>←</kbd> <kbd>→</kbd></dt><dd class="word-spacing">Word spacing %</dd>
+      <dt><kbd class="letter-spacing">S</kbd> + <kbd>←</kbd> <kbd>→</kbd></dt><dd class="letter-spacing">Letter spacing %</dd>
+      <dt><kbd class="glyph-scale">D</kbd> + <kbd>←</kbd> <kbd>→</kbd></dt><dd class="glyph-scale">Glyph scale %</dd>
+      <dt><kbd>⇧</kbd></dt><dd>Bigger steps</dd>
+      <dt><kbd class="word-spacing">A</kbd>/<kbd class="letter-spacing">S</kbd>/<kbd class="glyph-scale">D</kbd> + <kbd>⌫</kbd></dt><dd>Reset that value</dd>
+      <dt><kbd>R</kbd></dt><dd>Reset line</dd>
+      <dt>Right-click a word</dt><dd>Soft return before it</dd>
+      <dt>Right-click a space</dt><dd>Soft return there</dd>
+      <dt><kbd>⌘</kbd> <kbd>Z</kbd></dt><dd>Undo</dd>
+      <dt><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>Z</kbd></dt><dd>Redo</dd>
+      <dt><kbd>H</kbd></dt><dd>Hide / show guides</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Deselect word</dd>
+    </dl>
+  </section>
+</aside>
+
+<script type="module" src="typesetter.js"></script>
+</body>
+</html>
