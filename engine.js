@@ -60,6 +60,8 @@ export const DEFAULT_KASHIDA = { enabled: false, max: 1 };
 // Indents, in points, as InDesign's: left and right come off every line's
 // span, firstLine more off the first line's left (it may be negative).
 export const DEFAULT_INDENTS = { left: 0, right: 0, firstLine: 0 };
+// Points between the default tab stops past a paragraph's last: InDesign's.
+export const DEFAULT_TAB_INTERVAL = 36;
 
 // The order in which justification uses its means, as in InDesign: word
 // spaces first, then letter spacing, then the width axis, glyph scaling last.
@@ -71,11 +73,23 @@ export const PRIORITY = { kashida: -1, space: 0, letter: 1, width: 2, scale: 3 }
 // Hyphenation settings, like InDesign's: words of at least minWord letters,
 // at least minBefore letters before the hyphen and minAfter after it, at most
 // limit hyphenated lines in a row (0: no limit). penalty is the cost of
-// breaking at a hyphen, TeX's \hyphenpenalty. lastWord false keeps a
-// paragraph's last word whole, as InDesign's Hyphenate Last Word unticked.
+// breaking at a hyphen, TeX's \hyphenpenalty, times what the Better
+// Spacing–Fewer Hyphens slider makes of it (weight, 0 to 10, as InDesign's
+// hyphenWeight: hyphenFactor). lastWord false keeps a paragraph's last word
+// whole, as InDesign's Hyphenate Last Word unticked.
 export const DEFAULT_HYPHENATION = {
-  enabled: false, minWord: 5, minBefore: 2, minAfter: 2, limit: 3, penalty: 50, capitalized: true, lastWord: true,
+  enabled: false, minWord: 5, minBefore: 2, minAfter: 2, limit: 3, penalty: 50, weight: 5, capitalized: true, lastWord: true,
 };
+
+// What the Better Spacing–Fewer Hyphens slider's weight, 0 to 10, does to a
+// hyphen's penalty: a tenth of it at Better Spacing, as it is in the middle,
+// ten times it at Fewer Hyphens, a step of the slider the same factor
+// (10^0.2, about 1.6) anywhere. The demo's own: what InDesign makes of its
+// slider isn't known (plan-typesetting.md 5.4).
+export function hyphenFactor(weight = DEFAULT_HYPHENATION.weight) {
+  const w = Number.isFinite(weight) ? Math.min(Math.max(weight, 0), 10) : DEFAULT_HYPHENATION.weight;
+  return 10 ** ((w - 5) / 5);
+}
 
 // The paragraph composer's demerits, TeX's: \linepenalty, \adjdemerits,
 // \doublehyphendemerits and \finalhyphendemerits.
@@ -235,6 +249,14 @@ export function compose(story, frame, options) {
     ].join("|");
     const items = cache.remember(`items|${shapeKey}`, () => shapeRuns(paragraph, info, runs, style, shape, givenRuns));
     const spaceWidth = spaceWidthsOf(usesLetterSpacing(style), runs, shapeText);
+    // Its tab stops, from the frame's edge (the mirrored frame's, right to
+    // left), in order; past them, left stops every tabInterval.
+    const tabs = paragraph.text.includes(TAB) || paragraph.text.includes(RIGHT_INDENT_TAB) ? {
+      stops: [...(style.tabs ?? [])].filter((stop) => Number.isFinite(stop?.position)).sort((a, b) => a.position - b.position),
+      interval: style.tabInterval ?? DEFAULT_TAB_INTERVAL,
+      origin: paragraphFrame.x,
+      text: paragraph.text,
+    } : null;
     // Kashida points, even with the paragraph's kashida off, as a modifier
     // may turn it on (the Kashida modifier).
     const breaksKey = `${shapeKey}|${cache.id(hyphenate)}|${JSON.stringify(style.hyphenation)}`;
@@ -545,6 +567,7 @@ export function compose(story, frame, options) {
     // solver can set it and every fitsLine agrees.
     const evaluateBuilt = (line, ctx, candidate, baseline, positions) => {
       glueLine(line, ctx.isLastLine);
+      if (line.tabs) setTabs(line); // glue may change natural widths
       line.naturalWidth = naturalWidth(line.items, line.expansions);
       let shrink = 0;
       let stretch = 0;
@@ -563,7 +586,12 @@ export function compose(story, frame, options) {
       line.ragTarget = light.ragTarget;
       line.ragLastLine = light.ragLastLine;
       line.align = light.align;
-      const groups = pinsOn(light, ctx).map((group) => group.map((pin) => anchoredOn(line, pin, paragraph.text) ?? pin));
+      let groups = pinsOn(light, ctx).map((group) => group.map((pin) => anchoredOn(line, pin, paragraph.text) ?? pin));
+      if (line.tabPins?.length) {
+        // The tabs' pins first; a modifier's that contradicts them is
+        // dropped, as a preferred pin that can't be met is.
+        groups = [line.tabPins, ...groups.map((group) => group.map((pin) => (pin.required ? { ...pin, required: false } : pin)))];
+      }
       const visual = visualOf?.(line);
       const solveWith = (withPositions) => {
         const solveOptions = { isLastLine: ctx.isLastLine, positions: withPositions };
@@ -672,7 +700,7 @@ export function compose(story, frame, options) {
         noReads();
         const sums = fast && lead.items.length === 0 && !(lead.space > 0) ? fast.lineSums(i, candidate, isLastLine) : null;
         const measured = sums && measureLine(sums, ctx, setup, candidate);
-        const make = () => makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight, kashidaAt);
+        const make = () => makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight, kashidaAt, tabs);
         let line = null;
         let solution = null;
         let fits;
@@ -783,7 +811,7 @@ export function compose(story, frame, options) {
     // solver.
     const build = (entry) => {
       const { i, candidate, slot, setup, penalty, ctx } = entry;
-      const line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, setup.span, style, spaceWidth, setup.lead, endHeight, kashidaAt);
+      const line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, setup.span, style, spaceWidth, setup.lead, endHeight, kashidaAt, tabs);
       ownItems(line);
       noReads();
       const { solution } = evaluateBuilt(line, ctx, candidate, slot.baseline, true);
@@ -819,6 +847,7 @@ export function compose(story, frame, options) {
     state = Object.freeze(Object.assign({}, ...results));
     for (const line of paragraphLines) {
       line.direction = direction;
+      if (line.leaders?.length) insertLeaders(line, shapeText);
       insertKashidas(line, tatweelOf, (item) => Boolean(line.solvedVisually && bidiLevels
         && (bidiLevels.levels[item.char] - bidiLevels.level) % 2));
       if (bidiLevels) reorderLine(line, info, bidiLevels.level, bidi.trailing);
@@ -1662,15 +1691,39 @@ function shapeRuns(paragraph, info, runs, style, shape, given) {
       }
     };
     let start = run.start;
+    let space = null;
     for (let k = run.start; k < run.end; k++) {
-      if (paragraph.text[k] !== OBJECT_CHARACTER) continue;
+      const c = paragraph.text[k];
+      if (c !== OBJECT_CHARACTER && c !== TAB && c !== RIGHT_INDENT_TAB) continue;
       shapeText(start, k);
-      items.push(objectItem(paragraph, k, run, given[r].leading === "auto"));
+      if (c === OBJECT_CHARACTER) {
+        items.push(objectItem(paragraph, k, run, given[r].leading === "auto"));
+      } else {
+        space ??= shapeAt({ text: " ", style: runStyle, direction: "ltr", script: "Zyyy", language: style.language, context: { text: " ", start: 0 } },
+          style, shape, run.font === style.font)[0];
+        items.push(tabItem(space, k, run, c === RIGHT_INDENT_TAB));
+      }
       start = k + 1;
     }
     shapeText(start, run.end);
     return items;
   });
+}
+
+export const TAB = "\t";
+// InDesign's right indent tab (Shift-Tab there): its text ends at the line's end.
+export const RIGHT_INDENT_TAB = "\u0008";
+
+// A tab's item: a space's glyph, so nothing is drawn, as wide as a space
+// (its unit) until its line sets it (setTabs). Like a box, no letter
+// spacing beside it and no glyph scaling.
+function tabItem(space, char, run, toEnd) {
+  const width = space?.width ?? run.fontSize / 4;
+  return {
+    ...(space ?? { font: run.font, size: run.fontSize, ascent: run.font.ascender * run.fontSize, descent: -run.font.descender * run.fontSize }),
+    kind: "tab", char, width, unit: width, isSpace: false, leading: run.leading, x: 0, script: "Zyyy",
+    ...(toEnd ? { toEnd: true } : {}),
+  };
 }
 
 // An anchored object's box item: as wide as the object, its height above the
@@ -1712,8 +1765,8 @@ function usesGlyphExpansions({ glyphScaling: { min, desired, max }, widthAxis })
   return min !== 1 || desired !== 1 || max !== 1 || widthAxis !== null;
 }
 
-// Where lines may end, in order: after each space, after a dash between two
-// words ("precisely—having", "well-known"), at each hyphenation point the
+// Where lines may end, in order: after each space, after a tab, after a dash
+// between two words ("precisely—having", "well-known"), at each hyphenation point the
 // paragraph's settings allow, and at the paragraph end. Each candidate is
 // { end, kind, char, penalty, pre }: the line takes the items before end, then
 // pre (the hyphen); char is where the next line starts in the text.
@@ -1734,6 +1787,14 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
     if (j > 0 && item.char !== items[j - 1].char && !items[j - 1].isSpace) itemAt.set(item.char, j);
   });
 
+  // After a tab (UAX #14's class BA), unless a space or another tab follows,
+  // which the line takes too.
+  items.forEach((item, j) => {
+    if (j > 0 && items[j - 1].kind === "tab" && !item.isSpace && item.kind !== "tab") {
+      candidates.push({ end: j, kind: "tab", char: item.char, penalty: 0, pre: [] });
+    }
+  });
+
   for (const match of text.matchAll(/(?<=[\p{L}\p{N}])[-‐–—](?=[\p{L}\p{N}])/gu)) {
     const k = match.index + 1;
     const j = itemAt.get(k);
@@ -1749,6 +1810,9 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
       if (!hyphens.has(run)) hyphens.set(run, { ...shapeText("-", run)[0], char: -1 });
       return hyphens.get(run);
     };
+    // The slider doesn't forbid a hyphen, nor allow a forbidden one.
+    const penalty = settings.penalty >= FORBIDDEN ? settings.penalty
+      : Math.min(settings.penalty * hyphenFactor(settings.weight), FORBIDDEN - 1);
     // Where the last word starts, if it may not hyphenate.
     let lastWord = text.length;
     if (!settings.lastWord) {
@@ -1762,7 +1826,7 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
       const j = itemAt.get(k);
       if (j === undefined || k > lastWord || joined(k) || !hyphenAllowed(text, k, settings)) continue;
       const run = runs.find((r) => r.start < k && k <= r.end);
-      candidates.push({ end: j, kind: "hyphen", char: k, penalty: settings.penalty, pre: [hyphenIn(run)] });
+      candidates.push({ end: j, kind: "hyphen", char: k, penalty, pre: [hyphenIn(run)] });
     }
   }
 
@@ -1786,7 +1850,7 @@ function hyphenAllowed(text, k, { minWord, minBefore, minAfter, capitalized }) {
 // ending it (line.tail of them).
 // The line's height is its items' (an empty line takes endHeight, the
 // paragraph end's): their greatest ascent, descent and leading.
-function makeLine(paragraph, items, start, candidate, baseline, span, style, spaceWidth, lead, endHeight, kashidaAt) {
+function makeLine(paragraph, items, start, candidate, baseline, span, style, spaceWidth, lead, endHeight, kashidaAt, tabs) {
   const atEnd = lead.atEnd && lead.items.length > 0;
   const leadLength = atEnd ? 0 : lead.items.length;
   const lineItems = [...(atEnd ? [] : lead.items), ...items.slice(start, candidate.end), ...candidate.pre];
@@ -1807,7 +1871,10 @@ function makeLine(paragraph, items, start, candidate, baseline, span, style, spa
   const ascent = lineItems.length ? Math.max(...lineItems.map((item) => item.ascent)) : endHeight.ascent;
   const descent = lineItems.length ? Math.max(...lineItems.map((item) => item.descent)) : endHeight.descent;
   const leading = lineItems.length ? Math.max(...lineItems.map((item) => item.leading)) : endHeight.leading;
-  return {
+  // A line with a tab has its own copies of its items, whose widths setTabs sets.
+  const tabbed = tabs && lineItems.some((item) => item.kind === "tab");
+  if (tabbed) lineItems.forEach((item, k) => { if (item.kind === "tab") lineItems[k] = { ...item }; });
+  const line = {
     paragraph,
     start,
     end: candidate.end,
@@ -1829,6 +1896,90 @@ function makeLine(paragraph, items, start, candidate, baseline, span, style, spa
     fitness: 1,
     meta: {},
   };
+  if (tabbed) {
+    line.tabs = tabs;
+    setTabs(line);
+    line.naturalWidth = naturalWidth(lineItems, expansions);
+  }
+  return line;
+}
+
+// Sets the width of each tab on the line from the paragraph's tab stops
+// (line.tabs: { stops, interval, origin, text }), at natural spacing from the
+// span's start, and pins each tab, required, where it is then, and the
+// line's start at the span's (line.tabPins), as InDesign sets tabs
+// (plan-typesetting.md 2.3): each goes to the first stop past where it
+// starts (past every stop, the next of the left stops interval apart) that
+// the text after it, up to the next tab or the line's end, fits before,
+// which then starts there, ends there, or has its middle or its first
+// align-on character there, as the stop aligns. A tab no stop in the span
+// takes is as wide as a space (its unit), with no pin; one ending the line,
+// trailing as spaces, has no width. A right indent tab's stop is the span's
+// end. A stop's leader goes in line.leaders. UtxSetTabs in the plug-in.
+function setTabs(line) {
+  const { items, expansions, span } = line;
+  line.tabPins = [];
+  line.leaders = [];
+  const n = items.length;
+  const tabs = [];
+  items.forEach((item, k) => { if (item.kind === "tab") tabs.push(k); });
+  if (tabs.length === 0) return;
+  // What the expansions before each item add, at natural spacing, over the
+  // items they hold: an expansion after item a holding c is before a + c + 1.
+  const added = new Array(n + 1).fill(0);
+  for (const e of expansions) {
+    let held = 0;
+    for (let j = 1; j <= e.count && e.after + j < n; j++) held += items[e.after + j].width;
+    const before = Math.max(e.after + e.count + 1, 0);
+    if (before <= n) added[before] += e.natural - held;
+  }
+  let visibleEnd = n;
+  while (visibleEnd > 0 && items[visibleEnd - 1].isSpace) visibleEnd--;
+  const { stops, interval, origin } = line.tabs;
+  const nextStop = (offset) => {
+    const stop = stops.find((candidate) => candidate.position > offset + EPSILON);
+    if (stop) return stop;
+    if (!(interval > 0)) return null;
+    return { position: (Math.floor(offset / interval + EPSILON) + 1) * interval, align: "left" };
+  };
+  tabs.forEach((tab, t) => {
+    items[tab].width = 0;
+    const from = tab + 1;
+    if (t + 1 === tabs.length && from >= visibleEnd) return; // ending the line: no width, no pin
+    const x = new Array(n + 1);
+    x[0] = span.x0 + added[0];
+    for (let k = 0; k < n; k++) x[k + 1] = x[k] + items[k].width + added[k + 1];
+    const start = x[tab];
+    const to = t + 1 < tabs.length ? tabs[t + 1] : visibleEnd;
+    const text = x[to] - x[from];
+    let stop = items[tab].toEnd ? { position: span.x1 - origin, align: "right" } : nextStop(start - origin);
+    let width = null;
+    while (stop && origin + stop.position <= span.x1 + EPSILON) {
+      let before = 0; // of the text, before where it goes at the stop
+      if (stop.align === "center") before = text / 2;
+      else if (stop.align === "right") before = text;
+      else if (stop.align === "char") {
+        before = text;
+        const on = stop.char || ".";
+        for (let k = from; k < to; k++) {
+          if (items[k].char >= 0 && line.tabs.text.startsWith(on, items[k].char)) { before = x[k] - x[from]; break; }
+        }
+      }
+      if (origin + stop.position - before - start >= -EPSILON) {
+        width = Math.max(origin + stop.position - before - start, 0);
+        break;
+      }
+      stop = nextStop(stop.position);
+    }
+    if (width === null) {
+      items[tab].width = items[tab].unit ?? 0; // no stop in the span: a space
+      return;
+    }
+    items[tab].width = width;
+    if (line.tabPins.length === 0) line.tabPins.push({ at: "start", x: span.x0, required: true });
+    line.tabPins.push({ at: "item", item: tab, x: start + width / 2, required: true });
+    if (stop.leader) line.leaders.push({ item: tab, leader: stop.leader });
+  });
 }
 
 // The line's expansions, each with limits: how far the paragraph's
@@ -1855,7 +2006,7 @@ function letterSpaces(items, { letterSpacing: { min, desired, max } }, spaceWidt
   for (let k = 0; k + 1 < items.length; k++) {
     const [a, b] = [items[k], items[k + 1]];
     if (a.isSpace || b.isSpace || b.width === 0 || (a.char === b.char && b.char >= 0)) continue;
-    if (a.kind === "box" || b.kind === "box") continue; // an anchored object isn't a letter
+    if (a.kind === "box" || b.kind === "box" || a.kind === "tab" || b.kind === "tab") continue; // an anchored object or a tab isn't a letter
     if (isJoiningScript(a.script) && isJoiningScript(b.script)) continue;
     if (fixedGaps.includes(k)) continue; // lineStart text's own space is there
     const unit = spaceWidth(a);
@@ -2124,6 +2275,31 @@ function narrowTatweel(item) {
 
 // Items added to a line, each { after, item } after the item at after, in
 // order; the line's expansions move along.
+// Each tab's leader (line.leaders, from setTabs), shaped in the tab's font
+// and repeated across it where a copy fits whole, on a grid of the leader's
+// width from the tabs' origin, so leaders on lines one under another line
+// up, as InDesign's do. Added after the tab, as items of no character
+// (char -1) marked leader.
+function insertLeaders(line, shapeText) {
+  const added = [];
+  for (const { item: k, leader } of line.leaders) {
+    const tab = line.items[k];
+    const glyphs = shapeText(leader, { font: tab.font, fontSize: tab.size, leading: tab.leading });
+    const unit = glyphs.reduce((sum, glyph) => sum + glyph.width, 0);
+    if (!(unit > 0)) continue;
+    const { origin } = line.tabs;
+    const end = tab.x + tab.width;
+    for (let at = origin + Math.ceil((tab.x - origin) / unit - 1e-9) * unit; at + unit <= end + EPSILON; at += unit) {
+      let x = at;
+      for (const glyph of glyphs) {
+        added.push({ after: k, item: { ...glyph, char: -1, leader: true, x, baselineShift: tab.baselineShift } });
+        x += glyph.width;
+      }
+    }
+  }
+  if (added.length > 0) insertAfter(line, added);
+}
+
 function insertAfter(line, added) {
   const { items } = line;
   const all = [];
@@ -2159,7 +2335,7 @@ export function tatweelCopies(width, tatweelWidth) {
 function glyphExpansions(items, { glyphScaling: { min, desired, max } }) {
   const expansions = [];
   items.forEach((item, k) => {
-    if (item.isSpace || item.width === 0 || item.kind === "box") return;
+    if (item.isSpace || item.width === 0 || item.kind === "box" || item.kind === "tab") return;
     const range = item.widthRange ?? { min: item.width, max: item.width };
     expansions.push({
       after: k - 1, count: 1, kind: "glyph", natural: item.width * desired, shrink: 0, stretch: 0,

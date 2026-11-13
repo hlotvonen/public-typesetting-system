@@ -12,6 +12,7 @@ export const OVERLAYS = [
   { id: "zone", label: "Tolerance zone", draw: drawZones, enabled: false },
   { id: "meta", label: "Meta", draw: drawMeta, enabled: true },
   { id: "pins", label: "Pins", draw: drawPins, enabled: false },
+  { id: "tabs", label: "Tab stops", draw: drawTabStops, enabled: true },
 ];
 
 // result: what compose() returned. enabled: Set of overlay ids.
@@ -39,6 +40,36 @@ function drawWraps(lines, story, frame) {
     });
     return `${shape}<path d="${d(grown)}" fill="none" stroke="#999" stroke-width="0.5" stroke-dasharray="2 1.5"/>`;
   }).join("");
+}
+
+// The first paragraph's tab stops, as a tab ruler above the frame: a mark
+// at each, its alignment's letter over it (the character a stop aligns on),
+// and small ticks at the default stops past the last. Right to left, from
+// the frame's right edge. Only for a story with a tab.
+function drawTabStops(lines, story, frame) {
+  const paragraph = story.paragraphs.find((p) => /[\t\u0008]/.test(p.text));
+  if (!paragraph) return "";
+  const { tabs = [], tabInterval = 36, direction } = paragraph.style;
+  const rtl = direction === "rtl";
+  const xOf = (position) => (rtl ? frame.x + frame.width - position : frame.x + position);
+  const y = frame.y - 1;
+  const inFrame = (position) => position >= 0 && position <= frame.width;
+  const marks = tabs.filter((stop) => inFrame(stop.position)).map((stop) => {
+    const x = xOf(stop.position);
+    const label = stop.align === "right" ? "R" : stop.align === "center" ? "C" : stop.align === "char" ? stop.char ?? "." : "L";
+    return `<path d="M${n(x)} ${n(y)}l-2.5 -4h5z" fill="#c60"/>`
+      + `<text x="${n(x)}" y="${n(y - 5)}" font-size="5" font-family="sans-serif" text-anchor="middle" fill="#c60">${escapeXml(label)}${stop.leader ? " " + escapeXml(stop.leader) : ""}</text>`;
+  });
+  const last = Math.max(0, ...tabs.map((stop) => stop.position));
+  const ticks = [];
+  for (let position = (Math.floor(last / tabInterval) + 1) * tabInterval; tabInterval > 0 && inFrame(position) && ticks.length < 200; position += tabInterval) {
+    ticks.push(`<line x1="${n(xOf(position))}" x2="${n(xOf(position))}" y1="${n(y)}" y2="${n(y - 2.5)}" stroke="#c60" stroke-width="0.5"/>`);
+  }
+  return marks.join("") + ticks.join("");
+}
+
+function escapeXml(text) {
+  return String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
 
 function drawFrame(lines, story, frame) {

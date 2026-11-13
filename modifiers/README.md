@@ -170,7 +170,7 @@ A **pin**: `{ at, x }`, `at` being one of:
 
 `required: true` makes the line not fit at all unless the pin is met, instead of dropping it. A dropped modifier's pins cost the line a million, so that they're given up only when nothing else fits; `dropCost` sets that cost instead (the highest in the list), 0 for a pin held only if it fits. `alone: true` makes a pin kept or dropped on its own, not with the modifier's others. Soft justify's pins have both, so with Space axis holding a space where they can't both be met, the end that can still reach its place does.
 
-A **break candidate**, for `breakPenalty`: `{ kind, char, penalty }`, `penalty` being its own (a hyphen's, from the Hyphenation settings; in InDesign, with its Better Spacing–Fewer Hyphens slider). `kind` is `"space"`, `"hyphen"`, `"dash"` (after a hyphen, en or em dash between two words) or `"end"` (the paragraph's end); in InDesign also `"tab"` (after a tab), `"line-end"` (a forced line break) and `"inside"` (inside a word, when nothing else fits). `char` is where the next line would start in `ctx.text`.
+A **break candidate**, for `breakPenalty`: `{ kind, char, penalty }`, `penalty` being its own (a hyphen's, from the Hyphenation settings, with the Better Spacing–Fewer Hyphens slider). `kind` is `"space"`, `"hyphen"`, `"dash"` (after a hyphen, en or em dash between two words) or `"end"` (the paragraph's end) or `"tab"` (after a tab); in InDesign also `"line-end"` (a forced line break) and `"inside"` (inside a word, when nothing else fits). `char` is where the next line would start in `ctx.text`.
 
 With `ctx.startChar`, where the line starts, a penalty of 10000 makes a limit:
 
@@ -304,6 +304,7 @@ The same file runs in both. Untext for InDesign gives hooks a little less, for n
 
 - Items have only `char`, `width`, `isSpace` and `x`. The demo's also have the glyph, font, size, ascent and descent.
 - An anchored object (a graphic in the text) is an item too: its character in `ctx.text` is U+FFFC, `"\uFFFC"`, and its width is the object's. It never has letter spacing or glyph scaling. In the demo its item has `kind: "box"`, and its `ascent` is the object's height.
+- A tab (`"\t"`, or the right indent tab `"\u0008"`) is an item too, whose width is set to reach its stop; in the demo, `kind: "tab"`. A leader's glyphs are added to a chosen line with `char` −1 and, in the demo, `leader: true`.
 - `ctx.style` has the size, leading, Justification settings and indents; the demo's also has the font, hyphenation and composer settings. There's no `ctx.paragraphIndex`.
 - `ctx.measure` doesn't kern, and measures in the paragraph's first font.
 - `paragraphStart` and `fitsLine` aren't called; a file with them is left out.

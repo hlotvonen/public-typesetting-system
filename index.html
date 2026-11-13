@@ -33,7 +33,8 @@
   }
   .field.range > output { grid-area: value; }
 
-  #text { width: 100%; box-sizing: border-box; }
+  #text { width: 100%; box-sizing: border-box; tab-size: 4; }
+  .hint { color: #666; font-size: 0.85em; margin: 0.25rem 0; }
 
   #stack { display: grid; padding:0; margin:0;}
   #stack li { border-top:1px solid peachpuff;}
@@ -194,8 +195,18 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <label class="field"><span>Before last (letters)</span><input type="number" id="hyphenMinAfter" value="2" min="1" step="1"></label>
     <label class="field"><span>Hyphen limit (0: none)</span><input type="number" id="hyphenLimit" value="3" min="0" step="1"></label>
     <label class="field"><span>Penalty</span><input type="number" id="hyphenPenalty" value="50" min="0" step="10"></label>
+    <label class="field range"><span>Better spacing ↔ Fewer hyphens</span><output id="hyphenWeightShown">×1</output><input type="range" id="hyphenWeight" min="0" max="10" step="1" value="5"></label>
     <label class="field"><span>Hyphenate capitalized words</span><input type="checkbox" id="hyphenCapitalized" checked></label>
     <label class="field"><span>Hyphenate last word</span><input type="checkbox" id="hyphenLastWord" checked></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Tabs</legend>
+    <label class="field"><span>Stops (pt from the frame's edge)</span><input type="text" id="tabStops" value="" placeholder='36, 120 R, 200 C, 260 .' size="16"></label>
+    <label class="field"><span>Default stops every (pt)</span><input type="number" id="tabInterval" value="36" min="0" step="1"></label>
+    <output id="tabsNote"></output>
+    <p class="hint">After a position: <b>L</b>, <b>R</b> or <b>C</b> for left, right or center, or a character to align on (<b>.</b> for decimals); then a leader in quotes, as <code>300 R "."</code>. Tab in the text box types a tab; press Esc first to leave the box with Tab.</p>
+    <button type="button" id="tabsExample">Try a table of contents</button>
   </fieldset>
 
   <fieldset>
@@ -221,8 +232,9 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 <output id="timing"></output>
 
 <script type="module">
-  import { ellipse, OBJECT_CHARACTER, paramDefaults, rectangle } from "./engine.js";
+  import { ellipse, hyphenFactor, OBJECT_CHARACTER, paramDefaults, rectangle } from "./engine.js";
   import { MARGIN } from "./render.js";
+  import { parseTabStops } from "./settings.js";
   import { OVERLAYS } from "./overlays.js";
   import modifiers from "./modifiers/index.js";
   import { SAMPLES } from "./samples.js";
@@ -357,6 +369,13 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     if (counts.some((value) => !(value >= 0))) return;
     const [tolerance, minWord, minBefore, minAfter, limit, penalty] = counts;
     const [left, right, firstLine] = ["indentLeft", "indentRight", "indentFirstLine"].map((id) => $(id).valueAsNumber || 0);
+    const weight = $("hyphenWeight").valueAsNumber;
+    const factor = hyphenFactor(weight);
+    $("hyphenWeightShown").value = `×${factor < 1 ? factor.toFixed(2) : factor < 10 ? factor.toFixed(1) : factor.toFixed(0)}`
+      + ` (a hyphen costs ${Math.round(penalty * factor)})`;
+    const { stops: tabs, bad: badTabs } = parseTabStops($("tabStops").value);
+    $("tabsNote").value = badTabs.length ? `Not a stop: ${badTabs.join(", ")}` : "";
+    const tabInterval = Math.max($("tabInterval").valueAsNumber || 0, 0);
     $("text").dir = $("direction").value; // the text box reads as the text is set
 
     const style = {
@@ -368,10 +387,11 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       composer: $("composer").value,
       tolerance,
       hyphenation: {
-        enabled: $("hyphenate").checked, minWord, minBefore, minAfter, limit, penalty,
+        enabled: $("hyphenate").checked, minWord, minBefore, minAfter, limit, penalty, weight,
         capitalized: $("hyphenCapitalized").checked,
         lastWord: $("hyphenLastWord").checked,
       },
+      tabs, tabInterval,
       modifiers: stack.map((use) => ({ ...use, params: { ...use.params } })),
     };
     // Anchored objects: each object character in the text, all at one size.
@@ -594,6 +614,36 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     if (event.target.id !== "font" && event.target.id !== "bundledFont") scheduleUpdate();
   });
   form.addEventListener("submit", (event) => event.preventDefault());
+
+  // Tab in the text box types a tab, as in InDesign, unless Esc was pressed
+  // just before: then it moves on, so the keyboard can still leave the box.
+  let escaped = false;
+  $("text").addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      escaped = true;
+      return;
+    }
+    const leave = escaped;
+    escaped = false;
+    if (event.key !== "Tab" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || leave) return;
+    event.preventDefault();
+    const text = $("text");
+    text.setRangeText("\t", text.selectionStart, text.selectionEnd, "end");
+    scheduleUpdate();
+  });
+
+  // A table of contents: chapter numbers on a left stop, titles after them,
+  // page numbers on a right stop at the frame's end with a dot leader.
+  $("tabsExample").addEventListener("click", () => {
+    const end = Math.max(($("frameWidth").valueAsNumber || 300) - ($("indentRight").valueAsNumber || 0), 60);
+    $("text").value = [
+      "1\tLoomings\t1", "2\tThe Carpet-Bag\t7", "3\tThe Spouter-Inn\t12", "4\tThe Counterpane\t31",
+      "5\tBreakfast\t36", "6\tThe Street\t39", "7\tThe Chapel\t42", "8\tThe Pulpit\t46",
+      "9\tThe Sermon\t49", "10\tA Bosom Friend\t63", "100\tLeg and Arm\t521",
+    ].join("\n");
+    $("tabStops").value = `24, ${end} R "."`;
+    scheduleUpdate();
+  });
 
   // An anchored object at the text cursor, as InDesign's: its character, U+FFFC.
   // Sample texts: each replaces the text and sets its font, direction and

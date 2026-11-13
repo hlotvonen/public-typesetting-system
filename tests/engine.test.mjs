@@ -746,3 +746,91 @@ test("pattern size: matches at another size; an invalid pattern changes nothing"
   assert.deepEqual(sizes(lines), [10, 10, 14, 14, 10, 10, 14, 14]);
   assert.deepEqual(sizes(setStyled("aa Bb", [["pattern-size", { pattern: "(" }]])), [10, 10, 10, 10]);
 });
+
+// Tabs (plan-typesetting.md 2): the x where the item at char sits.
+const xAt = (lines, char) => lines.flatMap((line) => line.items).find((item) => item.char === char).x;
+
+test("tabs: the text after a tab starts, ends, centers or aligns on its character at the stop", () => {
+  const set = (text, tabs, options = {}) => setLines(text, { width: 200, tabs, ...options });
+  near(xAt(set("ab\tcd", [{ position: 50 }]), 3), 50);
+  near(xAt(set("ab\tcd", [{ position: 10 }, { position: 50 }]), 3), 50); // the first stop past the tab
+  near(xAt(set("ab\tcd", [{ position: 100, align: "right" }]), 3), 80);
+  near(xAt(set("ab\tcd", [{ position: 100, align: "center" }]), 3), 90);
+  near(xAt(set("a\t12.5", [{ position: 100, align: "char", char: "." }]), 2), 80);
+  near(xAt(set("a\t125", [{ position: 100, align: "char", char: "." }]), 2), 70); // none: its end there
+  near(xAt(set("ab\tcd\tef", [{ position: 50 }, { position: 100, align: "right" }]), 6), 80);
+  near(xAt(set("ab\tcd", []), 3), 36); // no stops: every interval
+  near(xAt(set("ab\tcd", [], { tabInterval: 50 }), 3), 50);
+  near(xAt(set("abcd\tef", [{ position: 30 }]), 5), 72); // past the stops: the next interval
+  near(xAt(set("ab\tcdefgh", [{ position: 50, align: "right" }]), 3), 72); // too long for its stop: the next
+  const centered = set("ab\tcd", [{ position: 50 }], { modifiers: ["center"] });
+  near(xAt(centered, 3), 50);
+  near(xAt(centered, 0), 0); // a line with tabs starts at the span's start
+  near(xAt(set("ab\tcd", [{ position: 50 }], { indents: { left: 15 } }), 3), 50); // from the frame's edge, not the indent
+});
+
+test("tabs: in justified text only the text after the last tab is justified", () => {
+  const text = "ab\tcd ef gh ij kl mn op qr st uv wx yz";
+  const lines = setLines(text, { width: 200, tabs: [{ position: 50 }], modifiers: ["justify"] });
+  assert.ok(lines.length > 1);
+  near(xAt(lines, 3), 50);
+  const first = lines[0].items.filter((item) => !item.isSpace);
+  const last = first[first.length - 1];
+  near(last.x + last.width, 200);
+});
+
+test("tabs: a stop past the line's end makes the tab a space; one ending a line has no width", () => {
+  const lines = setLines("ab\tcd", { width: 200, tabs: [{ position: 300 }], tabInterval: 0 });
+  near(xAt(lines, 3), 25);
+  const broken = setLines("aaaaaaaaaa\tbbbbbbbbbb", { width: 150, tabs: [{ position: 140 }] });
+  assert.equal(broken[0].break, "tab");
+  assert.equal(broken[0].items[broken[0].items.length - 1].width, 0);
+});
+
+test("tabs: a right indent tab ends its text at the line's end", () => {
+  near(xAt(setLines("ab\u0008cd", { width: 200, tabs: [{ position: 50 }] }), 3), 180);
+});
+
+test("tabs: a leader fills the tab on a grid from the frame's edge", () => {
+  const lines = setLines("ab\tcd\nabc\tcd", { width: 200, tabs: [{ position: 100, align: "right", leader: "." }] });
+  for (const line of lines) {
+    const dots = line.items.filter((item) => item.leader);
+    assert.ok(dots.length > 0);
+    for (const dot of dots) near(dot.x % 10, 0);
+    const tab = line.items.find((item) => item.kind === "tab");
+    assert.ok(dots.every((dot) => dot.x >= tab.x - 1e-9 && dot.x + dot.width <= tab.x + tab.width + 1e-9));
+  }
+});
+
+test("tabs: a modifier's required pin that contradicts them is dropped", () => {
+  const lines = setLines("ab\tcd ef", { width: 200, tabs: [{ position: 50 }], modifiers: ["space-axis"] });
+  near(xAt(lines, 3), 50);
+});
+
+test("tabs: right to left, a tabbed line is the left-to-right one mirrored", () => {
+  const tabs = [{ position: 50 }, { position: 150, align: "right", leader: "." }];
+  const ltr = setLines("ab\tcd\tef", { width: 200, tabs });
+  const rtl = setLines("ab\tcd\tef", { width: 200, tabs, direction: "rtl" });
+  for (const char of [0, 3, 6]) near(xAt(rtl, char), 200 - xAt(ltr, char) - 10);
+  assert.equal(rtl[0].items.filter((item) => item.leader).length, ltr[0].items.filter((item) => item.leader).length);
+});
+
+test("the Better Spacing–Fewer Hyphens slider scales the hyphen's penalty", async () => {
+  const { hyphenFactor } = await import("../engine.js");
+  near(hyphenFactor(5), 1);
+  near(hyphenFactor(0), 0.1);
+  near(hyphenFactor(10), 10);
+  near(hyphenFactor(undefined), 1);
+  const text = "aaaa bbbbbbbbbb";
+  const hyphenate = () => [10];
+  const penalties = [0, 5, 10].map((weight) => {
+    const seen = [];
+    const spy = { id: "spy", breakPenalty: (candidate) => { if (candidate.kind === "hyphen") seen.push(candidate.penalty); return 0; } };
+    const paragraphs = [{ text, style: { font, fontSize: 10, leading: 12, hyphenation: { enabled: true, weight }, modifiers: [{ id: "spy", enabled: true, params: {} }] } }];
+    compose({ paragraphs }, createFrame(0, 0, 100, 1000), { shape: shapeWith(), hyphenate, modifiers: { spy } });
+    return seen[0];
+  });
+  near(penalties[0], 5);
+  near(penalties[1], 50);
+  near(penalties[2], 500);
+});

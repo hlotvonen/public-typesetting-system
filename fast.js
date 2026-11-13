@@ -85,7 +85,7 @@ function valuesOf(e, held) {
 
 // The paragraph's totals, and:
 //   lineSums(i, candidate, isLastLine) → the line's sums, or null for one
-//     the engine must build: text running both ways, or a tail it can't add;
+//     the engine must build: text running both ways, a tab, or a tail it can't add;
 //   anchor(sums, pin) → the point an anchor pin holds, undefined if the line
 //     has none, null if two are too near equally near to tell;
 //   solve(sums, groups, pointOf, rag, isLastLine, span) → { cost, fitness,
@@ -176,7 +176,8 @@ export function fastLines(setting) {
     space[p] = item.isSpace ? 1 : 0;
     ascent[p] = item.ascent;
     leading[p] = item.leading;
-    against[p + 1] = against[p] + (levels && item.char >= 0 && levels[item.char] > level ? 1 : 0);
+    // A tab's width is the line's (setTabs in engine.js): a line with one is built too.
+    against[p + 1] = against[p] + ((levels && item.char >= 0 && levels[item.char] > level) || item.kind === "tab" ? 1 : 0);
   });
   // The first visible item from p on (n if none), and one past the last
   // visible item before p (0 if none).

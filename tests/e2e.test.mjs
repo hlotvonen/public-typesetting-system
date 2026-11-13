@@ -273,3 +273,32 @@ function describe(line) {
   const pins = line.pins.map((pin) => `${pin.at}@${r(pin.x)}`).join(" ");
   return `${line.paragraph} ${line.start}-${line.end} ${line.break} ink ${ink} y ${r(line.baseline)} span ${r(line.span.x0)}–${r(line.span.x1)}${pins ? ` pins ${pins}` : ""}`;
 }
+
+test("tabs: a table of contents, page numbers at a right stop with a dot leader, in EB Garamond", () => {
+  const text = ["1\tLoomings\t1", "2\tThe Carpet-Bag\t7", "10\tA Bosom Friend\t63", "100\tLeg and Arm\t521"].join("\n");
+  const tabs = [{ position: 24 }, { position: 300, align: "right", leader: "." }];
+  for (const composer of ["single-line", "paragraph"]) {
+    const style = { font: garamond, fontSize: 12, leading: 16, tabs, composer, modifiers: [M("justify")] };
+    const frame = createFrame(20, 20, 300, 200);
+    const { lines } = compose({ paragraphs: text.split("\n").map((t) => ({ text: t, style })) }, frame, { shape, modifiers: registry });
+    assert.equal(lines.length, 4);
+    for (const line of lines) {
+      const own = line.items.filter((item) => !item.leader && !item.isSpace && item.char >= 0);
+      const last = own[own.length - 1];
+      assert.ok(Math.abs(last.x + last.width - 320) < 1e-6, `${composer}: the page number ends at the stop`);
+      const titleStart = own.find((item) => item.char === line.items.find((i) => i.kind === "tab").char + 1);
+      assert.ok(Math.abs(titleStart.x - 44) < 1e-6, `${composer}: the title at the left stop`);
+      const dots = line.items.filter((item) => item.leader);
+      assert.ok(dots.length > 10, `${composer}: a leader`);
+      const tab = line.items.filter((item) => item.kind === "tab")[1];
+      for (const dot of dots) assert.ok(dot.x >= tab.x - 1e-6 && dot.x + dot.width <= tab.x + tab.width + 1e-6);
+    }
+    // The leaders line up: each starts on the grid of the dot's width from the frame's edge.
+    const unit = lines[0].items.find((item) => item.leader).width;
+    for (const line of lines) {
+      const first = line.items.find((item) => item.leader);
+      const steps = (first.x - 20) / unit;
+      assert.ok(Math.abs(steps - Math.round(steps)) < 1e-6);
+    }
+  }
+});
