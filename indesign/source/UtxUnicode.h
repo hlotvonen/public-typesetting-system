@@ -26,6 +26,9 @@ bool UtxIsTransparent(char32_t character);
 /** @return true for a letter (L). */
 bool UtxIsLetter(char32_t character);
 
+/** @return true for a letter (L) or a number (N). */
+bool UtxIsLetterOrNumber(char32_t character);
+
 /** A character's script, as an ISO 15924 tag ("Latn", "Arab"); empty for
 	Common and Inherited characters (spaces, punctuation, digits, combining
 	marks), which take the script of the text around them. scripts.js's

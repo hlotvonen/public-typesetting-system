@@ -392,10 +392,13 @@ namespace
 	}
 
 	/** Chooses where a tile's line ends, as the engine's single-line composer
-		does (UtxBestLine): it may end after a run of spaces, at a line end, at
-		a hyphenation point, unless the lines before reach the hyphen limit,
-		or at the paragraph's end, and the solver says whether it fits, with
-		the paragraph's modifiers.
+		does (UtxBestLine): it may end after a run of spaces, after a dash
+		between two words (UtxDashAt) or a tab (UtxTabBreakAt), at a line
+		end, at a hyphenation point, unless the lines before reach the
+		hyphen limit, or at the paragraph's end, and the solver says whether
+		it fits, with the paragraph's modifiers. In ragged text, a word isn't
+		hyphenated if the line before it is short by less than the
+		hyphenation zone (UtxInHyphenationZone).
 		@param text IN the items, read from the line's start.
 		@param from IN the first item to set.
 		@param tile IN-OUT the tile; narrowed to the line's span (UtxTileSpan), if it fits.
@@ -425,7 +428,8 @@ namespace
 				endsLine = kTrue;
 				break;
 			}
-			if (UtxIsBreakingSpace(character) && (k + 1 == count || !UtxIsBreakingSpace(text.GetItem(k + 1).character)))
+			if ((UtxIsBreakingSpace(character) && (k + 1 == count || !UtxIsBreakingSpace(text.GetItem(k + 1).character))) ||
+				UtxDashAt(text, k + 1) || UtxTabBreakAt(text, k + 1))
 			{
 				ends.push_back(k + 1);
 			}
@@ -445,6 +449,7 @@ namespace
 				ends.push_back(end);
 			}
 			std::sort(ends.begin(), ends.end());
+			ends.erase(std::unique(ends.begin(), ends.end()), ends.end());
 		}
 		if (ends.empty())
 		{
@@ -475,13 +480,35 @@ namespace
 		{
 			return text.GetStart() + ends[n] >= paragraphEnd;
 		};
+		// For each hyphen end, the end before it that isn't one: the line
+		// not hyphenating the word, which the hyphenation zone looks at.
+		std::vector<int> unhyphenated(ends.size(), -1);
+		if (settings.hyphenation.zone > 0.0)
+		{
+			int last = -1;
+			for (size_t n = 0; n < ends.size(); n++)
+			{
+				if (UtxHyphenAt(text, ends[n], settings))
+				{
+					unhyphenated[n] = last;
+				}
+				else
+				{
+					last = static_cast<int>(n);
+				}
+			}
+		}
 		std::vector<std::unique_ptr<UtxEvaluation>> evaluations(ends.size());
-		const auto evaluate = [&](int n) -> const UtxEvaluation&
+		std::function<const UtxEvaluation&(int)> evaluate = [&](int n) -> const UtxEvaluation&
 		{
 			if (evaluations[n] == nullptr)
 			{
 				evaluations[n].reset(new UtxEvaluation(
 					UtxEvaluateTile(text, from, ends[n], span, isLastLine(n), settings, at, baseline)));
+				if (unhyphenated[n] >= 0 && UtxInHyphenationZone(evaluate(unhyphenated[n]), settings.hyphenation.zone))
+				{
+					evaluations[n]->allowed = false;
+				}
 			}
 			return *evaluations[n];
 		};
@@ -992,9 +1019,9 @@ bool16 UtxLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 		return this->Recompose(helper);
 	}
 
-	// Where lines may end: after a run of spaces, at a line end, at a
-	// hyphenation point and at the paragraph's end. A line ends at the first
-	// line end after its start.
+	// Where lines may end: after a run of spaces, after a dash between two
+	// words or after a tab, at a line end, at a hyphenation point and at the
+	// paragraph's end. A line ends at the first line end after its start.
 	std::vector<int> candidates;
 	std::vector<bool> isLineEnd(count + 1, false);
 	std::vector<PMReal> widthBefore(count + 1, 0.0);	// sum of item widths before k, at the desired settings
@@ -1009,7 +1036,8 @@ bool16 UtxLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 			isLineEnd[k + 1] = true;
 			candidates.push_back(k + 1);
 		}
-		else if (UtxIsBreakingSpace(character) && (k + 1 == count || !UtxIsBreakingSpace(text.GetItem(k + 1).character)))
+		else if ((UtxIsBreakingSpace(character) && (k + 1 == count || !UtxIsBreakingSpace(text.GetItem(k + 1).character))) ||
+				 UtxDashAt(text, k + 1) || UtxTabBreakAt(text, k + 1))
 		{
 			candidates.push_back(k + 1);
 		}
@@ -1021,6 +1049,7 @@ bool16 UtxLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 	const std::vector<int32> hyphenEnds = HyphenEnds(text, 0, count, start.settings);
 	candidates.insert(candidates.end(), hyphenEnds.begin(), hyphenEnds.end());
 	std::sort(candidates.begin(), candidates.end());
+	candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
 	std::vector<PMReal> hyphenWidth(count + 1, 0.0);
 	for (int32 end : hyphenEnds)
 	{

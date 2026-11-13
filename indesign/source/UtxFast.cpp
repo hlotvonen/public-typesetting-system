@@ -62,7 +62,7 @@ UtxFastLines::UtxFastLines(const UtxModifierStack& stack, const std::vector<UtxS
 		const int c = items[p].charIndex;
 		const bool against = ctx.levels != nullptr && c >= 0 && c < static_cast<int>(ctx.levels->levels.size()) &&
 							 ctx.levels->levels[c] > ctx.levels->level;
-		fAgainst[p + 1] = fAgainst[p] + (against ? 1 : 0);
+		fAgainst[p + 1] = fAgainst[p] + (against || items[p].isTab ? 1 : 0);
 	}
 	fFirstVisible.assign(n + 1, n);
 	for (int p = n - 1; p >= 0; p--)

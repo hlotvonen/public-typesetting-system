@@ -414,6 +414,8 @@ globalThis.untext = {
 		case UtxBreakCandidate::kLineEnd: return "line-end";
 		case UtxBreakCandidate::kInside: return "inside";
 		case UtxBreakCandidate::kHyphen: return "hyphen";
+		case UtxBreakCandidate::kDash: return "dash";
+		case UtxBreakCandidate::kTab: return "tab";
 		case UtxBreakCandidate::kSpace: break;
 		}
 		return "space";

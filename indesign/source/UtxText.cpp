@@ -8,10 +8,13 @@
 
 #include <algorithm>
 #include <map>
+#include <mutex>
+#include <set>
 #include <string>
 
 // Interface includes:
 #include "IAttrReport.h"
+#include "ICompositionUtils.h"
 #include "IComposeScanner.h"
 #include "ICompositionStyle.h"
 #include "IDrawingStyle.h"
@@ -30,6 +33,8 @@
 
 // General includes:
 #include "FileUtils.h"
+#include "OTFeature.h"
+#include "Utils.h"
 #include "PMRealGlyphPoint.h"
 #include "TextAttrID.h"
 #include "TextID.h"
@@ -68,6 +73,69 @@ namespace
 		InterfacePtr<const IAttrReport> attrReport(composeScanner->QueryAttributeAt(start, end, kTextAttrPairKernMethodBoss));
 		InterfacePtr<const ITextAttrClassID> method(attrReport, UseDefaultIID());
 		return method != nil ? method->GetClassData() : kInvalidClass;
+	}
+
+	/** The OpenType features a run's drawing style turns on, as InDesign's
+		composers have them (ICompositionUtils::GetCalculatedOTFeaturesList),
+		each tag's four characters in tags and its choice in choices; or, if
+		that can't be had, ligatures and contextual alternates from the text's
+		attributes. Kerning and other positioning features are left out:
+		kerning is the kerning method's. */
+	void FeaturesOf(IComposeScanner* composeScanner, const IDrawingStyle* drawingStyle, TextIndex start, TextIndex end,
+					std::string& tags, std::vector<int32>& choices)
+	{
+		static const std::set<std::string> positioning = {"kern", "vkrn", "palt", "vpal", "halt", "vhal", "mark", "mkmk",
+														  "cpsp", "dist", "abvm", "blwm", "curs"};
+		Utils<ICompositionUtils> compositionUtils;
+		if (compositionUtils != nil && drawingStyle != nil)
+		{
+			const OpenTypeFeatureList list = compositionUtils->GetCalculatedOTFeaturesList(drawingStyle);
+			for (int32 n = 0; n < list.size(); n++)
+			{
+				const std::string tag(list[n].GetFeature(), 4);
+				if (tag[0] == '_' || positioning.count(tag) > 0)
+				{
+					continue; // InDesign's own, as _APF, auto positional forms
+				}
+				tags += tag;
+				choices.push_back(list[n].GetChoice());
+			}
+			if (UtxLogVerbose())
+			{
+				static std::mutex mutex;
+				static std::set<std::string> logged;
+				const std::lock_guard<std::mutex> lock(mutex);
+				if (logged.insert(tags).second)
+				{
+					std::string named;
+					for (size_t k = 0; k < tags.size(); k += 4)
+					{
+						named += (named.empty() ? "" : " ") + tags.substr(k, 4) + "(" + std::to_string(choices[k / 4]) + ")";
+					}
+					UtxLog("OpenType features: %s\n", named.empty() ? "none" : named.c_str());
+				}
+			}
+			return;
+		}
+		if (GetFlag(composeScanner, start, end, kTextAttrLigaturesBoss))
+		{
+			tags += "ligaclig";
+			choices.insert(choices.end(), 2, -1);
+		}
+		if (GetFlag(composeScanner, start, end, kTextAttrOTFContextAltBoss))
+		{
+			tags += "calt";
+			choices.push_back(-1);
+		}
+	}
+
+	/** A run's manual kerning, the kern after each of its characters, in
+		ems as tracking is; kAutoKernMagicNumber if it has none and is
+		kerned with its kerning method (ICompositionStyle::GetPairKern). */
+	PMReal ManualKern(const UtxRun& run)
+	{
+		InterfacePtr<ICompositionStyle> compositionStyle(run.GetDrawingStyle(), UseDefaultIID());
+		return compositionStyle != nil ? compositionStyle->GetPairKern() : PMReal(kAutoKernMagicNumber);
 	}
 
 	/** The tracking at start, in ems; 0 if it can't be read. */
@@ -174,6 +242,7 @@ namespace
 	bool16 IsSupportedCharacter(uint32 character)
 	{
 		if (character == kTextChar_Tab ||
+			character == kTextChar_RightAlignedTab ||
 			character == kTextChar_SoftCR ||
 			character == kTextChar_CR ||
 			character == kTextChar_ObjectReplacementCharacter ||	// an anchored object
@@ -434,9 +503,11 @@ bool16 UtxText::Read(IComposeScanner* composeScanner, const UtxTextServices& ser
 				first = this->Count();
 				continue;
 			}
-			if (character == kTextChar_CR || character == kTextChar_SoftCR || character == kTextChar_Tab)
+			if (character == kTextChar_CR || character == kTextChar_SoftCR || character == kTextChar_Tab ||
+				character == kTextChar_RightAlignedTab)
 			{
-				// Set line ends as spaces, as InDesign does; tabs too, for now.
+				// Set line ends as spaces, as InDesign does; tabs too, as wide
+				// as their stops make them once a line is set (UtxSetTabs).
 				item.glyph = run.GetSpaceGlyph();
 				item.width = run.GetSpaceWidth();
 			}
@@ -741,18 +812,13 @@ void UtxText::Shape(IComposeScanner* composeScanner, const UtxTextServices& serv
 	const TextIndex runStart = fStart + first;
 	const TextIndex runEnd = fStart + end;
 
-	// Ligatures and contextual alternates: substitutions only. Positions come
-	// from InDesign's kerning below.
+	// The OpenType features the run's attributes turn on, as InDesign's
+	// composers calculate them: substitutions only. Positions come from
+	// InDesign's kerning below.
 	std::string features;
-	if (GetFlag(composeScanner, runStart, runEnd, kTextAttrLigaturesBoss))
-	{
-		features += "ligaclig";
-	}
-	if (GetFlag(composeScanner, runStart, runEnd, kTextAttrOTFContextAltBoss))
-	{
-		features += "calt";
-	}
-	const int32 numFeatures = static_cast<int32>(features.size() / 4);
+	std::vector<int32> choices;
+	FeaturesOf(composeScanner, run.GetDrawingStyle(), runStart, runEnd, features, choices);
+	const int32 numFeatures = static_cast<int32>(choices.size());
 	if (numFeatures > 0)
 	{
 		// ApplyFeatures applies nothing without a script tag, though its
@@ -775,7 +841,6 @@ void UtxText::Shape(IComposeScanner* composeScanner, const UtxTextServices& serv
 		size_t numPoints = count;
 		size_t numPointsAvailable = points.size();
 		std::vector<char> changes(count, IFontInstance::kNoChange);
-		std::vector<int32> choices(numFeatures, -1);
 		const bool16 applied = fontInstance->ApplyFeatures(&points[0], numPoints, numPointsAvailable,
 														   numFeatures, features.c_str(), &choices[0], nil,
 														   &changes[0], IFontInstance::kApplyGlyphSub,
@@ -820,9 +885,29 @@ void UtxText::Shape(IComposeScanner* composeScanner, const UtxTextServices& serv
 		}
 	}
 
+	// Manual kerning: the run's own kern after each of its characters, in
+	// place of its kerning method's.
+	const PMReal manualKern = ManualKern(run);
+	if (manualKern != kAutoKernMagicNumber)
+	{
+		const PMReal amount = manualKern * run.GetPointSize();
+		for (int32 i = first; i < end; i++)
+		{
+			if (!fItems[i].component && !UtxIsLineEnd(fItems[i].character))
+			{
+				fItems[i].width += amount;
+			}
+		}
+		if (UtxLogVerbose())
+		{
+			UtxLog("Manual kerning at %d to %d: %.4f em, %.3f pt after each character\n", runStart, runEnd,
+				   ::ToDouble(manualKern), ::ToDouble(amount));
+		}
+	}
+
 	// Kerning, between the visible glyphs, with the run's kerning method.
 	const ClassID kerningMethod = GetKerningMethod(composeScanner, runStart, runEnd);
-	if (kerningMethod != kInvalidClass && kerningMethod != kPairKerningOffBoss)
+	if (manualKern == kAutoKernMagicNumber && kerningMethod != kInvalidClass && kerningMethod != kPairKerningOffBoss)
 	{
 		IPairKernDict* kernDictionary = services.kernDictionary(kerningMethod);
 		// The visible glyphs at their positions without kerning, at the drawing
@@ -891,7 +976,8 @@ void UtxText::KernAcrossRuns(const UtxTextServices& services, IComposeScanner* c
 	}
 	const UtxRun& run1 = *fRuns[fItems[before].run];
 	const UtxRun& run2 = *fRuns[fItems[first].run];
-	if (!run1.GetDrawingStyle()->CanSimpleKernWith(run2.GetDrawingStyle(), kFalse /*horizontal*/))
+	if (ManualKern(run1) != kAutoKernMagicNumber ||
+		!run1.GetDrawingStyle()->CanSimpleKernWith(run2.GetDrawingStyle(), kFalse /*horizontal*/))
 	{
 		return;
 	}
@@ -945,7 +1031,10 @@ namespace
 			UtxSolverItem item;
 			item.width = ::ToDouble(text.GetItem(i).width);
 			item.isSpace = UtxIsTrailingSpace(text.GetItem(i).character);
-			item.isBox = text.GetItem(i).IsInline();
+			item.isTab = text.GetItem(i).character == kTextChar_Tab || text.GetItem(i).character == kTextChar_RightAlignedTab;
+			item.tabToEnd = text.GetItem(i).character == kTextChar_RightAlignedTab;
+			item.isBox = text.GetItem(i).IsInline() || item.isTab;
+			item.character = static_cast<char32_t>(text.GetItem(i).character);
 			item.charIndex = static_cast<int>(text.GetStart() + i - settings.paragraphStart);
 			item.unit = ::ToDouble(text.GetRun(text.GetItem(i).run).GetSpaceWidth());
 			item.size = ::ToDouble(text.GetRun(text.GetItem(i).run).GetPointSize());
@@ -1000,6 +1089,36 @@ bool16 UtxHyphenAt(const UtxText& text, int32 end, const UtxParagraphSettings& s
 		glyph->width = ::ToDouble(run.GetGlyphWidth(glyph->glyph));
 	}
 	return kTrue;
+}
+
+/*
+*/
+bool16 UtxDashAt(const UtxText& text, int32 end)
+{
+	if (end < 2 || end >= text.Count())
+	{
+		return kFalse;
+	}
+	const uint32 dash = text.GetItem(end - 1).character;
+	if (dash != '-' && dash != 0x2010 && dash != 0x2013 && dash != 0x2014)
+	{
+		return kFalse;
+	}
+	const UtxItem& next = text.GetItem(end);
+	return !next.component && !text.GetItem(end - 1).component && UtxIsLetterOrNumber(text.GetItem(end - 2).character) &&
+		   UtxIsLetterOrNumber(next.character);
+}
+
+/*
+*/
+bool16 UtxTabBreakAt(const UtxText& text, int32 end)
+{
+	if (end < 1 || end >= text.Count() || text.GetItem(end - 1).character != kTextChar_Tab)
+	{
+		return kFalse;
+	}
+	const uint32 next = text.GetItem(end).character;
+	return !UtxIsTrailingSpace(next) && next != kTextChar_Tab;
 }
 
 /*
@@ -1089,6 +1208,14 @@ UtxEvaluation UtxEvaluateTile(const UtxText& text, int32 from, int32 end, const 
 	{
 		candidate.kind = UtxBreakCandidate::kHyphen;
 		candidate.penalty = settings.hyphenation.penalty;
+	}
+	else if (!isLastLine && UtxDashAt(text, end))
+	{
+		candidate.kind = UtxBreakCandidate::kDash;
+	}
+	else if (!isLastLine && UtxTabBreakAt(text, end))
+	{
+		candidate.kind = UtxBreakCandidate::kTab;
 	}
 	else
 	{

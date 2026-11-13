@@ -154,6 +154,10 @@ struct UtxItem
 		parts: the word as it is set unligated. Null otherwise. */
 	std::shared_ptr<const UtxUnligated> unligated;
 
+	/** A tab's leader, once its line is set: each glyph and its x from the
+		tab's start, at the run's size. Empty otherwise. */
+	std::vector<std::pair<Text::GlyphID, double>> leader;
+
 	bool16 IsInline() const { return inlineRef.GetDataBase() != nil; }
 };
 
@@ -292,6 +296,21 @@ std::unique_ptr<UtxFastLines> UtxFastLinesOf(const UtxText& text, const UtxParag
 		in the run of the line's last item.
 */
 bool16 UtxHyphenAt(const UtxText& text, int32 end, const UtxParagraphSettings& settings, UtxLeadGlyph* glyph = nullptr);
+
+/** Whether a line whose last item is end - 1 may end there, after a dash
+	between two words: a hyphen, en or em dash with a letter or number on
+	each side ("well-known", "precisely—having"), the next one not part of a
+	ligature. engine.js's break candidates of kind "dash". The line takes no
+	hyphen, and the break costs nothing of its own.
+*/
+bool16 UtxDashAt(const UtxText& text, int32 end);
+
+/** Whether a line whose last item is end - 1 may end there, after a tab
+	(UAX #14's class BA), the next item being neither a space nor another
+	tab, which the line takes too. Its break kind is "tab". The tab ends the
+	line, so it has no width (UtxSetTabs).
+*/
+bool16 UtxTabBreakAt(const UtxText& text, int32 end);
 
 /** The line start after a line set as evaluation, from the one before:
 	the next line's index, line state and hyphenated lines in a row. */

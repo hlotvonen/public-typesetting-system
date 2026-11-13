@@ -75,6 +75,11 @@ bool UtxIsLetter(char32_t character)
 	return u_isalpha(static_cast<UChar32>(character)); // general category L
 }
 
+bool UtxIsLetterOrNumber(char32_t character)
+{
+	return u_isalpha(static_cast<UChar32>(character)) || (U_GET_GC_MASK(static_cast<UChar32>(character)) & U_GC_N_MASK) != 0;
+}
+
 std::string UtxScriptOf(char32_t character)
 {
 	if (character < 0x80)

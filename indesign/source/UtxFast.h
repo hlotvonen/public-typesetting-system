@@ -62,7 +62,7 @@ public:
 		@param evaluation OUT the evaluation.
 		@return false if it must be built: the paragraph's last line, whose
 			glue may differ; one with text a level above the paragraph's,
-			which is solved in the order it reads; a tail after a space; a pin
+			which is solved in the order it reads; one with a tab; a tail after a space; a pin
 			by an item's or expansion's index; or an anchor pin with two
 			candidates too near equally near to tell which it holds. */
 	bool Measure(int from, int end, const std::vector<UtxSolverItem>& tail, const UtxLineContext& ctx,
@@ -125,7 +125,8 @@ private:
 	std::vector<int> fFirstVisible;
 	std::vector<int> fVisibleEnd;
 	/** Before item p, how many items there are in text a level above the
-		paragraph's. */
+		paragraph's, or tabs, whose width is the line's (UtxSetTabs): a line
+		with one is built. */
 	std::vector<int> fAgainst;
 	std::map<int, Tail> fTails;
 	/** For each kind of anchor, the next item from p that it may hold. */

@@ -230,6 +230,50 @@ namespace
 		return solution.xs[0];
 	}
 
+	/** Gives each tab whose stop has a leader (UtxSolverLine::leaders) its
+		leader's glyphs, in the tab's run, repeated across it where they fit
+		whole, on a grid from the tabs' origin so leaders on lines one under
+		another line up. After PlaceItems: a tab's width is where the line put it.
+		@param leadCount IN how many glyphs the line's lead has. */
+	void SetLeaders(UtxText& text, const UtxEvaluation& evaluation, const UtxParagraphSettings& settings, int32 leadCount)
+	{
+		const std::vector<double>& xs = evaluation.solution.xs;
+		for (const std::pair<int, std::u32string>& tab : evaluation.line.leaders)
+		{
+			const int32 i = tab.first - leadCount;
+			if (i < 0 || i >= text.Count() || tab.first >= static_cast<int>(xs.size()) || settings.tabs == nullptr)
+			{
+				continue;
+			}
+			UtxItem& item = text.GetItem(i);
+			const UtxRun& run = text.GetRun(item.run);
+			std::vector<std::pair<Text::GlyphID, double>> unit;
+			double unitWidth = 0.0;
+			for (char32_t c : tab.second)
+			{
+				const Text::GlyphID glyph = run.GetFontInstance()->GetGlyphID(UTF32TextChar(c));
+				unit.emplace_back(glyph, unitWidth);
+				unitWidth += ::ToDouble(run.GetGlyphWidth(glyph));
+			}
+			if (!(unitWidth > 0.0))
+			{
+				continue;
+			}
+			const double start = xs[tab.first];
+			const double end = start + ::ToDouble(item.width);
+			const double origin = settings.tabs->origin;
+			const int kMaxLeaderGlyphs = 4000;
+			for (double at = origin + std::ceil((start - origin) / unitWidth - 1e-9) * unitWidth;
+				 at + unitWidth <= end + 1e-6 && static_cast<int>(item.leader.size()) < kMaxLeaderGlyphs; at += unitWidth)
+			{
+				for (const std::pair<Text::GlyphID, double>& glyph : unit)
+				{
+					item.leader.emplace_back(glyph.first, at - start + glyph.second);
+				}
+			}
+		}
+	}
+
 	/** A new text run for the items from from, which share a drawing style,
 		at x, drawn at their size and horizontal scale, with no glyphs yet.
 		@return the run, AddRef'd; nil if it could not be made. */
@@ -272,6 +316,30 @@ namespace
 		}
 		drawingStyle->AddAdornments(waxRun);
 		return waxRun.forget();
+	}
+
+	/** Adds a tab with a leader as a run of its own at x: the leader's
+		glyphs at no width, each at its place, then the tab's own glyph, its
+		width, all mapped to the tab, as a lead's glyphs are to a character.
+		@return kFalse if the run could not be made. */
+	bool16 AddLeaderRun(IWaxCollection* waxCollection, const UtxText& text, int32 tab, const PMReal& x)
+	{
+		InterfacePtr<IWaxRun> waxRun(CreateTextRun(text, tab, x, 1.0));
+		InterfacePtr<IWaxGlyphs> waxGlyphs(waxRun, IID_IWAXGLYPHS);
+		if (waxGlyphs == nil)
+		{
+			return kFalse;
+		}
+		const UtxItem& item = text.GetItem(tab);
+		waxGlyphs->AddMappingWidth(item.width);
+		for (const std::pair<Text::GlyphID, double>& glyph : item.leader)
+		{
+			waxGlyphs->AddGlyph(glyph.first, 0.0f, static_cast<float>(glyph.second));
+		}
+		waxGlyphs->AddGlyph(item.glyph, ::ToFloat(item.width));
+		waxGlyphs->AddMappingRange(0, 0, static_cast<int32>(item.leader.size()) + 1);
+		waxCollection->AddRun(waxRun);
+		return kTrue;
 	}
 
 	/** Adds a run for items from to end, which share a drawing style, at x.
@@ -441,10 +509,21 @@ namespace
 				from++;
 				continue;
 			}
+			if (!text.GetItem(from).leader.empty())
+			{
+				if (!AddLeaderRun(waxCollection, text, from, x))
+				{
+					return kFalse;
+				}
+				x += text.GetItem(from).width;
+				from++;
+				continue;
+			}
 			const PMReal testScale = from < testEnd ? kTestRunScale : PMReal(1.0);
 			int32 end = from;
 			PMReal width = 0.0;
-			while (end < last && !text.GetItem(end).IsInline() && text.GetItem(end).run == text.GetItem(from).run &&
+			while (end < last && !text.GetItem(end).IsInline() && text.GetItem(end).leader.empty() &&
+				   text.GetItem(end).run == text.GetItem(from).run &&
 				   (end < testEnd) == (from < testEnd) && SameScale(text.GetItem(end), text.GetItem(from)) &&
 				   text.GetItem(end).shift == text.GetItem(from).shift)
 			{
@@ -1408,6 +1487,7 @@ bool16 UtxLineFitter::RebuildLineToFit(IParagraphComposer::RebuildHelper* helper
 				continue;
 			}
 			const PMReal startX = PlaceItems(text, evaluation, settings.glyphScaling, lead, hyphenated) - x;
+			SetLeaders(text, evaluation, settings, static_cast<int32>(lead.size()));
 			FitTrailingSpaces(text, width - startX);
 			if (testGaps)
 			{

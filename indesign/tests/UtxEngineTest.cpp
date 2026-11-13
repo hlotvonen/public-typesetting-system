@@ -17,7 +17,8 @@ using namespace UtxTest;
 
 namespace
 {
-	// Items from a pattern: each letter is 10 wide, each space 5.
+	// Items from a pattern: each letter is 10 wide, each space 5, and each
+	// tab ('\t') 5 until its line sets it.
 	std::vector<UtxSolverItem> Items(const std::string& pattern)
 	{
 		std::vector<UtxSolverItem> items;
@@ -25,7 +26,10 @@ namespace
 		{
 			UtxSolverItem item;
 			item.isSpace = c == ' ';
-			item.width = item.isSpace ? 5.0 : 10.0;
+			item.isTab = c == '\t';
+			item.isBox = item.isTab;
+			item.character = static_cast<char32_t>(c);
+			item.width = item.isSpace || item.isTab ? 5.0 : 10.0;
 			items.push_back(item);
 		}
 		return items;
@@ -620,6 +624,22 @@ namespace
 
 int main()
 {
+	Test("hyphenation zone: a ragged line short by less than the zone, never a justified one", []
+	{
+		// "ab cd" is 45 wide at natural spacing.
+		const auto line = [](const std::vector<std::string>& ids, double width)
+		{
+			const UtxSpan span = Span(0, width);
+			return UtxEvaluateLine(Stack(ids), UtxMakeLine(Items("ab cd"), span, UtxWordSpacing()), Context(span));
+		};
+		Ok(UtxInHyphenationZone(line({}, 60), 20), "ragged, 15 short, zone 20");
+		Ok(!UtxInHyphenationZone(line({}, 60), 10), "ragged, 15 short, zone 10");
+		Ok(!UtxInHyphenationZone(line({}, 60), 0), "no zone");
+		Ok(!UtxInHyphenationZone(line({}, 40), 20), "doesn't fit: too long");
+		Ok(line({"justify"}, 46).fits, "justified fits");
+		Ok(!UtxInHyphenationZone(line({"justify"}, 46), 20), "justified: the spaces took the room");
+	});
+
 	Test("a line's word spaces have their word spacing's limits, unused", []
 	{
 		const UtxSolverLine line = UtxMakeLine(Items("ab  cd ef "), Span(0, 100), UtxWordSpacing());
@@ -1629,6 +1649,119 @@ int main()
 						  0.0, evaluation), "equally near: built");
 		Ok(fast->Measure(0, 6, {}, UtxFastCheck::ContextOf(setting, span, 0, 6, UtxLineStart()), UtxFastCheck::CandidateOf(setting, 6),
 						 0.0, evaluation), "one space: measured");
+	});
+
+	Test("tabs: the text after a tab starts, ends, centers or aligns its decimal at the stop", []
+	{
+		const auto tabs = [](std::vector<UtxTabStop> stops, double interval = 36.0)
+		{
+			std::shared_ptr<UtxTabs> made = std::make_shared<UtxTabs>();
+			made->stops = stops;
+			made->interval = interval;
+			return made;
+		};
+		const auto stop = [](double position, UtxTabStop::Align align = UtxTabStop::kLeft)
+		{
+			UtxTabStop made;
+			made.position = position;
+			made.align = align;
+			return made;
+		};
+		// The x of each item after setting the line, with the stops, in a span from x0.
+		const auto set = [](const std::string& pattern, const std::shared_ptr<UtxTabs>& tabs, const std::vector<std::string>& ids = {},
+							double x0 = 0.0)
+		{
+			UtxJustification justification;
+			justification.tabs = tabs;
+			const UtxSpan span = Span(x0, 200);
+			return UtxEvaluateLine(Stack(ids), UtxMakeLine(Items(pattern), span, justification), Context(span));
+		};
+		Near(set("ab\tcd", tabs({stop(50)})).solution.xs[3], 50, "left");
+		Near(set("ab\tcd", tabs({stop(10), stop(50)})).solution.xs[3], 50, "the first stop past the tab");
+		Near(set("ab\tcd", tabs({stop(100, UtxTabStop::kRight)})).solution.xs[3], 80, "right");
+		Near(set("ab\tcd", tabs({stop(100, UtxTabStop::kCenter)})).solution.xs[3], 90, "center");
+		UtxTabStop decimal = stop(100, UtxTabStop::kChar);
+		Near(set("a\t12.5", tabs({decimal})).solution.xs[2], 80, "on the decimal");
+		Near(set("a\t125", tabs({decimal})).solution.xs[2], 70, "no decimal: its end at the stop");
+		Near(set("ab\tcd\tef", tabs({stop(50), stop(100, UtxTabStop::kRight)})).solution.xs[6], 80, "two tabs, each to its stop");
+		Near(set("ab\tcd", tabs({})).solution.xs[3], 36, "no stops: every interval");
+		Near(set("abcd\tef", tabs({stop(30)})).solution.xs[5], 72, "past the stops: the next interval");
+		Near(set("ab\tcdefgh", tabs({stop(50, UtxTabStop::kRight)})).solution.xs[3], 72, "too long for its stop: the next");
+		{
+			std::vector<UtxSolverItem> items = Items("ab\tcd");
+			items[2].unit = 4.0;
+			UtxJustification justification;
+			justification.tabs = tabs({stop(300)}, 0.0);
+			const UtxSolverLine line = UtxMakeLine(items, Span(0, 200), justification);
+			Near(line.items[2].width, 4.0, "no stop in the span: a space of its font's");
+			Ok(line.tabPins.empty(), "and no pin");
+		}
+		{
+			const UtxSolverLine line = UtxMakeLine(Items("ab\t "), Span(0, 200), [&] { UtxJustification j; j.tabs = tabs({stop(50)}); return j; }());
+			Near(line.items[2].width, 0.0, "ending the line: no width");
+			Ok(line.tabPins.empty(), "and no pin");
+		}
+		Near(set("ab\tcd", tabs({stop(50)}), {"center"}).solution.xs[0], 0, "centered: the line starts at the span's start");
+		{
+			std::vector<UtxSolverItem> items = Items("ab\tcd");
+			items[2].tabToEnd = true;
+			UtxJustification justification;
+			justification.tabs = tabs({stop(50)});
+			const UtxSpan span = Span(0, 200);
+			Near(UtxEvaluateLine({}, UtxMakeLine(items, span, justification), Context(span)).solution.xs[3], 180,
+				 "a right indent tab: its text ends at the span's end");
+		}
+		Near(set("ab\tcd", tabs({stop(50)}), {}, 15).solution.xs[3], 50, "from the origin, not the line's start");
+		Near(set("ab\tcd", tabs({stop(50)}), {"center"}).solution.xs[3], 50, "centered, still at the stop");
+		const UtxEvaluation justified = set("ab\tcd ef", tabs({stop(50)}), {"justify"});
+		Ok(justified.fits, "justified fits");
+		Near(justified.solution.xs[3], 50, "justified: the tab's text at its stop");
+		Near(justified.solution.xs[7] + 10, 200, "justified: the text after the last tab to the edge");
+		Ok(set("ab\tcd", nullptr).solution.xs[3] == 25, "no tabs: as wide as itself");
+		UtxTabStop dotted = stop(100, UtxTabStop::kRight);
+		dotted.leader = U".";
+		const UtxEvaluation led = set("ab\tcd\tef", tabs({stop(50), dotted}));
+		Ok(led.line.leaders.size() == 1 && led.line.leaders[0].first == 5 && led.line.leaders[0].second == U".",
+		   "the leader of the stop a tab went to");
+	});
+
+	Test("tabs: a modifier's required pin that contradicts them is dropped", []
+	{
+		std::shared_ptr<UtxTabs> tabs = std::make_shared<UtxTabs>();
+		UtxTabStop stop;
+		stop.position = 50;
+		tabs->stops = {stop};
+		UtxJustification justification;
+		justification.tabs = tabs;
+		const UtxSpan span = Span(0, 200);
+		// An anchor on the word space at the span's middle, required.
+		const UtxModifierStack stack = {std::make_shared<Fast::Axis>(UtxPin::kSpace, 0, 0.5)};
+		const UtxEvaluation evaluation =
+			UtxEvaluateLine(stack, UtxMakeLine(Items("ab\tcd ef"), span, justification), Context(span));
+		Ok(evaluation.fits, "fits");
+		Near(evaluation.solution.xs[3], 50, "the tab's text at its stop");
+		Ok(!evaluation.solution.dropped.empty(), "the anchor dropped");
+	});
+
+	Test("the fast path builds a line with a tab", []
+	{
+		UtxFastCheck::Setting setting;
+		setting.text = std::make_shared<std::u16string>(u"aa bb\tcc dd");
+		setting.items = Items("aa bb\tcc dd");
+		for (size_t k = 0; k < setting.items.size(); k++)
+		{
+			setting.items[k].charIndex = static_cast<int>(k);
+		}
+		setting.width = 200;
+		const UtxModifierStack justify = Stack({"justify"});
+		std::unique_ptr<UtxFastLines> fast = UtxFastCheck::FastOf(justify, setting);
+		UtxSpan span;
+		span.x1 = 200;
+		UtxEvaluation evaluation;
+		Ok(!fast->Measure(0, 9, {}, UtxFastCheck::ContextOf(setting, span, 0, 9, UtxLineStart()), UtxFastCheck::CandidateOf(setting, 9),
+						  0.0, evaluation), "with the tab: built");
+		Ok(fast->Measure(0, 3, {}, UtxFastCheck::ContextOf(setting, span, 0, 3, UtxLineStart()), UtxFastCheck::CandidateOf(setting, 3),
+						 0.0, evaluation), "before it: measured");
 	});
 
 	return Finish();

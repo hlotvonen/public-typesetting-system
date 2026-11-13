@@ -20,6 +20,7 @@
 class IComposeScanner;
 class IPairKernDict;
 
+class IHyphenationExceptions;
 class IHyphenationService;
 class ILanguage;
 
@@ -33,6 +34,10 @@ struct UtxTextServices
 	std::function<IPairKernDict*(ClassID kerningMethod)> kernDictionary;
 	/** The hyphenator for a language (GetHyphenator); null if there is none. */
 	std::function<IHyphenationService*(const ILanguage* language)> hyphenator;
+	/** The document's hyphenation exceptions, its user dictionary's words
+		(GetHyphenationExceptions), and whether the hyphenator is to check
+		the user dictionary too; null if there are none. */
+	std::function<IHyphenationExceptions*(bool16* checkUserDictionary)> exceptions;
 };
 
 /** The services of a RecomposeHelper or a RebuildHelper. */
@@ -42,6 +47,7 @@ UtxTextServices UtxServicesOf(Helper* helper)
 	UtxTextServices services;
 	services.kernDictionary = [helper](ClassID kerningMethod) { return helper->GetPairKernDict(kerningMethod); };
 	services.hyphenator = [helper](const ILanguage* language) { return helper->GetHyphenator(language); };
+	services.exceptions = [helper](bool16* checkUserDictionary) { return helper->GetHyphenationExceptions(checkUserDictionary); };
 	return services;
 }
 
@@ -60,8 +66,13 @@ struct UtxHyphenation
 	bool capitalized = true;
 	/** Not in the paragraph's last word. */
 	bool notLastWord = false;
-	/** A hyphen break's penalty. */
+	/** A hyphen break's penalty: the demo's 50 times the Better Spacing–Fewer
+		Hyphens slider's factor (GetHyphenationPenaltyFactor), 1 in the middle. */
 	double penalty = 50.0;
+	/** The Hyphenation Zone, in points: the single-line composer doesn't
+		hyphenate a word in ragged text if the line before it is short by
+		less (UtxInHyphenationZone). 0 for none. */
+	double zone = 0.0;
 };
 
 /** A glyph of a lead (UtxLead), which has no character in the text. */
@@ -120,6 +131,10 @@ struct UtxParagraphSettings
 	/** kTrue if its levels aren't all its own: text in both directions, which
 		lines are then solved in visual order (UtxLineContext::levels). */
 	bool16 bidi = kFalse;
+	/** Its tab stops, from its Tabs (ICompositionStyle::GetTabRuler), from
+		its frame's edge (frame.x, which a right-to-left paragraph's mirrored
+		lines have it at too); null if it has none and no default interval. */
+	std::shared_ptr<UtxTabs> tabs;
 	/** Kashida, from its Justification method and Kashida Width. */
 	UtxKashida kashida;
 	/** Each word's joins a kashida may go at, best first (UtxKashidaWords),
@@ -141,6 +156,7 @@ struct UtxParagraphSettings
 		justification.letterSpacing = letterSpacing;
 		justification.glyphScaling = glyphScaling;
 		justification.kashida = kashida;
+		justification.tabs = tabs;
 		return justification;
 	}
 };
@@ -203,8 +219,9 @@ void UtxRestyle(IComposeScanner* composeScanner, UtxParagraphSettings& settings)
 /** Finds where the paragraph's lines may break at a hyphen, with its
 	Hyphenation settings, into settings.hyphens: after each discretionary
 	hyphen, and, unless the settings allow those only, the points its
-	language's hyphenator gives in each word long enough. A word with a
-	discretionary hyphen breaks only there. Kept for the same text,
+	language's hyphenator gives in each word long enough, or, for a word in
+	the document's hyphenation exceptions (its user dictionary), the points
+	they give, if any. A word with a discretionary hyphen breaks only there. Kept for the same text,
 	settings and languages. UtxGetParagraphSettings does it; UtxStateBefore
 	too, for an earlier paragraph.
 	@param paragraphEnd IN text index after the paragraph's end.

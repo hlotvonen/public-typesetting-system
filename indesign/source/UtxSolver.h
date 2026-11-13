@@ -9,6 +9,9 @@
 
 #include <functional>
 #include <limits>
+#include <memory>
+#include <string>
+#include <utility>
 #include <vector>
 
 /*	Plain C++ with no InDesign types, so it builds and is tested outside
@@ -77,6 +80,15 @@ struct UtxSolverItem
 		ligatureWidth wider. Not a kashida. The solver doesn't read them. */
 	bool ligatureKashida = false;
 	double ligatureWidth = 0.0;
+	/** A tab: a box (isBox) whose width UtxSetTabs sets from the line's tab
+		stops. The solver doesn't read it. */
+	bool isTab = false;
+	/** A right indent tab: a tab whose stop is the span's end, aligned right,
+		whatever the tab stops. */
+	bool tabToEnd = false;
+	/** Its character, for a tab stop that aligns on one; 0 if not known.
+		The solver doesn't read it. */
+	char32_t character = 0;
 };
 
 /** One way an expansion may change, after its primary one. */
@@ -183,6 +195,35 @@ struct UtxSpan
 	double x1 = 0.0;
 };
 
+/** A tab stop: where the text after a tab goes, as InDesign's Tabs panel
+	sets it. */
+struct UtxTabStop
+{
+	/** What goes at the stop: the text's start, middle or end (up to the
+		next tab or the line's end), or the first alignOn in it (InDesign's
+		Align to Decimal), its end if it has none. */
+	enum Align { kLeft, kCenter, kRight, kChar };
+
+	/** From the tabs' origin, in points. */
+	double position = 0.0;
+	Align align = kLeft;
+	char32_t alignOn = U'.';
+	/** What fills the tab up to the stop, repeated: InDesign's Leader;
+		empty for none. */
+	std::u32string leader;
+};
+
+/** A paragraph's tab stops. */
+struct UtxTabs
+{
+	/** In order of position. */
+	std::vector<UtxTabStop> stops;
+	/** After the last stop, left stops this far apart, from the origin; 0 for none. */
+	double interval = 36.0;
+	/** Where positions are from, on the line's x axis: the frame's edge. */
+	double origin = 0.0;
+};
+
 /** A line to solve. */
 struct UtxSolverLine
 {
@@ -191,6 +232,13 @@ struct UtxSolverLine
 	UtxSpan span;
 	/** Width from the first item to the last visible one, at natural spacing. */
 	double naturalWidth = 0.0;
+	/** Its paragraph's tab stops, if it has a tab (UtxSetTabs); null if not. */
+	std::shared_ptr<const UtxTabs> tabs;
+	/** Required pins on the item after each tab, at its stop (UtxSetTabs):
+		the solver's, with the modifiers'. */
+	UtxPinGroup tabPins;
+	/** Each tab whose stop has a leader: its item and the leader. */
+	std::vector<std::pair<int, std::u32string>> leaders;
 	/** Where a line no pin holds goes: 0 at the span's start, 1 at its end. */
 	double align = 0.0;
 	/** Points of room it may leave unused at the usual ragged cost, as a

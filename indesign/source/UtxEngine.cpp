@@ -611,6 +611,164 @@ double UtxGlyphScale(const UtxSolution& solution, size_t index, double width, co
 	return width > 0.0 ? (width * glyphScaling.desired + byScale) / width : 1.0;
 }
 
+void UtxSetTabs(UtxSolverLine& line)
+{
+	line.tabPins.clear();
+	line.leaders.clear();
+	if (line.tabs == nullptr)
+	{
+		return;
+	}
+	std::vector<UtxSolverItem>& items = line.items;
+	const int n = static_cast<int>(items.size());
+	std::vector<int> tabs;
+	for (int k = 0; k < n; k++)
+	{
+		if (items[k].isTab)
+		{
+			tabs.push_back(k);
+		}
+	}
+	if (tabs.empty())
+	{
+		return;
+	}
+	// What the expansions before each item add, at natural spacing, over the
+	// items they hold: an expansion after item a holding c is before a + c + 1.
+	std::vector<double> added(n + 1, 0.0);
+	for (const UtxExpansion& e : line.expansions)
+	{
+		double held = 0.0;
+		for (int j = 1; j <= e.count && e.after + j < n; j++)
+		{
+			held += items[e.after + j].width;
+		}
+		const int before = std::max(e.after + e.count + 1, 0);
+		if (before <= n)
+		{
+			added[before] += e.natural - held;
+		}
+	}
+	int visibleEnd = n;
+	while (visibleEnd > 0 && items[visibleEnd - 1].isSpace)
+	{
+		visibleEnd--;
+	}
+	const UtxTabs& stops = *line.tabs;
+	// The first stop past offset: the table's, then every interval.
+	const auto nextStop = [&stops](double offset, UtxTabStop& stop)
+	{
+		for (const UtxTabStop& candidate : stops.stops)
+		{
+			if (candidate.position > offset + 1e-6)
+			{
+				stop = candidate;
+				return true;
+			}
+		}
+		if (!(stops.interval > 0.0))
+		{
+			return false;
+		}
+		stop = UtxTabStop();
+		stop.position = (std::floor(offset / stops.interval + 1e-6) + 1.0) * stops.interval;
+		return true;
+	};
+	for (size_t t = 0; t < tabs.size(); t++)
+	{
+		const int tab = tabs[t];
+		items[tab].width = 0.0;
+		const int from = tab + 1;
+		if (t + 1 == tabs.size() && from >= visibleEnd)
+		{
+			continue; // ending the line, trailing as spaces do: no width, no pin
+		}
+		// Where each item from the line's start starts, with the tabs before set.
+		std::vector<double> x(n + 1, line.span.x0 + added[0]);
+		for (int k = 0; k < n; k++)
+		{
+			x[k + 1] = x[k] + items[k].width + added[k + 1];
+		}
+		const double start = x[tab];
+		// The text after it, up to the next tab or the line's end.
+		const int to = t + 1 < tabs.size() ? tabs[t + 1] : visibleEnd;
+		const double text = x[to] - x[from];
+		// Its stop: the first past it the text fits before, in the span.
+		UtxTabStop stop;
+		bool placed = false;
+		bool toEnd = items[tab].tabToEnd;
+		for (double offset = start - stops.origin; toEnd || nextStop(offset, stop); offset = stop.position)
+		{
+			if (toEnd)
+			{
+				stop = UtxTabStop();
+				stop.position = line.span.x1 - stops.origin;
+				stop.align = UtxTabStop::kRight;
+				toEnd = false;
+			}
+			const double at = stops.origin + stop.position;
+			if (at > line.span.x1 + 1e-6)
+			{
+				break;
+			}
+			double before = 0.0; // of the text, before where it goes at the stop
+			switch (stop.align)
+			{
+			case UtxTabStop::kLeft:
+				break;
+			case UtxTabStop::kCenter:
+				before = text / 2.0;
+				break;
+			case UtxTabStop::kRight:
+				before = text;
+				break;
+			case UtxTabStop::kChar:
+				before = text;
+				for (int k = from; k < to; k++)
+				{
+					if (items[k].character == stop.alignOn)
+					{
+						before = x[k] - x[from];
+						break;
+					}
+				}
+				break;
+			}
+			if (at - before - start >= -1e-6)
+			{
+				items[tab].width = std::max(at - before - start, 0.0);
+				placed = true;
+				break;
+			}
+		}
+		if (!placed)
+		{
+			items[tab].width = items[tab].unit; // past the span's end: a space of its font's
+			continue;
+		}
+		// The tab itself, by its center (the solver's), holds both its edges;
+		// the line's start is where the stops are measured from.
+		UtxPin pin;
+		pin.at = UtxPin::kItem;
+		pin.index = tab;
+		pin.x = start + items[tab].width / 2.0;
+		pin.required = true;
+		if (line.tabPins.empty())
+		{
+			UtxPin lineStart;
+			lineStart.at = UtxPin::kStart;
+			lineStart.x = line.span.x0;
+			lineStart.required = true;
+			line.tabPins.push_back(lineStart);
+		}
+		line.tabPins.push_back(pin);
+		if (!stop.leader.empty())
+		{
+			line.leaders.emplace_back(tab, stop.leader);
+		}
+	}
+}
+
 UtxSolverLine UtxMakeLine(const std::vector<UtxSolverItem>& items, const UtxSpan& span, const UtxJustification& justification,
 						  const std::vector<UtxSolverItem>& lead, double leadSpace)
 {
@@ -651,6 +809,12 @@ UtxSolverLine UtxMakeLine(const std::vector<UtxSolverItem>& items, const UtxSpan
 		line.expansions.insert(line.expansions.end(), kashidas.begin(), kashidas.end());
 	}
 	line.span = span;
+	if (justification.tabs != nullptr &&
+		std::any_of(line.items.begin(), line.items.end(), [](const UtxSolverItem& item) { return item.isTab; }))
+	{
+		line.tabs = justification.tabs;
+		UtxSetTabs(line);
+	}
 	line.naturalWidth = NaturalWidth(line.items, line.expansions);
 	return line;
 }
@@ -1035,7 +1199,8 @@ void UtxGlueLine(const UtxModifierStack& stack, UtxSolverLine& line, const UtxLi
 			e.natural = e.ligatureWidth;
 		}
 	}
-	line.naturalWidth = NaturalWidth(line.items, line.expansions); // glue may change natural
+	UtxSetTabs(line); // glue may change natural
+	line.naturalWidth = NaturalWidth(line.items, line.expansions);
 }
 
 void UtxLightHooks(const UtxModifierStack& stack, UtxLightLine& light, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups,
@@ -1130,6 +1295,19 @@ UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine
 		{
 			AnchorOn(glued, ctx.text, pin);
 		}
+	}
+	if (!glued.tabPins.empty())
+	{
+		// The tabs' pins first; a modifier's that contradicts them is
+		// dropped, as a preferred pin that can't be met is.
+		for (UtxPinGroup& group : groups)
+		{
+			for (UtxPin& pin : group)
+			{
+				pin.required = false;
+			}
+		}
+		groups.insert(groups.begin(), glued.tabPins);
 	}
 	bool solved = false;
 	if (ctx.levels != nullptr)
@@ -1307,6 +1485,25 @@ bool UtxHasLineState(const UtxModifierStack& stack)
 		}
 	}
 	return false;
+}
+
+bool UtxInHyphenationZone(const UtxEvaluation& line, double zone)
+{
+	if (zone <= 0.0 || !line.fits)
+	{
+		return false;
+	}
+	const double room = line.line.span.x1 - line.line.span.x0 - line.line.naturalWidth;
+	if (room <= 0.0 || room >= zone)
+	{
+		return false;
+	}
+	double taken = 0.0;
+	for (size_t e = 0; e < line.line.expansions.size() && e < line.solution.widths.size(); e++)
+	{
+		taken += line.solution.widths[e] - line.line.expansions[e].natural;
+	}
+	return taken < room / 2.0;
 }
 
 int UtxBestLine(int count, const std::function<double(int)>& naturalWidth, double width,

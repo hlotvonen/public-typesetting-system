@@ -66,6 +66,8 @@ struct UtxJustification
 	UtxLetterSpacing letterSpacing;
 	UtxGlyphScaling glyphScaling;
 	UtxKashida kashida;
+	/** Its tab stops; null for none, a tab then set at its own width. */
+	std::shared_ptr<const UtxTabs> tabs;
 };
 
 /** A break penalty this high forbids the break, as in TeX. */
@@ -76,8 +78,9 @@ struct UtxBreakCandidate
 {
 	/** After a run of spaces, at the paragraph's end, at a forced line break
 		(InDesign's; the demo has none), inside a word because nothing else
-		fits, or at a hyphenation point, the line taking a hyphen. */
-	enum Kind { kSpace, kEnd, kLineEnd, kInside, kHyphen };
+		fits, at a hyphenation point, the line taking a hyphen, after a dash
+		between two words, or after a tab. */
+	enum Kind { kSpace, kEnd, kLineEnd, kInside, kHyphen, kDash, kTab };
 
 	Kind kind = kSpace;
 	/** The item after the line's last. */
@@ -524,6 +527,31 @@ bool UtxHasParagraphState(const UtxModifierStack& stack);
 */
 int UtxBestLine(int count, const std::function<double(int)>& naturalWidth, double width,
 				const std::function<const UtxEvaluation&(int)>& evaluate);
+
+/** Sets the width of each tab on the line (UtxSolverItem::isTab) from its
+	tab stops (line.tabs), at natural spacing from the span's start, and pins
+	each tab, required, where it is then, and the line's start at the span's
+	(line.tabPins), as InDesign sets tabs (plan-typesetting.md 2.3): each
+	goes to the first stop past where it starts (past every stop, the next
+	of the left stops interval apart) that the text after it, up to the next
+	tab or the line's end, fits before, which then starts there, ends there,
+	or has its middle or its first alignOn there, as the stop aligns. A tab
+	no stop in the span takes is a space as wide as its font's (unit), with
+	no pin; one ending the line, trailing as spaces, has no width. UtxMakeLine
+	and UtxGlueLine call it, after glue too, which may change natural. On a
+	line with tabs, UtxEvaluateLine makes the modifiers' required pins
+	preferred, so one that contradicts the tabs' is dropped. Without tabs, it
+	does nothing. */
+void UtxSetTabs(UtxSolverLine& line);
+
+/** InDesign's Hyphenation Zone, which only its single-line composer has,
+	in ragged text: whether a line set as line, the one ending before a word,
+	is short by less than zone, so the word isn't hyphenated. It is ragged if
+	its spacing took less than half the room it was short by at natural
+	spacing: a justified line takes it all, and has no zone.
+	@param line IN the line ending before the word, solved.
+	@param zone IN the zone, in points; 0 for none. */
+bool UtxInHyphenationZone(const UtxEvaluation& line, double zone);
 
 /** One of a paragraph's lines, as the paragraph composer chose it. Its first
 	item is the previous line's end. */

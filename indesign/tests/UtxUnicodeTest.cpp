@@ -58,6 +58,14 @@ namespace
 
 int main()
 {
+	Test("letters and numbers, which a dash between breaks", []
+	{
+		Ok(UtxIsLetterOrNumber(U'a') && UtxIsLetterOrNumber(U'\u00e9') && UtxIsLetterOrNumber(U'\u0628'), "letters");
+		Ok(UtxIsLetterOrNumber(U'7') && UtxIsLetterOrNumber(U'\u0663') && UtxIsLetterOrNumber(U'\u00bd'), "numbers");
+		Ok(!UtxIsLetterOrNumber(U'-') && !UtxIsLetterOrNumber(U' ') && !UtxIsLetterOrNumber(U'\u2014') &&
+		   !UtxIsLetterOrNumber(U'\u0301'), "not dashes, spaces or marks");
+	});
+
 	Test("a character's own script; none for spaces, punctuation, digits and marks", []
 	{
 		Ok(UtxScriptOf(U'a') == "Latn", "a");

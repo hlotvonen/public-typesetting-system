@@ -25,6 +25,7 @@
 #include "IDrawingStyle.h"
 #include "IFontInstance.h"
 #include "IHyphenatedWord.h"
+#include "IHyphenationExceptions.h"
 #include "IHyphenationService.h"
 #include "IHyphenationStyle.h"
 #include "IJustificationStyle.h"
@@ -34,7 +35,9 @@
 #include "ITextModel.h"
 
 // General includes:
+#include "HyphenExceptions.h"
 #include "StringUtils.h"
+#include "TabStop.h"
 #include "TextChar.h"
 #include "TextCharBuffer.h"
 #include "TextID.h"
@@ -234,6 +237,85 @@ namespace
 		default:
 			return kUtxAlignLeft;
 		}
+	}
+
+	/** A paragraph's tab stops, from its tab ruler; null if it has none and
+		no default interval. Their origin is set with the frame. */
+	std::shared_ptr<UtxTabs> TabsOf(const ICompositionStyle* compositionStyle)
+	{
+		if (compositionStyle == nil)
+		{
+			return nullptr;
+		}
+		const TabStopTable& ruler = compositionStyle->GetTabRuler();
+		std::shared_ptr<UtxTabs> tabs = std::make_shared<UtxTabs>();
+		tabs->interval = std::max(::ToDouble(ruler.GetDefaultTabInterval()), 0.0);
+		for (const TabStop& stop : ruler)
+		{
+			UtxTabStop tab;
+			tab.position = ::ToDouble(stop.GetPosition());
+			switch (stop.GetAlignment())
+			{
+			case TabStop::kTabAlignCenter: tab.align = UtxTabStop::kCenter; break;
+			case TabStop::kTabAlignRight: tab.align = UtxTabStop::kRight; break;
+			case TabStop::kTabAlignChar: tab.align = UtxTabStop::kChar; break;
+			default: tab.align = UtxTabStop::kLeft; break;
+			}
+			tab.alignOn = static_cast<char32_t>(stop.GetAlignToChar().GetValue());
+			for (int16 c = 0; c < stop.GetLeaderCount(); c++)
+			{
+				tab.leader += static_cast<char32_t>(stop.GetLeaders()[c]);
+			}
+			if (tab.leader.find_first_not_of(U' ') == std::u32string::npos)
+			{
+				tab.leader.clear(); // spaces alone are no leader, as TabStop says
+			}
+			tabs->stops.push_back(tab);
+		}
+		if (tabs->stops.empty() && !(tabs->interval > 0.0))
+		{
+			return nullptr;
+		}
+		if (UtxLogVerbose())
+		{
+			std::ostringstream logged;
+			for (const UtxTabStop& tab : tabs->stops)
+			{
+				logged << " " << "LCRD"[tab.align] << "@" << tab.position << (tab.leader.empty() ? "" : " with a leader");
+			}
+			logged << ", then every " << tabs->interval;
+			static std::mutex mutex;
+			static std::set<std::string> seen;
+			const std::lock_guard<std::mutex> lock(mutex);
+			if (seen.insert(logged.str()).second)
+			{
+				UtxLog("Tabs:%s\n", logged.str().c_str());
+			}
+		}
+		return tabs;
+	}
+
+	/** A digest of a language's hyphenation exceptions, its words and those
+		it leaves out, to tell when they change. FNV-1a. */
+	uint64_t DigestOf(const HyphenExceptions& exceptions)
+	{
+		uint64_t digest = 14695981039346656037ull;
+		const auto add = [&digest](const UserDictWordList& words)
+		{
+			for (int32 i = 0; i < words.Length(); i++)
+			{
+				std::string utf8;
+				StringUtils::ConvertWideStringToUTF8(words[i], utf8);
+				for (unsigned char c : utf8 + "\n")
+				{
+					digest = (digest ^ c) * 1099511628211ull;
+				}
+			}
+			digest = (digest ^ 0xFF) * 1099511628211ull;
+		};
+		add(exceptions.fStrings);
+		add(exceptions.fNotStrings);
+		return digest;
 	}
 
 	/** Reads the text from start to end, one UTF-16 unit per text index. */
@@ -593,6 +675,10 @@ bool16 UtxGetParagraphSettings(IComposeScanner* composeScanner, const UtxTextSer
 		return kFalse;
 	}
 	settings.frame = frame;
+	if (settings.tabs != nullptr)
+	{
+		settings.tabs->origin = frame.x;
+	}
 	if (UtxHasParagraphState(settings.stack))
 	{
 		settings.state = UtxStateBefore(composeScanner, services, paragraphStart, frame);
@@ -637,6 +723,11 @@ void UtxHyphenate(IComposeScanner* composeScanner, const UtxTextServices& servic
 	std::ostringstream key;
 	key << hyphenation.discretionaryOnly << " " << hyphenation.minWord << " " << hyphenation.minBefore << " "
 		<< hyphenation.minAfter << " " << hyphenation.capitalized << " " << hyphenation.notLastWord;
+	// The document's exceptions, which its points are kept by too.
+	bool16 checkUserDictionary = kFalse;
+	IHyphenationExceptions* exceptions =
+		!hyphenation.discretionaryOnly && services.exceptions ? services.exceptions(&checkUserDictionary) : nil;
+	key << " " << checkUserDictionary;
 	for (int k = 0; k < static_cast<int>(text.size());)
 	{
 		IDrawingStyle* drawingStyle = nil;
@@ -654,6 +745,12 @@ void UtxHyphenate(IComposeScanner* composeScanner, const UtxTextServices& servic
 		InterfacePtr<ILanguage> language(hyphenationStyle != nil ? hyphenationStyle->QueryLanguage() : nil);
 		drawingStyle->Release();
 		key << "|" << k << " " << (language != nil ? ::GetUID(language).Get() : 0);
+		const HyphenExceptions* languageExceptions = nullptr;
+		if (exceptions != nil && language != nil && exceptions->GetHyphenExceptionsByLanguage(&languageExceptions, language) &&
+			languageExceptions != nullptr)
+		{
+			key << " " << DigestOf(*languageExceptions);
+		}
 		languages.push_back(std::make_pair(k, language.forget()));
 		k += count;
 	}
@@ -742,20 +839,32 @@ void UtxHyphenate(IComposeScanner* composeScanner, const UtxTextServices& servic
 			lower = lower || (word[k] >= u'a' && word[k] <= u'z');
 		}
 		const bool capitalized = word[0] >= u'A' && word[0] <= u'Z' && lower; // all capitals aren't
-		IHyphenationService* hyphenator = !hyphenation.discretionaryOnly && letters >= hyphenation.minWord &&
-												  (hyphenation.capitalized || !capitalized) && services.hyphenator
-											  ? services.hyphenator(languageAt(start))
-											  : nil;
-		if (hyphenator != nil)
+		if (!hyphenation.discretionaryOnly && letters >= hyphenation.minWord && (hyphenation.capitalized || !capitalized))
 		{
 			WideString wide;
 			for (char16_t c : word)
 			{
 				wide.Append(UTF32TextChar(c));
 			}
-			InterfacePtr<IHyphenatedWord> hyphenated(hyphenator->Hyphenate(TextCharBuffer(wide), kLinguisticService_Algorithm,
-																		   static_cast<uint16>(hyphenation.minAfter),
-																		   static_cast<uint16>(hyphenation.minBefore)));
+			// A word in the exceptions takes their points, none if they give
+			// none; others the hyphenator's.
+			const ILanguage* language = languageAt(start);
+			IHyphenatedWord* found = exceptions != nil ? exceptions->LookupExceptionWord(TextCharBuffer(wide), language,
+																						 static_cast<int16>(hyphenation.minAfter),
+																						 static_cast<int16>(hyphenation.minBefore))
+													   : nil;
+			const bool exception = found != nil;
+			if (!exception && services.hyphenator)
+			{
+				IHyphenationService* hyphenator = services.hyphenator(language);
+				if (hyphenator != nil)
+				{
+					hyphenator->CheckUserDictionary(checkUserDictionary);
+					found = hyphenator->Hyphenate(TextCharBuffer(wide), kLinguisticService_Algorithm,
+												  static_cast<uint16>(hyphenation.minAfter), static_cast<uint16>(hyphenation.minBefore));
+				}
+			}
+			InterfacePtr<IHyphenatedWord> hyphenated(found);
 			std::string points;
 			for (int32 n = 0; hyphenated != nil && n < hyphenated->GetPointCount(); n++)
 			{
@@ -769,13 +878,13 @@ void UtxHyphenate(IComposeScanner* composeScanner, const UtxTextServices& servic
 					points += (points.empty() ? "" : ", ") + std::to_string(index);
 				}
 			}
-			if (!logged)
+			if (!logged || (exception && UtxLogVerbose()))
 			{
 				logged = true;
 				std::string utf8;
 				StringUtils::ConvertWideStringToUTF8(wide, utf8);
-				UtxLog("Hyphenation: \"%s\" has points after %s letters (logged once)\n", utf8.c_str(),
-					   points.empty() ? "no" : points.c_str());
+				UtxLog("Hyphenation: \"%s\" has points after %s letters%s\n", utf8.c_str(),
+					   points.empty() ? "no" : points.c_str(), exception ? ", from the exceptions" : " (logged once)");
 			}
 		}
 		start = end;
@@ -1020,6 +1129,7 @@ bool16 UtxGetParagraphStack(IComposeScanner* composeScanner, TextIndex index, Te
 	{
 		settings.stack = UtxAlignmentStack(AlignmentOf(compositionStyle->GetParagraphAlignment()));
 	}
+	settings.tabs = TabsOf(compositionStyle);
 	InterfacePtr<IJustificationStyle> justificationStyle(drawingStyle, UseDefaultIID());
 	if (justificationStyle != nil)
 	{
@@ -1052,13 +1162,19 @@ bool16 UtxGetParagraphStack(IComposeScanner* composeScanner, TextIndex index, Te
 		hyphenation.limit = hyphenationStyle->GetLadderLimit();
 		hyphenation.capitalized = hyphenationStyle->HyphenateCapitalized();
 		hyphenation.notLastWord = hyphenationStyle->PreventLastWordHyphen();
-		static std::once_flag once;
-		std::call_once(once, [&hyphenationStyle, method]
+		const double factor = hyphenationStyle->GetHyphenationPenaltyFactor();
+		hyphenation.penalty = std::isfinite(factor) ? std::min(std::max(50.0 * factor, 0.0), kUtxForbidden - 1.0) : 50.0;
+		hyphenation.zone = std::max(::ToDouble(hyphenationStyle->HyphenationZone()), 0.0);
+		// Each slider position once, so what it gives can be read off.
+		static std::mutex mutex;
+		static std::set<double> factors;
+		const std::lock_guard<std::mutex> lock(mutex);
+		if (factors.insert(factor).second)
 		{
-			UtxLog("Hyphenation: method %d, penalty factor %.3f, zone %.2f, last line penalty %.3f (logged once)\n",
-				   static_cast<int>(method), hyphenationStyle->GetHyphenationPenaltyFactor(),
-				   ::ToDouble(hyphenationStyle->HyphenationZone()), hyphenationStyle->GetLastLineHyphenPenalty());
-		});
+			UtxLog("Hyphenation: method %d, penalty factor %.4f (a hyphen costs %.1f), zone %.2f, last line penalty %.3f\n",
+				   static_cast<int>(method), factor, hyphenation.penalty, hyphenation.zone,
+				   hyphenationStyle->GetLastLineHyphenPenalty());
+		}
 	}
 	settings.style.wordSpacing = settings.wordSpacing;
 	settings.style.letterSpacing = settings.letterSpacing;
