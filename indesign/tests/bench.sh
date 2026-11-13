@@ -12,6 +12,6 @@ mkdir -p "$out"
 "$here/../third_party/build-quickjs.sh" > /dev/null
 
 clang++ -std=gnu++17 -Wall -Werror -O2 -I"$source" -I"$quickjs/include" "$here/UtxBench.cpp" \
-	"$source/UtxSolver.cpp" "$source/UtxEngine.cpp" "$source/UtxJson.cpp" "$source/UtxModifierUse.cpp" \
+	"$source/UtxSolver.cpp" "$source/UtxEngine.cpp" "$source/UtxFast.cpp" "$source/UtxJson.cpp" "$source/UtxModifierUse.cpp" \
 	"$source/UtxStackEditor.cpp" "$source/UtxScript.cpp" "$quickjs/libquickjs.a" -o "$out/UtxBench"
 "$out/UtxBench" "$here/../../modifiers" "$@"

@@ -285,6 +285,10 @@ public:
 	/** Adds the modifier's pins, as one group. */
 	virtual void Pins(const UtxLightLine& line, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups) const {}
 
+	/** @return false if it has no Pins, so nothing reads a tried line's
+		align while it's measured (UtxFastLines). */
+	virtual bool HasPins() const { return true; }
+
 	/** @return what breaking at the candidate costs, added to its penalty;
 		kUtxForbidden or more forbids it, unless nothing else fits. */
 	virtual double BreakPenalty(const UtxBreakCandidate& candidate, const UtxLineContext& ctx) const { return 0.0; }
@@ -449,6 +453,30 @@ bool UtxSolveVisually(const UtxSolverLine& line, const std::vector<UtxPinGroup>&
 	order (UtxSolveVisually). */
 UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine& line, const UtxLineContext& ctx,
 							  const UtxBreakCandidate* candidate = nullptr);
+
+/** @return a new UtxLineContext::evaluation, for one evaluation's hooks. */
+unsigned long long UtxNewEvaluation();
+
+/** Glues a line's expansions, as UtxEvaluateLine does: each told where it
+	is in the text (charIndex) and, a letter gap, its unit; each modifier's
+	GlueEach; a ligature's kashida a hook breaks (unligate) its word's extra
+	width; then the line's natural width again. */
+void UtxGlueLine(const UtxModifierStack& stack, UtxSolverLine& line, const UtxLineContext& ctx);
+
+/** The modifiers' Rag, Align and Pins on a light line, as UtxEvaluateLine
+	calls them: rag settings and align onto it, the pins after groups.
+	withAlign false leaves Align out, when nothing will read it. */
+void UtxLightHooks(const UtxModifierStack& stack, UtxLightLine& light, const UtxLineContext& ctx,
+				   std::vector<UtxPinGroup>& groups, bool withAlign = true);
+
+/** The candidate's penalty with the modifiers' (BreakPenalty, told
+	evaluation.ctx) onto evaluation, and whether that allows it. */
+void UtxBreakPenalty(const UtxModifierStack& stack, const UtxBreakCandidate& candidate, UtxEvaluation& evaluation);
+
+/** @return true if text[c] is the letter, as a letter anchor matches one:
+	the code point there (a surrogate pair whole), its case folded unless
+	matchCase. */
+bool UtxIsLetter(const std::u16string& text, int c, char32_t letter, bool matchCase);
 
 /** The span a line goes in: the slot's, as the modifiers' LineSpan narrow
 	it, each from the one before.

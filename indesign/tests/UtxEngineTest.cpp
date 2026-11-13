@@ -8,6 +8,7 @@
 #include <map>
 
 #include "UtxEngine.h"
+#include "UtxFastCheck.h"
 #include "UtxJson.h"
 #include "UtxModifierUse.h"
 #include "UtxTest.h"
@@ -72,6 +73,171 @@ namespace
 		evaluation.allowed = allowed;
 		evaluation.penalty = allowed ? 0 : kUtxForbidden;
 		return evaluation;
+	}
+
+	/** Modifiers for the fast path's checks, each doing what one of the
+		demo's does that the fast path must add up. */
+	namespace Fast
+	{
+		/** A required pin on an anchor at the span's middle, as Space axis and
+			Letter axis do, and the edges, preferred. */
+		class Axis : public UtxModifier
+		{
+		public:
+			Axis(UtxPin::At at, char32_t letter, double near) : fAt(at), fLetter(letter), fNear(near) {}
+
+			const char* GetID() const override { return "test-axis"; }
+
+			void Pins(const UtxLightLine& line, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups) const override
+			{
+				UtxPin anchor;
+				anchor.at = fAt;
+				anchor.letter = fLetter;
+				anchor.near = fNear;
+				anchor.x = (line.span.x0 + line.span.x1) / 2.0;
+				anchor.required = true;
+				groups.push_back({anchor});
+				UtxPin start;
+				start.at = UtxPin::kStart;
+				start.x = line.span.x0;
+				UtxPin end;
+				end.at = UtxPin::kEnd;
+				end.x = line.span.x1;
+				groups.push_back({start, end});
+			}
+
+		private:
+			const UtxPin::At fAt;
+			const char32_t fLetter;
+			const double fNear;
+		};
+
+		/** A rag zone and target from the light line, the last line's too. */
+		class RagZone : public UtxModifier
+		{
+		public:
+			const char* GetID() const override { return "test-rag"; }
+
+			bool Rag(const UtxLightLine& line, const UtxLineContext& ctx, UtxRag& rag) const override
+			{
+				rag.zone = 0.1 * (line.span.x1 - line.span.x0);
+				rag.target = line.stretch == kUtxInfinity ? 2.0 : line.stretch > 3.0 ? 4.0 : std::numeric_limits<double>::quiet_NaN();
+				rag.lastLine = 1;
+				return true;
+			}
+		};
+
+		/** A pin on an expansion by its index: only the solver holds it. */
+		class IndexPin : public UtxModifier
+		{
+		public:
+			const char* GetID() const override { return "test-index"; }
+
+			void Pins(const UtxLightLine& line, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups) const override
+			{
+				UtxPin pin;
+				pin.at = UtxPin::kExpansion;
+				pin.index = 0;
+				pin.x = line.span.x0 + 20.0;
+				groups.push_back({pin});
+			}
+		};
+
+		/** Kashidas that gather, as the Kashida modifier's Lengthen. */
+		class Gather : public UtxModifier
+		{
+		public:
+			const char* GetID() const override { return "test-gather"; }
+
+			void Glue(UtxExpansion& space, const UtxLineContext& ctx) const override
+			{
+				UtxApplyLimits(space);
+				space.gather = space.kind == UtxExpansion::kKashida;
+				space.unligate = space.ligature;
+			}
+		};
+
+		/** Word spaces that stretch without limit past their limits, by a
+			later part, as Sentence justify's fallback. */
+		class Infinite : public UtxModifier
+		{
+		public:
+			const char* GetID() const override { return "test-infinite"; }
+
+			void Glue(UtxExpansion& space, const UtxLineContext& ctx) const override
+			{
+				UtxApplyLimits(space);
+				if (space.kind == UtxExpansion::kSpace && space.charIndex % 3 == 0)
+				{
+					UtxExpansionPart part;
+					part.priority = 5;
+					part.stretch = kUtxInfinity;
+					space.more.push_back(part);
+				}
+			}
+		};
+
+		/** Each end held if it fits, alone, at no cost if dropped, as Soft
+			justify does; centred otherwise. */
+		class Soft : public UtxModifier
+		{
+		public:
+			const char* GetID() const override { return "test-soft"; }
+
+			void Glue(UtxExpansion& space, const UtxLineContext& ctx) const override { UtxApplyLimits(space); }
+
+			bool Align(const UtxLightLine& line, const UtxLineContext& ctx, double* align) const override
+			{
+				*align = 0.5;
+				return true;
+			}
+
+			void Pins(const UtxLightLine& line, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups) const override
+			{
+				UtxPin start;
+				start.at = UtxPin::kStart;
+				start.x = line.span.x0;
+				start.dropCost = 0.0;
+				UtxPin end;
+				end.at = UtxPin::kEnd;
+				end.x = line.span.x1;
+				end.dropCost = 0.0;
+				groups.push_back({start});
+				groups.push_back({end});
+			}
+		};
+
+		/** Forbids every seventh break, and costs the others a little. */
+		/** Kashidas that may stretch past their limits, as word spaces do
+			with Justify, and the edges pinned: what overstretches there has
+			no natural width. */
+		class SoftKashida : public UtxModifier
+		{
+		public:
+			const char* GetID() const override { return "test-soft-kashida"; }
+
+			void Glue(UtxExpansion& space, const UtxLineContext& ctx) const override
+			{
+				UtxApplyLimits(space);
+				space.overstretch = space.kind == UtxExpansion::kKashida;
+			}
+
+			void Pins(const UtxLightLine& line, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups) const override
+			{
+				UtxFindModifier("justify")->Pins(line, ctx, groups);
+			}
+		};
+
+		class Penalty : public UtxModifier
+		{
+		public:
+			const char* GetID() const override { return "test-penalty"; }
+
+			double BreakPenalty(const UtxBreakCandidate& candidate, const UtxLineContext& ctx) const override
+			{
+				return candidate.charIndex % 7 == 0 ? kUtxForbidden : 3.0;
+			}
+		};
 	}
 
 	// Odd lines flush left, even lines flush right, by their index, as the
@@ -1354,6 +1520,115 @@ int main()
 		Ok(ParseError("[{ \"id\": \"a\", \"params\": [] }]") == "the params of \"a\" aren't an object", "params not an object");
 		Ok(ParseError("[{ \"id\": \"a\" },\n { \"id\": ]").find("line 2") != std::string::npos, "line number");
 		Ok(ParseError("") != "", "empty");
+	});
+
+	// The fast path's stacks: the C++ modifiers, and ones for what the
+	// demo's modifiers do that it must add up.
+	const auto fastStacks = []
+	{
+		const std::shared_ptr<const UtxModifier> justify = UtxFindModifier("justify");
+		const std::shared_ptr<const UtxModifier> semi = UtxFindModifier("semi-justify");
+		std::vector<std::pair<std::string, UtxModifierStack>> stacks = {
+			{"none", {}},
+			{"justify", {justify}},
+			{"semi-justify", {semi}},
+			{"center", {UtxFindModifier("center")}},
+			{"justify + center", UtxAlignmentStack(kUtxAlignJustifyCenter)},
+			{"justify all", UtxAlignmentStack(kUtxAlignJustifyAll)},
+			{"flush right", UtxAlignmentStack(kUtxAlignRight)},
+			{"justify + space axis", {justify, std::make_shared<Fast::Axis>(UtxPin::kSpace, 0, 0.4)}},
+			{"semi-justify + letter axis", {semi, std::make_shared<Fast::Axis>(UtxPin::kLetter, U'e', 0.6)}},
+			{"letter axis, case", {std::make_shared<Fast::Axis>(UtxPin::kLetter, U'E', 0.5)}},
+			{"rag", {std::make_shared<Fast::RagZone>()}},
+			{"justify + rag", {justify, std::make_shared<Fast::RagZone>()}},
+			{"gather", {std::make_shared<Fast::Gather>(), UtxFindModifier("justify")}},
+			{"infinite", {std::make_shared<Fast::Infinite>(), std::make_shared<Fast::Soft>()}},
+			{"infinite + rag", {std::make_shared<Fast::Infinite>(), std::make_shared<Fast::RagZone>()}},
+			{"soft kashida", {std::make_shared<Fast::SoftKashida>()}},
+			{"soft", {std::make_shared<Fast::Soft>()}},
+			{"justify + penalty", {justify, std::make_shared<Fast::Penalty>()}},
+		};
+		return stacks;
+	};
+
+	Test("the fast path: every line of random paragraphs costs what it does built and solved", [&]
+	{
+		for (const std::pair<std::string, UtxModifierStack>& stack : fastStacks())
+		{
+			int measured = 0;
+			for (uint32_t seed = 1; seed <= 60; seed++)
+			{
+				measured += UtxFastCheck::Check(stack.second, UtxFastCheck::RandomSetting(seed), stack.first);
+			}
+			Ok(measured > 1000, stack.first + ": " + std::to_string(measured) + " measured");
+		}
+	});
+
+	Test("the fast path: the paragraph composer breaks as with lines built", [&]
+	{
+		for (const std::pair<std::string, UtxModifierStack>& stack : fastStacks())
+		{
+			for (uint32_t seed = 1; seed <= 20; seed++)
+			{
+				UtxFastCheck::SameBreaks(stack.second, UtxFastCheck::RandomSetting(seed, 80), stack.first);
+			}
+		}
+	});
+
+	Test("the fast path leaves lines to be built: the last, text both ways, a pin by index, a lead", []
+	{
+		const UtxModifierStack justify = Stack({"justify"});
+		UtxFastCheck::Setting setting = UtxFastCheck::RandomSetting(7);
+		// Text a level above the paragraph's in its middle, as numbers in Arabic.
+		setting.levels = std::make_shared<UtxParagraphLevels>();
+		setting.levels->levels.assign(setting.text->size(), 0);
+		for (size_t c = setting.text->size() / 2; c < setting.text->size() / 2 + 3; c++)
+		{
+			setting.levels->levels[c] = 1;
+		}
+		int built = 0;
+		const int measured = UtxFastCheck::Check(justify, setting, "levels", &built);
+		const int middle = static_cast<int>(setting.text->size() / 2);
+		std::unique_ptr<UtxFastLines> leveled = UtxFastCheck::FastOf(justify, setting);
+		UtxSpan wide;
+		wide.x1 = 1000;
+		UtxEvaluation across;
+		Ok(!leveled->Measure(middle - 2, middle + 6, {}, UtxFastCheck::ContextOf(setting, wide, middle - 2, middle + 6, UtxLineStart()),
+							 UtxFastCheck::CandidateOf(setting, middle + 6), 0.0, across), "a line with text both ways: built");
+		Ok(measured > 0 && built > 0, std::to_string(measured) + " measured, " + std::to_string(built) + " built");
+		built = 0;
+		Ok(UtxFastCheck::Check({std::make_shared<Fast::IndexPin>()}, setting, "index", &built) == 0 && built > 0, "a pin by index");
+		std::unique_ptr<UtxFastLines> fast = UtxFastCheck::FastOf(justify, setting);
+		UtxSpan span;
+		span.x1 = 300;
+		const int count = static_cast<int>(setting.items.size());
+		UtxEvaluation evaluation;
+		Ok(!fast->Measure(count - 3, count, {}, UtxFastCheck::ContextOf(setting, span, count - 3, count, UtxLineStart()),
+						  UtxFastCheck::CandidateOf(setting, count), 0.0, evaluation), "the last line");
+		Ok(!UtxFastLines::Applies({std::make_shared<PathState>()}) && UtxFastLines::Applies(justify), "not with lineEnd");
+	});
+
+	Test("the fast path: an anchor pin two candidates are equally near is left to be built", []
+	{
+		// Two word spaces equally near the middle: "aa bb cc" has its spaces
+		// at 22.5 and 47.5 of 70.
+		UtxFastCheck::Setting setting;
+		setting.text = std::make_shared<std::u16string>(u"aa bb cc dd");
+		setting.items = Items("aa bb cc dd");
+		for (size_t k = 0; k < setting.items.size(); k++)
+		{
+			setting.items[k].charIndex = static_cast<int>(k);
+		}
+		setting.width = 200;
+		const UtxModifierStack stack = {std::make_shared<Fast::Axis>(UtxPin::kSpace, 0, 0.5)};
+		std::unique_ptr<UtxFastLines> fast = UtxFastCheck::FastOf(stack, setting);
+		UtxSpan span;
+		span.x1 = 200;
+		UtxEvaluation evaluation;
+		Ok(!fast->Measure(0, 9, {}, UtxFastCheck::ContextOf(setting, span, 0, 9, UtxLineStart()), UtxFastCheck::CandidateOf(setting, 9),
+						  0.0, evaluation), "equally near: built");
+		Ok(fast->Measure(0, 6, {}, UtxFastCheck::ContextOf(setting, span, 0, 6, UtxLineStart()), UtxFastCheck::CandidateOf(setting, 6),
+						 0.0, evaluation), "one space: measured");
 	});
 
 	return Finish();

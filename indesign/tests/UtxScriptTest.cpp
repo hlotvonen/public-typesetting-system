@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "UtxEngine.h"
+#include "UtxFastCheck.h"
 #include "UtxScript.h"
 #include "UtxStackEditor.h"
 #include "UtxTest.h"
@@ -948,6 +949,41 @@ int main(int argc, char** argv)
 		if (line.shifts.size() != 8) return;
 		NearAll(line.shifts, {-4, -8.0 / 3, 0, -4.0 / 3, 4.0 / 3, 0, 8.0 / 3, 4});
 		Ok(line.meta.find("tailShift") != std::string::npos, "meta: " + line.meta);
+	});
+
+	Test("the fast path: every modifier file's lines cost what they do built, and break the same", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		messages.clear();
+		int stacks = 0;
+		for (const std::string& id : host->GetIDs())
+		{
+			for (const std::vector<std::string>& ids : {std::vector<std::string>{id}, std::vector<std::string>{"justify", id}})
+			{
+				const UtxModifierStack stack = Scripted(host, ids);
+				if (!UtxFastLines::Applies(stack))
+				{
+					continue;
+				}
+				stacks++;
+				const std::string name = ids.size() == 1 ? id : "justify + " + id;
+				int measured = 0;
+				for (uint32_t seed = 1; seed <= 10; seed++)
+				{
+					measured += UtxFastCheck::Check(stack, UtxFastCheck::RandomSetting(seed, 30), name);
+				}
+				Ok(measured > 200, name + ": " + std::to_string(measured) + " measured");
+				for (uint32_t seed = 1; seed <= 4; seed++)
+				{
+					UtxFastCheck::SameBreaks(stack, UtxFastCheck::RandomSetting(seed, 60), name);
+				}
+			}
+		}
+		Ok(stacks >= 40, std::to_string(stacks) + " stacks");
+		Ok(messages.empty(), "no hook threw: " + (messages.empty() ? std::string() : messages[0]));
+		Ok(!UtxFastLines::Applies(Scripted(host, {"mesostic"})) && !UtxFastLines::Applies(Scripted(host, {"supported-rag"})),
+		   "not with lineEnd");
 	});
 
 	return Finish();

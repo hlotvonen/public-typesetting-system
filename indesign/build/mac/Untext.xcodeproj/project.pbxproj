@@ -17,6 +17,7 @@
 		A1E3000000000000000000F6 /* UtxArabic.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F5 /* UtxArabic.cpp */; };
 		A1E3000000000000000000FA /* UtxShaper.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F9 /* UtxShaper.cpp */; };
 		A1E3000000000000000000FE /* UtxWaxLog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000FD /* UtxWaxLog.cpp */; };
+		A1E300000000000000000102 /* UtxFast.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000101 /* UtxFast.cpp */; };
 		A1E300000000000000000041 /* UtxStackView.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000040 /* UtxStackView.cpp */; };
 		A1E300000000000000000045 /* UtxStyleDialog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000044 /* UtxStyleDialog.cpp */; };
 		A1E300000000000000000048 /* UtxActionComponent.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000047 /* UtxActionComponent.cpp */; };
@@ -42,6 +43,7 @@
 		A1E3000000000000000000F7 /* UtxArabic.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F5 /* UtxArabic.cpp */; };
 		A1E3000000000000000000FB /* UtxShaper.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F9 /* UtxShaper.cpp */; };
 		A1E3000000000000000000FF /* UtxWaxLog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000FD /* UtxWaxLog.cpp */; };
+		A1E300000000000000000103 /* UtxFast.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000101 /* UtxFast.cpp */; };
 		A1E300000000000000000042 /* UtxStackView.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000040 /* UtxStackView.cpp */; };
 		A1E300000000000000000046 /* UtxStyleDialog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000044 /* UtxStyleDialog.cpp */; };
 		A1E300000000000000000049 /* UtxActionComponent.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000047 /* UtxActionComponent.cpp */; };
@@ -124,6 +126,8 @@
 		A1E3000000000000000000F9 /* UtxShaper.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxShaper.cpp; path = ../../source/UtxShaper.cpp; sourceTree = SOURCE_ROOT; };
 		A1E3000000000000000000FC /* UtxWaxLog.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxWaxLog.h; path = ../../source/UtxWaxLog.h; sourceTree = SOURCE_ROOT; };
 		A1E3000000000000000000FD /* UtxWaxLog.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxWaxLog.cpp; path = ../../source/UtxWaxLog.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000100 /* UtxFast.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxFast.h; path = ../../source/UtxFast.h; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000101 /* UtxFast.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxFast.cpp; path = ../../source/UtxFast.cpp; sourceTree = SOURCE_ROOT; };
 		A1E30000000000000000003F /* UtxStackView.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxStackView.h; path = ../../source/UtxStackView.h; sourceTree = SOURCE_ROOT; };
 		A1E300000000000000000040 /* UtxStackView.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxStackView.cpp; path = ../../source/UtxStackView.cpp; sourceTree = SOURCE_ROOT; };
 		A1E300000000000000000044 /* UtxStyleDialog.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxStyleDialog.cpp; path = ../../source/UtxStyleDialog.cpp; sourceTree = SOURCE_ROOT; };
@@ -216,6 +220,8 @@
 				A1E3000000000000000000F9 /* UtxShaper.cpp */,
 				A1E3000000000000000000FC /* UtxWaxLog.h */,
 				A1E3000000000000000000FD /* UtxWaxLog.cpp */,
+				A1E300000000000000000100 /* UtxFast.h */,
+				A1E300000000000000000101 /* UtxFast.cpp */,
 				A1E30000000000000000003F /* UtxStackView.h */,
 				A1E300000000000000000040 /* UtxStackView.cpp */,
 				A1E300000000000000000044 /* UtxStyleDialog.cpp */,
@@ -467,6 +473,7 @@
 				A1E3000000000000000000F6 /* UtxArabic.cpp in Sources */,
 				A1E3000000000000000000FA /* UtxShaper.cpp in Sources */,
 				A1E3000000000000000000FE /* UtxWaxLog.cpp in Sources */,
+				A1E300000000000000000102 /* UtxFast.cpp in Sources */,
 				A1E300000000000000000041 /* UtxStackView.cpp in Sources */,
 				A1E300000000000000000045 /* UtxStyleDialog.cpp in Sources */,
 				A1E300000000000000000048 /* UtxActionComponent.cpp in Sources */,
@@ -503,6 +510,7 @@
 				A1E3000000000000000000F7 /* UtxArabic.cpp in Sources */,
 				A1E3000000000000000000FB /* UtxShaper.cpp in Sources */,
 				A1E3000000000000000000FF /* UtxWaxLog.cpp in Sources */,
+				A1E300000000000000000103 /* UtxFast.cpp in Sources */,
 				A1E300000000000000000042 /* UtxStackView.cpp in Sources */,
 				A1E300000000000000000046 /* UtxStyleDialog.cpp in Sources */,
 				A1E300000000000000000049 /* UtxActionComponent.cpp in Sources */,

@@ -38,6 +38,7 @@ enum UtxTimed
 	kUtxTimeTiles,
 	kUtxTimeBreak,
 	kUtxTimeEvaluate,
+	kUtxTimeTotals,		// the paragraph's totals for the fast path (UtxFastLinesOf)
 	kUtxTimeRuns,
 	kUtxTimeComposed,
 	kUtxTimeDamage,	// marking the paragraphs after for composing again

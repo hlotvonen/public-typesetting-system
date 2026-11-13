@@ -498,6 +498,8 @@ namespace
 	public:
 		const char* GetID() const override { return "center"; }
 
+		bool HasPins() const override { return false; }
+
 		bool Align(const UtxLightLine& line, const UtxLineContext& ctx, double* align) const override
 		{
 			*align = 0.5;
@@ -511,6 +513,8 @@ namespace
 	{
 	public:
 		const char* GetID() const override { return "flush-right"; }
+
+		bool HasPins() const override { return false; }
 
 		bool Align(const UtxLightLine& line, const UtxLineContext& ctx, double* align) const override
 		{
@@ -996,31 +1000,34 @@ namespace
 	}
 }
 
-UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine& line, const UtxLineContext& given,
-							  const UtxBreakCandidate* candidate)
+unsigned long long UtxNewEvaluation()
 {
 	static std::atomic<unsigned long long> evaluations(0);
-	UtxEvaluation evaluation;
-	evaluation.ctx = given;
-	evaluation.ctx.evaluation = ++evaluations;
-	const UtxLineContext& ctx = evaluation.ctx;
-	evaluation.line = line;
-	UtxSolverLine& glued = evaluation.line;
+	return ++evaluations;
+}
+
+bool UtxIsLetter(const std::u16string& text, int c, char32_t letter, bool matchCase)
+{
+	return c >= 0 && c < static_cast<int>(text.size()) && Folded(CodePointAt(text, c), matchCase) == Folded(letter, matchCase);
+}
+
+void UtxGlueLine(const UtxModifierStack& stack, UtxSolverLine& line, const UtxLineContext& ctx)
+{
 	// Each space glued, knowing where it is in the text.
-	for (UtxExpansion& e : glued.expansions)
+	for (UtxExpansion& e : line.expansions)
 	{
 		const int next = e.after + 1;
-		e.charIndex = next < static_cast<int>(glued.items.size()) ? glued.items[next].charIndex : -1;
-		e.unit = e.kind == UtxExpansion::kLetter && e.after >= 0 ? glued.items[e.after].unit : 0.0;
+		e.charIndex = next < static_cast<int>(line.items.size()) ? line.items[next].charIndex : -1;
+		e.unit = e.kind == UtxExpansion::kLetter && e.after >= 0 ? line.items[e.after].unit : 0.0;
 	}
 	for (const std::shared_ptr<const UtxModifier>& modifier : stack)
 	{
-		modifier->GlueEach(glued.expansions, ctx);
+		modifier->GlueEach(line.expansions, ctx);
 	}
 	// A kashida inside a ligature a hook breaks (unligate) holds the
 	// unligated word's extra width from the start, so its tatweel grows from
 	// nothing.
-	for (UtxExpansion& e : glued.expansions)
+	for (UtxExpansion& e : line.expansions)
 	{
 		e.unligate = e.ligature && e.unligate;
 		if (e.unligate)
@@ -1028,27 +1035,12 @@ UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine
 			e.natural = e.ligatureWidth;
 		}
 	}
-	glued.naturalWidth = NaturalWidth(glued.items, glued.expansions); // glue may change natural
+	line.naturalWidth = NaturalWidth(line.items, line.expansions); // glue may change natural
+}
 
-	// Its light line, for align, rag and pins.
-	UtxLightLine light;
-	light.span = glued.span;
-	light.naturalWidth = glued.naturalWidth;
-	for (const UtxExpansion& e : glued.expansions)
-	{
-		light.shrink += e.shrink;
-		light.stretch += e.stretch;
-		for (const UtxExpansionPart& part : e.more)
-		{
-			light.shrink += part.shrink;
-			light.stretch += part.stretch;
-		}
-	}
-	if (candidate != nullptr)
-	{
-		light.endChar = candidate->charIndex;
-	}
-	light.baseline = glued.baseline;
+void UtxLightHooks(const UtxModifierStack& stack, UtxLightLine& light, const UtxLineContext& ctx, std::vector<UtxPinGroup>& groups,
+				   bool withAlign)
+{
 	for (const std::shared_ptr<const UtxModifier>& modifier : stack)
 	{
 		UtxRag rag;
@@ -1071,24 +1063,67 @@ UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine
 	}
 	// Align after the rag hooks, as in the demo, where it's asked for when
 	// first read: by pins, which see the rag settings, or for a line built.
-	for (const std::shared_ptr<const UtxModifier>& modifier : stack)
+	for (size_t n = 0; withAlign && n < stack.size(); n++)
 	{
 		double align = 0.0;
-		if (modifier->Align(light, ctx, &align))
+		if (stack[n]->Align(light, ctx, &align))
 		{
 			light.align = align;
 			break; // the earliest defined value wins, as with pins
 		}
 	}
-	glued.align = light.align;
-	glued.ragZone = light.ragZone;
-	glued.ragTarget = light.ragTarget;
-	glued.ragLastLine = light.ragLastLine;
-	std::vector<UtxPinGroup> groups;
 	for (const std::shared_ptr<const UtxModifier>& modifier : stack)
 	{
 		modifier->Pins(light, ctx, groups);
 	}
+}
+
+void UtxBreakPenalty(const UtxModifierStack& stack, const UtxBreakCandidate& candidate, UtxEvaluation& evaluation)
+{
+	evaluation.penalty = candidate.penalty;
+	for (const std::shared_ptr<const UtxModifier>& modifier : stack)
+	{
+		evaluation.penalty += modifier->BreakPenalty(candidate, evaluation.ctx);
+	}
+	evaluation.allowed = evaluation.penalty < kUtxForbidden;
+}
+
+UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine& line, const UtxLineContext& given,
+							  const UtxBreakCandidate* candidate)
+{
+	UtxEvaluation evaluation;
+	evaluation.ctx = given;
+	evaluation.ctx.evaluation = UtxNewEvaluation();
+	const UtxLineContext& ctx = evaluation.ctx;
+	evaluation.line = line;
+	UtxSolverLine& glued = evaluation.line;
+	UtxGlueLine(stack, glued, ctx);
+
+	// Its light line, for align, rag and pins.
+	UtxLightLine light;
+	light.span = glued.span;
+	light.naturalWidth = glued.naturalWidth;
+	for (const UtxExpansion& e : glued.expansions)
+	{
+		light.shrink += e.shrink;
+		light.stretch += e.stretch;
+		for (const UtxExpansionPart& part : e.more)
+		{
+			light.shrink += part.shrink;
+			light.stretch += part.stretch;
+		}
+	}
+	if (candidate != nullptr)
+	{
+		light.endChar = candidate->charIndex;
+	}
+	light.baseline = glued.baseline;
+	std::vector<UtxPinGroup> groups;
+	UtxLightHooks(stack, light, ctx, groups);
+	glued.align = light.align;
+	glued.ragZone = light.ragZone;
+	glued.ragTarget = light.ragTarget;
+	glued.ragLastLine = light.ragLastLine;
 	for (UtxPinGroup& group : groups)
 	{
 		for (UtxPin& pin : group)
@@ -1110,12 +1145,7 @@ UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine
 	evaluation.fits = evaluation.solution.feasible;
 	if (candidate != nullptr)
 	{
-		evaluation.penalty = candidate->penalty;
-		for (const std::shared_ptr<const UtxModifier>& modifier : stack)
-		{
-			evaluation.penalty += modifier->BreakPenalty(*candidate, ctx);
-		}
-		evaluation.allowed = evaluation.penalty < kUtxForbidden;
+		UtxBreakPenalty(stack, *candidate, evaluation);
 	}
 	return evaluation;
 }

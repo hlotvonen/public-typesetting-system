@@ -36,6 +36,7 @@
 #include "textiterator.h"
 
 // Project includes:
+#include "UtxFast.h"
 #include "UtxLog.h"
 #include "UtxShaper.h"
 #include "UtxText.h"
@@ -1053,46 +1054,27 @@ UtxLineContext UtxContextOf(const UtxParagraphSettings& settings, const UtxLineS
 */
 UtxEvaluation UtxEvaluateTile(const UtxText& text, int32 from, int32 end, const UtxSpan& tileSpan,
 							  bool16 isLastLine, const UtxParagraphSettings& settings, const UtxLineStart& at,
-							  double baseline, std::vector<UtxLeadGlyph>* leadGlyphs)
+							  double baseline, std::vector<UtxLeadGlyph>* leadGlyphs, UtxFastLines* fast)
 {
 	const UtxTimer timer(kUtxTimeEvaluate);
 	// A right-to-left paragraph is set in its parcel mirrored about its
 	// middle, so every hook sees its lines start at the span's x0, as
 	// engine.js does; UtxLineFitter mirrors the positions back.
 	const UtxSpan span = settings.style.rtl ? Mirrored(tileSpan, settings.MirrorAxis()) : tileSpan;
-	std::vector<UtxSolverItem> items = ItemsOf(text, from, end, settings);
 	UtxLeadGlyph hyphen;
 	const bool16 hyphenated = end > from && UtxHyphenAt(text, end, settings, &hyphen);
+	std::vector<UtxSolverItem> tail;
 	if (hyphenated)
 	{
 		UtxSolverItem item;
 		item.width = hyphen.width;
 		item.unit = ::ToDouble(text.GetRun(text.GetItem(end - 1).run).GetSpaceWidth());
-		items.push_back(item); // charIndex -1: no character, as engine.js's hyphen
+		tail.push_back(item); // charIndex -1: no character, as engine.js's hyphen
 	}
 	UtxLineContext ctx = UtxContextOf(settings, at, span);
 	ctx.startChar = static_cast<int>(text.GetStart() + from - settings.paragraphStart);
 	ctx.isLastLine = isLastLine;
 
-	// Text a modifier sets at the line's start, in the paragraph's first font.
-	std::vector<UtxSolverItem> lead;
-	UtxLead defined;
-	if (settings.shape && UtxLeadOf(settings.stack, ctx, defined))
-	{
-		const std::vector<UtxLeadGlyph> glyphs = settings.shape(defined.text);
-		for (const UtxLeadGlyph& glyph : glyphs)
-		{
-			UtxSolverItem item;
-			item.width = glyph.width;
-			lead.push_back(item);
-		}
-		if (leadGlyphs != nullptr)
-		{
-			*leadGlyphs = glyphs;
-		}
-	}
-	UtxSolverLine line = UtxMakeLine(items, span, settings.GetJustification(), lead, defined.space);
-	line.baseline = baseline;
 	UtxBreakCandidate candidate;
 	const uint32 last = end > from ? text.GetItem(end - 1).character : 0;
 	if (UtxIsLineEnd(last))
@@ -1114,7 +1096,50 @@ UtxEvaluation UtxEvaluateTile(const UtxText& text, int32 from, int32 end, const 
 	}
 	candidate.charIndex = static_cast<int>(text.GetStart() + end - settings.paragraphStart);
 	candidate.end = candidate.charIndex; // one item per character
+
+	// Text a modifier sets at the line's start, in the paragraph's first font.
+	std::vector<UtxSolverItem> lead;
+	UtxLead defined;
+	if (settings.shape && UtxLeadOf(settings.stack, ctx, defined))
+	{
+		const std::vector<UtxLeadGlyph> glyphs = settings.shape(defined.text);
+		for (const UtxLeadGlyph& glyph : glyphs)
+		{
+			UtxSolverItem item;
+			item.width = glyph.width;
+			lead.push_back(item);
+		}
+		if (leadGlyphs != nullptr)
+		{
+			*leadGlyphs = glyphs;
+		}
+	}
+	// Measured from the paragraph's totals, if it can be, without a lead.
+	UtxEvaluation measured;
+	if (fast != nullptr && lead.empty() && !(defined.space > 0.0) &&
+		fast->Measure(from, end, tail, ctx, candidate, baseline, measured))
+	{
+		return measured;
+	}
+	std::vector<UtxSolverItem> items = ItemsOf(text, from, end, settings);
+	items.insert(items.end(), tail.begin(), tail.end());
+	UtxSolverLine line = UtxMakeLine(items, span, settings.GetJustification(), lead, defined.space);
+	line.baseline = baseline;
 	return UtxEvaluateLine(settings.stack, line, ctx, &candidate);
+}
+
+/*
+*/
+std::unique_ptr<UtxFastLines> UtxFastLinesOf(const UtxText& text, const UtxParagraphSettings& settings)
+{
+	if (!UtxFastLines::Applies(settings.stack))
+	{
+		return nullptr;
+	}
+	const UtxTimer timer(kUtxTimeTotals);
+	const UtxLineContext ctx = UtxContextOf(settings, UtxLineStart(), UtxSpan());
+	return std::unique_ptr<UtxFastLines>(
+		new UtxFastLines(settings.stack, ItemsOf(text, 0, text.Count(), settings), settings.GetJustification(), ctx));
 }
 
 /*

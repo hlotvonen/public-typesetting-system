@@ -968,4 +968,359 @@ UtxSolution UtxSolve(const UtxSolverLine& line, const std::vector<UtxPinGroup>& 
 	return solution;
 }
 
+void UtxSums::Add(const UtxSums& other, double f)
+{
+	natural += other.natural * f;
+	held += other.held * f;
+	shrink += other.shrink * f;
+	stretch += other.stretch * f;
+	infinite += other.infinite * f;
+	soft += other.soft * f;
+	softNatural += other.softNatural * f;
+	softStretch += other.softStretch * f;
+	gather += other.gather * f;
+	rawShrink += other.rawShrink * f;
+	rawStretch += other.rawStretch * f;
+}
+
+UtxSums UtxSums::Less(const UtxSums& other) const
+{
+	UtxSums sums = *this;
+	sums.Add(other, -1.0);
+	return sums;
+}
+
+UtxSums UtxSumsOf(const UtxExpansion& e, double held)
+{
+	// As ModelOf makes an expansion's parts.
+	UtxSums sums;
+	sums.natural = e.natural;
+	sums.held = held;
+	double room = e.count > 0 ? std::max(e.natural, 0.0) : kUtxInfinity;
+	double stretch = 0.0; // the model's, for overstretch's shares
+	const auto add = [&](double partShrink, double partStretch)
+	{
+		const double shrink = std::min(std::max(partShrink, 0.0), room);
+		room -= shrink;
+		sums.shrink += shrink;
+		const double s = std::max(partStretch, 0.0);
+		if (s == kUtxInfinity)
+		{
+			sums.infinite = 1.0;
+		}
+		else
+		{
+			sums.stretch += s;
+			stretch += s;
+		}
+		sums.rawShrink += partShrink;
+		if (partStretch != kUtxInfinity)
+		{
+			sums.rawStretch += partStretch;
+		}
+	};
+	add(e.shrink, e.stretch);
+	for (const UtxExpansionPart& part : e.more)
+	{
+		add(part.shrink, part.stretch);
+	}
+	if (e.overstretch)
+	{
+		sums.soft = 1.0;
+		sums.softNatural = e.natural;
+		sums.softStretch = stretch;
+	}
+	sums.gather = e.gather ? 1.0 : 0.0;
+	return sums;
+}
+
+namespace
+{
+	/** A pin as a point of a line known by its sums: id is -1 for its start,
+		-2 for its end. */
+	struct SumsPoint
+	{
+		UtxPin pin;
+		int id = 0;
+		double key = 0.0;
+		double pos = 0.0;
+		UtxSums sums;
+	};
+
+	/** SegmentOf, from the sums at a to those at b, natural long. */
+	Segment SegmentOfSums(const UtxSums& a, const UtxSums& b, double natural)
+	{
+		Segment s;
+		s.natural = natural;
+		s.glue = b.natural - a.natural;
+		s.shrink = b.shrink - a.shrink;
+		s.stretch = b.infinite - a.infinite > 0.0 ? kUtxInfinity : b.stretch - a.stretch;
+		s.soft = b.soft - a.soft > 0.0;
+		return s;
+	}
+
+	Segment SegmentOfSums(const SumsPoint& a, const SumsPoint& b)
+	{
+		return SegmentOfSums(a.sums, b.sums, b.pos - a.pos);
+	}
+
+	/** Distribute's segment, from a to b, gone diff if Shares would share it,
+		as Shares decides that from the parts. */
+	Segment DistributeSums(const SumsPoint& a, const SumsPoint& b, double diff)
+	{
+		Segment s = SegmentOfSums(a, b);
+		if (std::abs(diff) < kEpsilon)
+		{
+			return s;
+		}
+		bool takes = false;
+		if (diff < 0.0)
+		{
+			takes = s.shrink > 0.0;
+		}
+		else if (b.sums.gather - a.sums.gather > 0.0 || s.stretch == kUtxInfinity)
+		{
+			takes = true;
+		}
+		else if (diff - s.stretch <= kEpsilon)
+		{
+			takes = s.stretch > 0.0; // the stretch takes it all, by priority
+		}
+		else if (s.soft)
+		{
+			// Past the stretch: those that may overstretch, by their stretch
+			// or natural width, which must add up to something.
+			takes = b.sums.softStretch - a.sums.softStretch > 0.0 || b.sums.softNatural - a.sums.softNatural > 0.0;
+		}
+		else
+		{
+			takes = s.stretch > 0.0 || s.glue > 0.0;
+		}
+		if (takes)
+		{
+			s.diff = diff;
+		}
+		return s;
+	}
+
+	std::vector<SumsPoint> SortedSums(std::vector<SumsPoint> points)
+	{
+		std::stable_sort(points.begin(), points.end(), [](const SumsPoint& p, const SumsPoint& q)
+		{
+			return p.key != q.key ? p.key < q.key : p.pos < q.pos;
+		});
+		return points;
+	}
+
+	/** Check, on sums. */
+	bool CheckSums(const SumsPoint& start, const SumsPoint& end, const UtxSpan& span, const std::vector<SumsPoint>& pins)
+	{
+		const std::vector<SumsPoint> points = SortedSums(pins);
+		if (points.empty())
+		{
+			const Segment whole = SegmentOfSums(start, end);
+			return whole.natural - whole.shrink <= span.x1 - span.x0 + kEpsilon;
+		}
+		for (size_t n = 1; n < points.size(); n++)
+		{
+			const SumsPoint& a = points[n - 1];
+			const SumsPoint& b = points[n];
+			if (a.id == b.id)
+			{
+				if (std::abs(a.pin.x - b.pin.x) > kEpsilon)
+				{
+					return false;
+				}
+				continue;
+			}
+			const Segment s = SegmentOfSums(a, b);
+			const double length = b.pin.x - a.pin.x;
+			const double longest = s.soft ? kUtxInfinity : s.natural + s.stretch;
+			if (length < s.natural - s.shrink - kEpsilon || length > longest + kEpsilon)
+			{
+				return false;
+			}
+		}
+		const SumsPoint& first = points.front();
+		const SumsPoint& last = points.back();
+		const Segment left = SegmentOfSums(start, first);
+		const Segment right = SegmentOfSums(last, end);
+		return first.pin.x - (left.natural - left.shrink) >= span.x0 - kEpsilon
+			&& last.pin.x + (right.natural - right.shrink) <= span.x1 + kEpsilon;
+	}
+}
+
+UtxSolution UtxSolveSums(const UtxSums& total, double natural, const std::vector<UtxPinGroup>& groups,
+						 const std::function<bool(const UtxPin& pin, UtxSumsPoint& point)>& pointOf,
+						 const UtxSolverLine& line, bool isLastLine)
+{
+	const UtxSpan& span = line.span;
+	SumsPoint start;
+	start.pin.at = UtxPin::kStart;
+	start.id = -1;
+	start.key = -kUtxInfinity;
+	SumsPoint end;
+	end.pin.at = UtxPin::kEnd;
+	end.id = -2;
+	end.key = kUtxInfinity;
+	end.pos = natural;
+	end.sums = total;
+	// A group's required pins, or its preferred ones, as points, as PointsOf.
+	const auto points = [&](const UtxPinGroup& group, bool required)
+	{
+		std::vector<SumsPoint> list;
+		for (const UtxPin& pin : group)
+		{
+			if (pin.required != required)
+			{
+				continue;
+			}
+			SumsPoint point;
+			if (pin.at == UtxPin::kStart)
+			{
+				point = start;
+			}
+			else if (pin.at == UtxPin::kEnd)
+			{
+				point = end;
+			}
+			else
+			{
+				UtxSumsPoint at;
+				if (!pointOf(pin, at))
+				{
+					continue;
+				}
+				point.id = at.id;
+				point.key = at.key;
+				point.pos = at.pos;
+				point.sums = at.sums;
+			}
+			point.pin = pin;
+			list.push_back(point);
+		}
+		return list;
+	};
+
+	std::vector<SumsPoint> kept;
+	for (const UtxPinGroup& group : groups)
+	{
+		const std::vector<SumsPoint> required = points(group, true);
+		kept.insert(kept.end(), required.begin(), required.end());
+	}
+	std::vector<UtxPin> dropped;
+	double droppedCost = 0.0;
+	const bool feasible = CheckSums(start, end, span, kept);
+	if (feasible)
+	{
+		for (const UtxPinGroup& group : groups)
+		{
+			const std::vector<SumsPoint> preferred = points(group, false);
+			if (preferred.empty())
+			{
+				continue;
+			}
+			std::vector<SumsPoint> trial = kept;
+			trial.insert(trial.end(), preferred.begin(), preferred.end());
+			if (!CheckSums(start, end, span, trial))
+			{
+				for (const SumsPoint& point : preferred)
+				{
+					dropped.push_back(point.pin);
+				}
+				droppedCost += DropCostOf(group);
+				continue;
+			}
+			const std::vector<SumsPoint> before = kept;
+			for (const SumsPoint& point : preferred)
+			{
+				const bool isNew = std::none_of(before.begin(), before.end(), [&point](const SumsPoint& k)
+				{
+					return k.id == point.id && std::abs(k.pin.x - point.pin.x) <= kEpsilon;
+				});
+				if (isNew)
+				{
+					kept.push_back(point);
+				}
+			}
+		}
+	}
+	else
+	{
+		kept.clear();
+	}
+
+	// LayoutOf, costs only.
+	const std::vector<SumsPoint> sorted = SortedSums(kept);
+	const double width = span.x1 - span.x0;
+	std::vector<Segment> segments;
+	double unused = 0.0;
+	if (sorted.empty())
+	{
+		const Segment whole = SegmentOfSums(start, end);
+		const double length = std::max(std::min(whole.natural, width), whole.natural - whole.shrink);
+		segments.push_back(DistributeSums(start, end, length - whole.natural));
+		unused = std::max(width - length, 0.0);
+	}
+	else
+	{
+		const SumsPoint& first = sorted.front();
+		const SumsPoint& last = sorted.back();
+		double leftLength = 0.0;
+		if (first.pin.at != UtxPin::kStart)
+		{
+			const Segment left = SegmentOfSums(start, first);
+			const double overflow = span.x0 - (first.pin.x - left.natural);
+			const Segment s = DistributeSums(start, first, -std::max(0.0, std::min(overflow, left.shrink)));
+			segments.push_back(s);
+			leftLength = left.natural + s.diff;
+		}
+		for (size_t n = 1; n < sorted.size(); n++)
+		{
+			const SumsPoint& a = sorted[n - 1];
+			const SumsPoint& b = sorted[n];
+			if (a.id == b.id)
+			{
+				continue;
+			}
+			const Segment s = SegmentOfSums(a, b);
+			segments.push_back(DistributeSums(a, b, b.pin.x - a.pin.x - s.natural));
+		}
+		double rightLength = 0.0;
+		if (last.pin.at != UtxPin::kEnd)
+		{
+			const Segment right = SegmentOfSums(last, end);
+			const double overflow = last.pin.x + right.natural - span.x1;
+			const Segment s = DistributeSums(last, end, -std::max(0.0, std::min(overflow, right.shrink)));
+			segments.push_back(s);
+			rightLength = right.natural + s.diff;
+		}
+		unused = std::max(first.pin.x - leftLength - span.x0, 0.0) + std::max(span.x1 - last.pin.x - rightLength, 0.0);
+	}
+
+	UtxSolution solution;
+	solution.feasible = feasible;
+	for (const SumsPoint& point : kept)
+	{
+		solution.kept.push_back(point.pin);
+	}
+	solution.dropped = dropped;
+	double glue = 0.0;
+	for (const Segment& s : segments)
+	{
+		glue += Badness(s);
+		if (s.glue > kEpsilon)
+		{
+			solution.ratios.push_back((s.glue + s.diff) / s.glue);
+		}
+	}
+	const double ragged = (isLastLine && !line.ragLastLine) || width <= 0.0 ? 0.0 : RaggedCost(unused, width, line.ragZone, line.ragTarget);
+	solution.cost.total = glue + ragged + droppedCost;
+	solution.cost.glue = glue;
+	solution.cost.ragged = ragged;
+	solution.cost.dropped = droppedCost;
+	solution.fitness = FitnessOf(segments);
+	return solution;
+}
+
 // End, UtxSolver.cpp.

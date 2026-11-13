@@ -31,8 +31,8 @@ if [ -d "$indesign/WRServices.framework" ]; then
 	build UtxWaxLogTest "$source/UtxWaxLog.cpp" -I"$wrservices" -F"$indesign" -framework WRServices -Wl,-rpath,"$indesign"
 	logtest=UtxWaxLogTest
 fi
-build UtxEngineTest "$source/UtxSolver.cpp" "$source/UtxEngine.cpp" "$source/UtxJson.cpp" "$source/UtxModifierUse.cpp"
-build UtxScriptTest "$source/UtxSolver.cpp" "$source/UtxEngine.cpp" "$source/UtxJson.cpp" "$source/UtxModifierUse.cpp" \
+build UtxEngineTest "$source/UtxSolver.cpp" "$source/UtxEngine.cpp" "$source/UtxFast.cpp" "$source/UtxJson.cpp" "$source/UtxModifierUse.cpp"
+build UtxScriptTest "$source/UtxSolver.cpp" "$source/UtxEngine.cpp" "$source/UtxFast.cpp" "$source/UtxJson.cpp" "$source/UtxModifierUse.cpp" \
 	"$source/UtxStackEditor.cpp" "$source/UtxScript.cpp" "$quickjs/libquickjs.a"
 
 status=0

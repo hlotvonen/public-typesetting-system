@@ -16,6 +16,8 @@
 #include "UtxParagraphSettings.h"
 #include "UtxShaper.h"
 
+class UtxFastLines;
+
 class IComposeScanner;
 class IDrawingStyle;
 class IFontInstance;
@@ -265,6 +267,9 @@ bool16 UtxIsTrailingSpace(uint32 character);
 		(LineStart), which come first in the solution: their x are
 		solution.xs[0] to [line.lead - 1], and item k's is then
 		solution.xs[line.lead + k - from].
+	@param fast IN if not null, the paragraph's tried lines from totals
+		(UtxFastLinesOf): a line it can measure is, without being built,
+		and has no items and no positions; others are built as usual.
 	@return the line after its modifiers' glue, and its solution: item k's x,
 		in the parcel's coordinates (mirrored, right to left), is solution.xs[k - from],
 		or where it reads on the page if the solution is visual. With its break's
@@ -274,7 +279,12 @@ bool16 UtxIsTrailingSpace(uint32 character);
 */
 UtxEvaluation UtxEvaluateTile(const UtxText& text, int32 from, int32 end, const UtxSpan& span,
 							  bool16 isLastLine, const UtxParagraphSettings& settings, const UtxLineStart& at,
-							  double baseline, std::vector<UtxLeadGlyph>* leadGlyphs = nullptr);
+							  double baseline, std::vector<UtxLeadGlyph>* leadGlyphs = nullptr, UtxFastLines* fast = nullptr);
+
+/** The paragraph composer's tried lines from totals (UtxFastLines) for the
+	text's items, from its start, with the paragraph's modifiers.
+	@return null if they need every tried line built (UtxFastLines::Applies). */
+std::unique_ptr<UtxFastLines> UtxFastLinesOf(const UtxText& text, const UtxParagraphSettings& settings);
 
 /** Whether a line whose last item is end - 1 ends at a hyphen: whether the
 	paragraph may break there at one (UtxParagraphSettings::hyphens).

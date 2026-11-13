@@ -28,6 +28,7 @@
 
 // Project includes:
 #include "UtxEngine.h"
+#include "UtxFast.h"
 #include "UtxLineBreaker.h"
 #include "UtxLog.h"
 #include "UtxParagraphSettings.h"
@@ -1056,10 +1057,14 @@ bool16 UtxLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 	{
 		return hasSlot(slot) ? UtxTileSpan(text, from, tileOf(slot).x, tileOf(slot).width, settings, at) : UtxSpan();
 	};
+	// Tried lines measured from the paragraph's totals, without building
+	// them, where the modifiers let them be (plan-performance.md 5.6).
+	const std::unique_ptr<UtxFastLines> fast = UtxFastLinesOf(text, settings);
 	paragraph.evaluate = [&](int from, int end, int slot, const UtxSpan& span, const UtxLineStart& at)
 	{
 		const double baseline = hasSlot(slot) ? ::ToDouble(rowOf(slot).row.bottom) : 0.0;
-		return UtxEvaluateTile(text, from, end, span, text.GetStart() + end >= start.paragraphEnd, settings, at, baseline);
+		return UtxEvaluateTile(text, from, end, span, text.GetStart() + end >= start.paragraphEnd, settings, at, baseline,
+							   nullptr, fast.get());
 	};
 	paragraph.finish = [&settings](const UtxEvaluation& evaluation) { return UtxFinishLine(settings.stack, evaluation); };
 	if (!settings.stack.empty())
@@ -1130,6 +1135,11 @@ bool16 UtxLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 	{
 		const UtxTimer timer(kUtxTimeBreak);
 		breaks = UtxBreakParagraph(paragraph);
+	}
+	if (fast != nullptr && UtxLogVerbose())
+	{
+		UtxLog("UtxLineBreaker: %d tried lines measured from totals, %d built, at %d\n", fast->measured, fast->built,
+			   static_cast<int32>(start.start));
 	}
 	if (breaks.empty() || !hasSlot(breaks.back().slot))
 	{

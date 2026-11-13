@@ -11,6 +11,7 @@
 #include <string>
 
 #include "UtxEngine.h"
+#include "UtxFast.h"
 #include "UtxScript.h"
 
 namespace
@@ -45,8 +46,11 @@ namespace
 		int spans = 0;
 	};
 
+	/** Lines from the paragraph's totals, made again for each compose, as the plug-in does; none if null. */
+	typedef std::unique_ptr<UtxFastLines> Fast;
+
 	UtxParagraph Paragraph(const std::shared_ptr<const std::u16string>& text, const UtxModifierStack& stack, double width,
-						   Counts& counts)
+						   Counts& counts, Fast* fast = nullptr)
 	{
 		const std::vector<UtxSolverItem> items = Items(*text);
 		const int count = static_cast<int>(items.size());
@@ -90,11 +94,10 @@ namespace
 			const std::vector<UtxSolverItem> remaining(items.begin() + from, items.end());
 			return UtxLineSpan(stack, ctx.span, remaining, ctx);
 		};
-		paragraph.evaluate = [items, stack, count, text, wordSpacing, &counts](int from, int end, int slot, const UtxSpan& span,
-																			   const UtxLineStart& at)
+		paragraph.evaluate = [items, stack, count, text, wordSpacing, &counts, fast](int from, int end, int slot, const UtxSpan& span,
+																					 const UtxLineStart& at)
 		{
 			counts.evaluations++;
-			const std::vector<UtxSolverItem> line(items.begin() + from, items.begin() + end);
 			UtxLineContext ctx;
 			ctx.span = span;
 			ctx.isLastLine = end == count;
@@ -105,6 +108,12 @@ namespace
 			candidate.kind = end == count ? UtxBreakCandidate::kEnd : UtxBreakCandidate::kSpace;
 			candidate.end = end;
 			candidate.charIndex = end;
+			UtxEvaluation measured;
+			if (fast != nullptr && *fast != nullptr && (*fast)->Measure(from, end, {}, ctx, candidate, 0.0, measured))
+			{
+				return measured;
+			}
+			const std::vector<UtxSolverItem> line(items.begin() + from, items.begin() + end);
 			return UtxEvaluateLine(stack, UtxMakeLine(line, span, wordSpacing), ctx, &candidate);
 		};
 		paragraph.finish = [stack](const UtxEvaluation& evaluation) { return UtxFinishLine(stack, evaluation); };
@@ -164,11 +173,30 @@ namespace
 		const std::shared_ptr<const std::u16string> text = std::make_shared<std::u16string>(kText, kText + std::strlen(kText));
 		Counts single;
 		Counts total;
+		Counts measured;
+		Fast fast;
 		const UtxParagraph forSingle = Paragraph(text, stack, 250.0, single);
 		const UtxParagraph forTotal = Paragraph(text, stack, 250.0, total);
+		const UtxParagraph forFast = Paragraph(text, stack, 250.0, measured, &fast);
 		int lines = 0;
 		const double singleMs = Milliseconds(runs, [&] { lines = SingleLines(forSingle); });
 		const double totalMs = Milliseconds(runs, [&] { UtxBreakParagraph(forTotal); });
+		// The paragraph composer with lines from totals: making them, then composing.
+		UtxJustification justification;
+		justification.wordSpacing.min = 0.8;
+		justification.wordSpacing.max = 1.33;
+		const std::vector<UtxSolverItem> items = Items(*text);
+		UtxLineContext paragraphCtx;
+		paragraphCtx.text = text.get();
+		const bool applies = UtxFastLines::Applies(stack);
+		int fromTotals = 0;
+		std::vector<UtxBreak> fastBreaks;
+		const double fastMs = Milliseconds(runs, [&]
+		{
+			fast.reset(applies ? new UtxFastLines(stack, items, justification, paragraphCtx) : nullptr);
+			fastBreaks = UtxBreakParagraph(forFast);
+			fromTotals = fast != nullptr ? fast->measured : 0;
+		});
 		// After the paragraph: its lines set again, then placeLine and paragraphEnd, as UtxParagraphComposed does.
 		const std::vector<UtxBreak> breaks = UtxBreakParagraph(forTotal);
 		const double endMs = Milliseconds(runs, [&]
@@ -188,6 +216,13 @@ namespace
 		std::printf("%-26s %3d lines   single-line %8.3f ms (%4d evaluations)   paragraph %8.3f ms (%5d evaluations)   end %7.3f ms\n",
 					name.c_str(), lines, singleMs, single.evaluations / runs, totalMs, total.evaluations / runs, endMs);
 		std::printf("%-26s spans: %d single-line, %d paragraph\n", "", single.spans / runs, total.spans / runs);
+		bool same = fastBreaks.size() == breaks.size();
+		for (size_t n = 0; same && n < breaks.size(); n++)
+		{
+			same = fastBreaks[n].end == breaks[n].end;
+		}
+		std::printf("%-26s from totals: paragraph %8.3f ms (%5d measured), %.1f× faster, %s\n", "", fastMs, fromTotals,
+					fastMs > 0 ? totalMs / fastMs : 0.0, applies ? (same ? "same breaks" : "BREAKS DIFFER") : "needs lines built");
 	}
 }
 

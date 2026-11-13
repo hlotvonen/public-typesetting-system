@@ -74,7 +74,7 @@ namespace
 
 	const char* const kTimedNames[kUtxTimeCount] = {
 		"Recompose", "RebuildLineToFit", "can compose", "settings", "state before", "line start", "read text",
-		"tiles", "line breaking", "evaluate line", "add runs", "paragraph composed", "damage",
+		"tiles", "line breaking", "evaluate line", "paragraph totals", "add runs", "paragraph composed", "damage",
 	};
 
 	/** The calls and time of each part since the last report. */

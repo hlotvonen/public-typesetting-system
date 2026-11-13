@@ -1496,6 +1496,8 @@ namespace
 
 		bool HasLineEnd() const override { return fLineEnd; }
 
+		bool HasPins() const override { return fPins; }
+
 		UtxState LineEnd(const UtxEvaluation& evaluation, const UtxLineContext& ctx) const override
 		{
 			if (!fLineEnd)

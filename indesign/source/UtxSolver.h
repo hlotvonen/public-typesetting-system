@@ -7,6 +7,7 @@
 #ifndef __UtxSolver_h__
 #define __UtxSolver_h__
 
+#include <functional>
 #include <limits>
 #include <vector>
 
@@ -259,6 +260,68 @@ double UtxExpansionKey(const UtxExpansion& expansion);
 	@return the positions and cost.
 */
 UtxSolution UtxSolve(const UtxSolverLine& line, const std::vector<UtxPinGroup>& groups, bool isLastLine = false);
+
+/** What a run of a line's expansions adds up to, as the solver's model
+	has them (plan-performance.md 5.6; fast.js's Sums): what UtxFastLines
+	keeps running totals of, so a tried line is solved without building it. */
+struct UtxSums
+{
+	/** Natural widths, and the widths of the items they hold. */
+	double natural = 0.0;
+	double held = 0.0;
+	/** Each part's shrink, at least 0 and, in an expansion holding items, at
+		most what's left of its natural width; each part's stretch, at least
+		0, those without limit left out. */
+	double shrink = 0.0;
+	double stretch = 0.0;
+	/** How many stretch without limit. */
+	double infinite = 0.0;
+	/** How many may overstretch, and their natural widths and stretch. */
+	double soft = 0.0;
+	double softNatural = 0.0;
+	double softStretch = 0.0;
+	/** How many gather. */
+	double gather = 0.0;
+	/** Shrink and stretch as glue left them, which hooks see (UtxLightLine);
+		stretch without limit left out. */
+	double rawShrink = 0.0;
+	double rawStretch = 0.0;
+
+	/** Adds f of other. */
+	void Add(const UtxSums& other, double f = 1.0);
+	/** @return this less other. */
+	UtxSums Less(const UtxSums& other) const;
+};
+
+/** One expansion's sums.
+	@param held IN the widths of the items it holds. */
+UtxSums UtxSumsOf(const UtxExpansion& expansion, double held);
+
+/** A point of a line known by its sums, as an anchor pin holds it: id the
+	same for pins on the same point, key ordering it along the line among
+	other anchors (start is below every key, end above), pos its natural x
+	from the line's first item, sums those of the expansions before it and
+	half of its own. */
+struct UtxSumsPoint
+{
+	int id = 0;
+	double key = 0.0;
+	double pos = 0.0;
+	UtxSums sums;
+};
+
+/** UtxSolve for a line known by its sums, without its items: what UtxSolve
+	gives its feasible, cost, fitness and dropped pins, without positions.
+	@param total IN the line's expansions' sums.
+	@param natural IN its natural width.
+	@param groups IN pins on its start, its end, or anchors (kSpace,
+		kLetter); no others.
+	@param pointOf IN an anchor pin as a point; false for one with nothing to hold.
+	@param line IN only its span, ragZone, ragTarget and ragLastLine are read.
+	@param isLastLine IN as UtxSolve's. */
+UtxSolution UtxSolveSums(const UtxSums& total, double natural, const std::vector<UtxPinGroup>& groups,
+						 const std::function<bool(const UtxPin& pin, UtxSumsPoint& point)>& pointOf,
+						 const UtxSolverLine& line, bool isLastLine);
 
 #endif // __UtxSolver_h__
 // End, UtxSolver.h.
