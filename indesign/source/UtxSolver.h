@@ -63,9 +63,19 @@ struct UtxSolverItem
 	/** A letter in a joining script (Arabic): no letter spacing between two
 		of them (UtxMakeLine). The solver doesn't read it. */
 	bool joining = false;
-	/** A kashida may go before it: it starts a letter at a kashida point
-		(UtxKashidaPoints), not inside a ligature. The solver doesn't read it. */
+	/** A kashida may go before it: it starts a letter at its word's kashida
+		point (UtxKashidaPoints), a join a tatweel may go in, not inside a
+		ligature. The solver doesn't read it. */
 	bool kashida = false;
+	/** It's its word's other join, the one it takes while the ligature its
+		best is inside is kept (space.fallback). */
+	bool kashidaFallback = false;
+	/** Its word's best join is before it, inside a ligature a typed tatweel
+		parts (Plex's fa-yeh): a kashida goes there that stretches only if a
+		modifier breaks the ligature (space.ligature), the word then
+		ligatureWidth wider. Not a kashida. The solver doesn't read them. */
+	bool ligatureKashida = false;
+	double ligatureWidth = 0.0;
 };
 
 /** One way an expansion may change, after its primary one. */
@@ -106,10 +116,15 @@ struct UtxExpansion
 	std::vector<UtxExpansionPart> more;
 	/** May stretch past its stretch, as TeX's glue does. */
 	bool overstretch = false;
+	/** On a line that stretches, the last in the text (by charIndex) of a
+		segment's expansions that gather takes all its stretch, what every
+		expansion there would have taken; the line costs as if it didn't
+		(space.gather: the Kashida modifier's Lengthen). */
+	bool gather = false;
 	UtxExpansionLimits limits;
 	/** Where it is in the paragraph's text: the character after it, as
 		glue sees it (space.char); -1 before a hyphen or lead. The engine
-		sets it; the solver doesn't read it. */
+		sets it; the solver reads it only to find the last that gathers. */
 	int charIndex = -1;
 	/** A letter gap's unit, the space width of the letter before it, as
 		glue sees it (space.unit); 0 for others. The solver doesn't read it. */
@@ -117,6 +132,15 @@ struct UtxExpansion
 	/** A kashida's letter's size in points, which a modifier gives it a
 		limit in ems by (the Kashida modifier); 0 for others. The solver doesn't read it. */
 	double em = 0.0;
+	/** A kashida inside a ligature (UtxSolverItem::ligatureKashida): how
+		much wider its word is unligated, space.ligature.width; and whether
+		a modifier breaks it (space.unligate), its natural width then that,
+		so its tatweel grows from nothing. The solver doesn't read them. */
+	bool ligature = false;
+	double ligatureWidth = 0.0;
+	bool unligate = false;
+	/** A kashida at its word's other join (space.fallback). */
+	bool fallback = false;
 };
 
 /** A point of the line pinned to an x. */

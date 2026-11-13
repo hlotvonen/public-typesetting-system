@@ -141,6 +141,23 @@ test("a kashida narrower than a tatweel is one, narrowed to its gap; none on a l
   assert.ok(set(TEXT, { modifiers: [] }).every((l) => l.items.every((item) => !item.kashida)), "ragged");
 });
 
+test("a narrowed tatweel keeps the ink past its advance, which reaches into the letter it joins, as wide", () => {
+  // IBM Plex Sans Arabic's: 0.2 em (here 2) left of its advance, none right.
+  font.glyphInk = (gid) => (gid === 0x0640 ? { left: -200, right: 1000 } : null);
+  let lines;
+  try {
+    lines = set(TEXT, { width: 100 });
+  } finally {
+    delete font.glyphInk;
+  }
+  const tatweel = lines.flatMap((l) => l.items).find((item) => item.kashida);
+  assert.ok(tatweel.drawnWidth < 10, "narrowed");
+  const inkLeft = tatweel.x + tatweel.dx - 2 * tatweel.scaleX;
+  const inkRight = tatweel.x + tatweel.dx + 10 * tatweel.scaleX;
+  near(inkLeft, tatweel.x - 2, "left ink");
+  near(inkRight, right(tatweel), "right ink");
+});
+
 test("a kashida wider than a tatweel is copies of it at its own width, filling the gap and never past it", () => {
   // One word on a line, 80 wide in 135: its kashida is 55, six tatweels 10
   // wide, overlapping. Each is drawn rightwards from its x, so whichever way

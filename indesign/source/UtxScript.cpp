@@ -299,6 +299,10 @@ globalThis.untext = {
 			SetProperty(context, object, "more", PartsToJS(context, e.more));
 		}
 		SetProperty(context, object, "overstretch", JS_NewBool(context, e.overstretch));
+		if (e.gather)
+		{
+			SetProperty(context, object, "gather", JS_NewBool(context, true));
+		}
 		if (e.em > 0.0)
 		{
 			SetNumber(context, object, "em", e.em);
@@ -329,6 +333,11 @@ globalThis.untext = {
 		e.priority = NumberOf(context, object, "priority", 0.0);
 		e.more = PartsOf(context, object, "more");
 		e.overstretch = BoolOf(context, object, "overstretch");
+		e.gather = BoolOf(context, object, "gather");
+		e.ligature = before.ligature;
+		e.ligatureWidth = before.ligatureWidth;
+		e.fallback = before.fallback;
+		e.unligate = before.ligature && BoolOf(context, object, "unligate");
 		e.em = NumberOf(context, object, "em", before.em);
 		e.charIndex = before.charIndex;
 		e.unit = before.unit;
@@ -354,6 +363,20 @@ globalThis.untext = {
 		if (e.unit > 0.0)
 		{
 			SetNumber(context, object, "unit", e.unit);
+		}
+		if (e.ligature)
+		{
+			JSValue ligature = JS_NewObject(context);
+			SetNumber(context, ligature, "width", e.ligatureWidth);
+			SetProperty(context, object, "ligature", ligature);
+		}
+		if (e.fallback)
+		{
+			SetProperty(context, object, "fallback", JS_NewBool(context, true));
+		}
+		if (e.unligate)
+		{
+			SetProperty(context, object, "unligate", JS_NewBool(context, true)); // as an earlier modifier left it
 		}
 		return object;
 	}

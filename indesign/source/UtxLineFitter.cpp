@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -232,7 +233,7 @@ namespace
 	/** A new text run for the items from from, which share a drawing style,
 		at x, drawn at their size and horizontal scale, with no glyphs yet.
 		@return the run, AddRef'd; nil if it could not be made. */
-	IWaxRun* CreateTextRun(const UtxText& text, int32 from, const PMReal& x, const PMReal& testScale)
+	IWaxRun* CreateTextRun(const UtxText& text, int32 from, const PMReal& x, const PMReal& testScale, double tatweelScale = 1.0)
 	{
 		const UtxRun& run = text.GetRun(text.GetItem(from).run);
 		IDrawingStyle* drawingStyle = run.GetDrawingStyle();
@@ -258,10 +259,11 @@ namespace
 			fontMatrix.Scale(run.GetScale(), run.GetScale());
 			waxRenderData->SetFontMatrix(fontMatrix);
 		}
-		if (text.GetItem(from).scale != 1.0)
+		if (text.GetItem(from).scale != 1.0 || tatweelScale != 1.0)
 		{
+			// Glyph scaling's, or a narrow kashida's tatweel's (AddKashida).
 			PMMatrix fontMatrix = waxRenderData->GetFontMatrix();
-			fontMatrix.Scale(text.GetItem(from).scale, 1.0);
+			fontMatrix.Scale(text.GetItem(from).scale * tatweelScale, 1.0);
 			waxRenderData->SetFontMatrix(fontMatrix);
 		}
 		if (testScale != 1.0)
@@ -490,10 +492,14 @@ namespace
 		double glyphX;
 		double glyphWidth;
 		std::vector<PlacedGlyph> glyphs;
+		/** Not 1: it holds only a kashida's tatweel, drawn narrower, in a run
+			of its own at this horizontal scale (AddKashida). */
+		double tatweelScale = 1.0;
 	};
 
 	/** The tatweels that fill a kashida's gap from x to x + w: as many as it
-		takes, overlapping evenly, a single one centred. */
+		takes, at their own width, overlapping evenly, as typed tatweels join
+		(engine.js's tatweelCopies); one, centred, in a narrower gap. */
 	void AddTatweels(std::vector<PlacedGlyph>& glyphs, Text::GlyphID tatweel, double tatweelWidth, double x, double w)
 	{
 		const int count = std::max(1, static_cast<int>(std::ceil(w / tatweelWidth - 1e-6)));
@@ -502,6 +508,73 @@ namespace
 			const double at = count == 1 ? x + (w - tatweelWidth) / 2.0 : x + j * (w - tatweelWidth) / (count - 1);
 			glyphs.push_back(PlacedGlyph{tatweel, at, 0.0, 0.0});
 		}
+	}
+
+	/** Fills a kashida's gap, from x to x + w, with the tatweel of the item
+		owner, the letter before the join: copies at its own width
+		(AddTatweels); or, narrower than one, one tatweel drawn narrower, as
+		engine.js does. InDesign scales a run, not a glyph, so the owner then
+		becomes a run of its own at that horizontal scale, holding only the
+		tatweel, and its letter's glyphs go to a neighbour's (the letter before
+		it, else the one after the gap), drawn where they were: its width, so
+		the cursor's places, stay. Otherwise a whole tatweel overhangs the
+		letters on both sides, into their curves (Adobe Arabic's, 0.195 em). */
+	void AddKashida(std::vector<PlacedItem>& placed, const std::vector<int>& placedAt, const UtxText& text, int32 owner,
+					Text::GlyphID tatweel, double tatweelWidth, double x, double w)
+	{
+		PlacedItem& item = placed[placedAt[owner]];
+		if (w >= tatweelWidth - 1e-6)
+		{
+			AddTatweels(item.glyphs, tatweel, tatweelWidth, x, w);
+			return;
+		}
+		const auto neighbour = [&](int32 i) -> PlacedItem*
+		{
+			if (i < 0 || i >= static_cast<int32>(placedAt.size()) || i == owner || placedAt[i] < 0)
+			{
+				return nullptr;
+			}
+			PlacedItem& other = placed[placedAt[i]];
+			const UtxItem& textItem = text.GetItem(i);
+			return !textItem.IsInline() && textItem.run == text.GetItem(owner).run && other.level == item.level &&
+				other.tatweelScale == 1.0 ? &other : nullptr;
+		};
+		PlacedItem* adopter = neighbour(owner - 1);
+		if (adopter == nullptr)
+		{
+			adopter = neighbour(owner + 1);
+		}
+		if (adopter == nullptr)
+		{
+			AddTatweels(item.glyphs, tatweel, tatweelWidth, x, w); // centred
+			return;
+		}
+		for (PlacedGlyph glyph : item.glyphs)
+		{
+			glyph.main = false;
+			adopter->glyphs.push_back(glyph);
+		}
+		// Only its body narrows: the ink past either side of its advance,
+		// which the font draws to reach into the letters it joins, stays as
+		// wide, as engine.js's narrowTatweel (IBM Plex Sans Arabic's reaches
+		// 20 units into the letter to its left, filling a notch cut there).
+		// The run scales a glyph about its origin, so that moves to keep the
+		// left ink where it would be unnarrowed.
+		double scale = w / tatweelWidth;
+		double at = x;
+		double left = 0.0;
+		double right = 0.0;
+		if (text.GetRun(text.GetItem(owner).run).GetGlyphInk(tatweel, left, right))
+		{
+			const double reach = w - left + (right - tatweelWidth); // the ink's width once narrowed
+			if (reach > 0.0)
+			{
+				scale = std::min(reach / (right - left), 1.0);
+				at = x + left * (1.0 - scale);
+			}
+		}
+		item.glyphs.assign(1, PlacedGlyph{tatweel, at, 0.0, 0.0, true});
+		item.tatweelScale = scale;
 	}
 
 	/** Places a line's items as they read on the page, for a paragraph with
@@ -666,13 +739,102 @@ namespace
 			}
 			item.glyphs[item.glyphs.size() - textItem.glyphs.size() + widest].main = true;
 		}
+		// Words a kashida breaks the ligature of (unligate), set across where
+		// the word and its kashida are as if a tatweel were typed there
+		// (engine.js's unligateWord): the glyphs left of its place from the
+		// word's left, the rest to its right end, each on its own letter, and
+		// tatweels between.
+		for (size_t e = 0; e < line.expansions.size() && e < solution.widths.size(); e++)
+		{
+			const UtxExpansion& expansion = line.expansions[e];
+			const int32 b = expansion.after + 1 - leadCount;
+			if (expansion.kind != UtxExpansion::kKashida || !expansion.unligate || b < 1 || b >= count ||
+				text.GetItem(b).unligated == nullptr)
+			{
+				continue;
+			}
+			const UtxUnligated& unligated = *text.GetItem(b).unligated;
+			const int32 first = static_cast<int32>(settings.paragraphStart + unligated.start - text.GetStart());
+			const int32 end = static_cast<int32>(settings.paragraphStart + unligated.end - text.GetStart());
+			bool placedAll = first >= 0 && end <= count && first < end;
+			double left = std::numeric_limits<double>::infinity();
+			double right = -std::numeric_limits<double>::infinity();
+			for (int32 i = first; placedAll && i < end; i++)
+			{
+				if (placedAt[i] < 0)
+				{
+					placedAll = false;
+					break;
+				}
+				const PlacedItem& item = placed[placedAt[i]];
+				left = std::min(left, item.glyphX);
+				right = std::max(right, item.glyphX + item.glyphWidth);
+			}
+			if (!placedAll)
+			{
+				continue;
+			}
+			const double scale = ::ToDouble(text.GetItem(first).scale);
+			double total = 0.0;
+			double leftWidth = 0.0;
+			for (int g = 0; g < static_cast<int>(unligated.glyphs.size()); g++)
+			{
+				total += unligated.glyphs[g].advance * scale;
+				leftWidth += g < unligated.split ? unligated.glyphs[g].advance * scale : 0.0;
+			}
+			const double gap = std::max(right - left - total, 0.0);
+			for (int32 i = first; i < end; i++)
+			{
+				placed[placedAt[i]].glyphs.clear();
+			}
+			double at = left;
+			std::vector<size_t> widest(end - first, 0);
+			std::vector<double> widestAdvance(end - first, -1.0);
+			for (int g = 0; g < static_cast<int>(unligated.glyphs.size()); g++)
+			{
+				const UtxShapedGlyph& glyph = unligated.glyphs[g];
+				if (g == unligated.split)
+				{
+					at += gap;
+				}
+				int32 i = static_cast<int32>(settings.paragraphStart + glyph.cluster - text.GetStart());
+				i = std::min(std::max(i, first), end - 1);
+				std::vector<PlacedGlyph>& glyphs = placed[placedAt[i]].glyphs;
+				if (glyph.advance > widestAdvance[i - first])
+				{
+					widest[i - first] = glyphs.size();
+					widestAdvance[i - first] = glyph.advance;
+				}
+				glyphs.push_back(PlacedGlyph{static_cast<Text::GlyphID>(glyph.glyph), at, glyph.dx * scale, glyph.dy});
+				at += glyph.advance * scale;
+			}
+			// Each letter's widest glyph stands for it; one left with none
+			// (still in a cluster) is an invisible space, as a component is.
+			for (int32 i = first; i < end; i++)
+			{
+				PlacedItem& item = placed[placedAt[i]];
+				if (item.glyphs.empty())
+				{
+					item.glyphs.push_back(PlacedGlyph{text.GetRun(text.GetItem(i).run).GetSpaceGlyph(), item.glyphX, 0.0, 0.0, true});
+					continue;
+				}
+				item.glyphs[widest[i - first]].main = true;
+			}
+			const UtxRun& run = text.GetRun(text.GetItem(b - 1).run);
+			const Text::GlyphID tatweel = run.GetFontInstance()->GetGlyphID(UTF32TextChar(0x0640));
+			const double tatweelWidth = tatweel != kInvalidGlyphID && tatweel != 0 ? ::ToDouble(run.GetGlyphWidth(tatweel)) : 0.0;
+			if (gap >= 0.05 && tatweelWidth > 0.0 && placedAt[b - 1] >= 0)
+			{
+				AddKashida(placed, placedAt, text, b - 1, tatweel, tatweelWidth, left + leftWidth, gap);
+			}
+		}
 		// Kashidas: tatweels between the glyphs of the two letters a kashida
 		// joins, wherever the space the solver gave it ended up.
 		for (size_t e = 0; e < line.expansions.size() && e < solution.widths.size(); e++)
 		{
 			const int32 i = line.expansions[e].after - leadCount;
-			if (line.expansions[e].kind != UtxExpansion::kKashida || solution.widths[e] < 0.05 || i < 0 || i + 1 >= count ||
-				placedAt[i] < 0 || placedAt[i + 1] < 0)
+			if (line.expansions[e].kind != UtxExpansion::kKashida || line.expansions[e].unligate || solution.widths[e] < 0.05 || i < 0 ||
+				i + 1 >= count || placedAt[i] < 0 || placedAt[i + 1] < 0)
 			{
 				continue;
 			}
@@ -687,7 +849,7 @@ namespace
 			const double tatweelWidth = tatweel != kInvalidGlyphID && tatweel != 0 ? ::ToDouble(run.GetGlyphWidth(tatweel)) : 0.0;
 			if (gap >= 0.05 && tatweelWidth > 0.0) // with none in the font, the gap stays
 			{
-				AddTatweels(before.glyphs, tatweel, tatweelWidth, from, gap);
+				AddKashida(placed, placedAt, text, i, tatweel, tatweelWidth, from, gap);
 			}
 		}
 		// A lead's glyphs go with the first character, a hyphen with the last.
@@ -1003,13 +1165,14 @@ namespace
 				const PlacedItem& next = placed[end];
 				const UtxItem& item = text.GetItem(next.item);
 				if (item.IsInline() || item.run != startItem.run || next.level != start.level ||
-					next.item != placed[end - 1].item + step || !SameScale(item, startItem) || item.shift != startItem.shift)
+					next.item != placed[end - 1].item + step || !SameScale(item, startItem) || item.shift != startItem.shift ||
+					next.tatweelScale != start.tatweelScale)
 				{
 					break;
 				}
 				end++;
 			}
-			IWaxRun* waxRun = CreateTextRun(text, start.item, start.x - lineX, 1.0);
+			IWaxRun* waxRun = CreateTextRun(text, start.item, start.x - lineX, 1.0, start.tatweelScale);
 			if (waxRun == nil)
 			{
 				return kFalse;

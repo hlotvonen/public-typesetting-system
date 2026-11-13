@@ -6,6 +6,8 @@
 
 #include "UtxShaper.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <dlfcn.h>
 #include <map>
@@ -276,6 +278,97 @@ bool UtxShape(const UtxShapeRequest& request, std::vector<UtxShapedGlyph>& out)
 	}
 	hb.buffer_destroy(buffer);
 	return true;
+}
+
+bool UtxShapeWithTatweel(const UtxShapeRequest& request, int at, UtxTatweelShape& out)
+{
+	out = UtxTatweelShape();
+	if (request.text == nullptr || at <= request.start || at >= request.end || request.end > static_cast<int>(request.text->size()))
+	{
+		return false;
+	}
+	// Remembered by everything shaping reads, and the word.
+	std::string key = request.fontPath + '\0' + request.postScriptName + '\0' + request.script + '\0' + request.language + '\0';
+	for (const float axis : request.axes)
+	{
+		key += std::to_string(axis) + ',';
+	}
+	for (const std::string& feature : request.features)
+	{
+		key += feature + ',';
+	}
+	key += std::to_string(request.xSize) + ',' + std::to_string(request.ySize) + (request.rtl ? "r" : "l") + std::to_string(at - request.start) + '\0';
+	for (int i = request.start; i < request.end; i++)
+	{
+		const char16_t unit = (*request.text)[i];
+		key += static_cast<char>(unit & 0xff);
+		key += static_cast<char>(unit >> 8);
+	}
+	static std::mutex mutex;
+	static std::map<std::string, std::pair<bool, UtxTatweelShape>> shapes;
+	std::lock_guard<std::mutex> lock(mutex);
+	const auto found = shapes.find(key);
+	if (found == shapes.end())
+	{
+		std::pair<bool, UtxTatweelShape> made(false, UtxTatweelShape());
+		UtxTatweelShape& shape = made.second;
+		// The word alone, as it is and with the tatweel; clusters as in the text.
+		const std::u16string word = request.text->substr(request.start, request.end - request.start);
+		const int offset = at - request.start;
+		const std::u16string typed = word.substr(0, offset) + u"\u0640" + word.substr(offset);
+		UtxShapeRequest plainRequest = request;
+		plainRequest.text = &word;
+		plainRequest.start = 0;
+		plainRequest.end = static_cast<int>(word.size());
+		UtxShapeRequest typedRequest = plainRequest;
+		typedRequest.text = &typed;
+		typedRequest.end = static_cast<int>(typed.size());
+		std::vector<UtxShapedGlyph> plain;
+		std::vector<UtxShapedGlyph> with;
+		made.first = UtxShape(plainRequest, plain) && UtxShape(typedRequest, with);
+		if (made.first)
+		{
+			bool seen = false;
+			for (const UtxShapedGlyph& glyph : with)
+			{
+				if (glyph.cluster == offset)
+				{
+					shape.tatweel = glyph.glyph != 0 && glyph.advance > 0.0;
+					seen = true;
+					continue;
+				}
+				UtxShapedGlyph moved = glyph;
+				moved.cluster = request.start + (glyph.cluster > offset ? glyph.cluster - 1 : glyph.cluster);
+				if (!seen)
+				{
+					shape.split++;
+				}
+				shape.glyphs.push_back(moved);
+				shape.width += glyph.advance;
+			}
+			shape.tatweel = shape.tatweel && seen;
+			shape.same = seen && plain.size() == shape.glyphs.size();
+			const double tolerance = 1e-3 * std::max(request.ySize, 1.0);
+			for (size_t g = 0; g < plain.size(); g++)
+			{
+				shape.plainWidth += plain[g].advance;
+				if (shape.same && (plain[g].glyph != shape.glyphs[g].glyph || request.start + plain[g].cluster != shape.glyphs[g].cluster ||
+								   std::abs(plain[g].dy - shape.glyphs[g].dy) > tolerance))
+				{
+					shape.same = false;
+				}
+			}
+		}
+		if (shapes.size() > 50000)
+		{
+			shapes.clear(); // a bound, not a policy
+		}
+		shapes[key] = made;
+		out = made.second;
+		return made.first;
+	}
+	out = found->second.second;
+	return found->second.first;
 }
 
 std::vector<std::string> UtxFacePostScriptNames(const std::string& fontPath)

@@ -97,6 +97,51 @@ int main()
 		Ok(names.size() >= 2 && names[0] == "GeezaPro", "names: " + (names.empty() ? std::string() : names[0]));
 	});
 
+	Test("a tatweel typed at a join: the other glyphs the same, or not inside a ligature; the word's glyphs without it", []
+	{
+		const auto typed = [](const std::string& font, const std::u16string& text, int at, UtxTatweelShape& out)
+		{
+			UtxShapeRequest request;
+			request.fontPath = font;
+			request.xSize = 10.0;
+			request.ySize = 10.0;
+			request.text = &text;
+			request.start = 0;
+			request.end = static_cast<int>(text.size());
+			request.rtl = true;
+			request.script = "Arab";
+			return UtxShapeWithTatweel(request, at, out);
+		};
+		// Noto Naskh's lam-alef is two glyphs in forms for each other; seen
+		// and lam join plainly.
+		const std::u16string salam = u"\u0633\u0644\u0627\u0645";
+		UtxTatweelShape shape;
+		Ok(typed(Font(), salam, 1, shape) && shape.same && shape.tatweel, "before lam");
+		Near(shape.width, shape.plainWidth, "the same glyphs");
+		Ok(typed(Font(), salam, 2, shape) && !shape.same && shape.tatweel, "inside lam-alef");
+		// Left to right: meem and alef, then the tatweel's place, then lam and seen.
+		Ok(shape.glyphs.size() >= 4 && shape.split >= 2 && shape.split < static_cast<int>(shape.glyphs.size()), "split");
+		bool before = true;
+		for (int g = 0; g < static_cast<int>(shape.glyphs.size()); g++)
+		{
+			before = before && (g < shape.split ? shape.glyphs[g].cluster >= 2 : shape.glyphs[g].cluster < 2);
+		}
+		Ok(before, "the clusters after the join left of it, in the text's indices");
+		// Not at the word's edges.
+		Ok(!typed(Font(), salam, 0, shape) && !typed(Font(), salam, 4, shape), "edges");
+
+		// IBM Plex Sans Arabic's fa-yeh is one glyph (rlig): unligated, wider.
+		const std::string plex = Font().substr(0, Font().rfind('/')) + "/IBMPlexSansArabic-Regular.ttf";
+		if (std::FILE* file = std::fopen(plex.c_str(), "rb"))
+		{
+			std::fclose(file);
+			const std::u16string fi = u"\u0641\u064a";
+			Ok(typed(plex, fi, 1, shape) && !shape.same && shape.tatweel, "Plex's fi");
+			Ok(shape.glyphs.size() == 2 && shape.split == 1 && shape.glyphs[0].cluster == 1 && shape.glyphs[1].cluster == 0, "yeh, then fa");
+			Ok(shape.width > shape.plainWidth, "wider unligated");
+		}
+	});
+
 	return Finish();
 }
 

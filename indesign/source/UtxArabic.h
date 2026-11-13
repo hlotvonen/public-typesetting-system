@@ -8,6 +8,7 @@
 #ifndef __UtxArabic_h__
 #define __UtxArabic_h__
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -77,11 +78,30 @@ struct UtxKashidaPoint
 		beh-like letter followed by reh or yeh; before a final waw, reh, ain,
 		qaf or feh; any other join. */
 	int priority = 6;
+	/** The word it's in: its letters and their marks, from start to end. */
+	int start = 0;
+	int end = 0;
 };
 
 /** The text's kashida points, in order: at most one per word, its best,
-	the last of equals. Never between lam and alef. */
-std::vector<UtxKashidaPoint> UtxKashidaPoints(const std::u16string& text);
+	the last of equals. Never between lam and alef. allowed(charIndex):
+	whether the font lets a kashida go there (not inside a ligature or a
+	contextual form); a word whose best join isn't allowed takes its next
+	best. */
+std::vector<UtxKashidaPoint> UtxKashidaPoints(const std::u16string& text,
+											  const std::function<bool(int)>& allowed = nullptr);
+
+/** A word's joins a kashida may go at, best first: by priority, the last of
+	equals first. The first of them allowed is UtxKashidaPoints's. */
+struct UtxKashidaWord
+{
+	int start = 0;
+	int end = 0;
+	std::vector<UtxKashidaPoint> joins;
+};
+
+/** The text's words that have a join a kashida may go at, in order. */
+std::vector<UtxKashidaWord> UtxKashidaWords(const std::u16string& text);
 
 #endif // __UtxArabic_h__
 

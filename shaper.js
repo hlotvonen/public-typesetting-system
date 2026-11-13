@@ -68,6 +68,22 @@ export function loadFont(data, name) {
       if (!paths.has(key)) paths.set(key, instance(variations).glyphToPath(gid));
       return paths.get(key);
     },
+    // The left and right of a glyph's ink in font units, from its outline's
+    // on-curve points (a curve bulging past them is not counted); null for
+    // a glyph with no outline.
+    glyphInk(gid, variations) {
+      const ends = this.glyphPath(gid, variations).match(/[MLQC][^MLQCZ]*/g) ?? [];
+      let left = Infinity;
+      let right = -Infinity;
+      for (const segment of ends) {
+        const numbers = segment.slice(1).trim().split(/[ ,]+/).map(Number);
+        const x = numbers[numbers.length - 2];
+        if (!Number.isFinite(x)) continue;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+      }
+      return left <= right ? { left, right } : null;
+    },
   };
 }
 

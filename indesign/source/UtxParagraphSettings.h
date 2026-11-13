@@ -11,6 +11,7 @@
 
 #include "CTextEnum.h"
 
+#include "UtxArabic.h"
 #include "UtxEngine.h"
 #include "UtxModifierUse.h"
 #include "UtxStackEditor.h"
@@ -121,11 +122,12 @@ struct UtxParagraphSettings
 	bool16 bidi = kFalse;
 	/** Kashida, from its Justification method and Kashida Width. */
 	UtxKashida kashida;
-	/** The characters a kashida may go before (UtxKashidaPoints), sorted, by
-		text index from paragraphStart, even with kashida off, as a modifier
-		may turn it on (the Kashida modifier). Characters with Insert Kashidas
-		off (IKashidaAttr) are left out. */
-	std::vector<int> kashidaPoints;
+	/** Each word's joins a kashida may go at, best first (UtxKashidaWords),
+		in order, by text index from paragraphStart, even with kashida off, as
+		a modifier may turn it on (the Kashida modifier). Letters with Insert
+		Kashidas off (IKashidaAttr) are left out. Its text (UtxText) takes the
+		first a tatweel may go in; one inside a ligature it offers to break. */
+	std::vector<UtxKashidaWord> kashidaWords;
 
 	/** The axis a right-to-left paragraph's lines are mirrored about, so its
 		hooks see them start at a span's x0: 2 · frame.x + frame.width. */

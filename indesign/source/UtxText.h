@@ -55,6 +55,10 @@ public:
 	bool16 GetShapeFont(UtxShapeRequest& request) const;
 	/** @return a glyph's advance at its size. */
 	PMReal GetGlyphWidth(Text::GlyphID glyph) const;
+	/** Gives the left and right of a glyph's ink at its size, from its
+		origin, as GetGlyphWidth measures.
+		@return kFalse if it has none. */
+	bool16 GetGlyphInk(Text::GlyphID glyph, double& left, double& right) const;
 	PMReal GetLeading() const { return fLeading; }
 	PMReal GetAscent() const { return fAscent; }
 	PMReal GetCapHeight() const { return fCapHeight; }
@@ -86,6 +90,23 @@ struct UtxGlyph
 	PMReal advance;
 	PMReal dx;
 	PMReal dy;
+};
+
+/** A word whose best kashida point is inside a ligature a typed tatweel
+	parts (Plex's fa-yeh), as it is set if a modifier breaks the ligature
+	(UtxExpansion::unligate): engine.js's unligated. */
+struct UtxUnligated
+{
+	/** How much wider it is so. */
+	double width = 0.0;
+	/** The word, by text index from the paragraph's start. */
+	int start = 0;
+	int end = 0;
+	/** Its glyphs so, left to right, at the run's size, each cluster a text
+		index from the paragraph's start; the tatweel's place is after the
+		first split of them, where the kashida goes. */
+	std::vector<UtxShapedGlyph> glyphs;
+	int split = 0;
 };
 
 /** One character of the text and the glyph it is set with: plan.md's Item.
@@ -122,6 +143,14 @@ struct UtxItem
 		the first, width their advances'. A mark is a cluster of its own, with
 		offsets; a letter may be more than one glyph. Empty otherwise. */
 	std::vector<UtxGlyph> glyphs;
+	/** A kashida may go before it: its word's best join a tatweel may go in
+		(UtxSolverItem::kashida); and it's the word's other join, the one
+		taken while a ligature its best join is inside is kept (kashidaFallback). */
+	bool16 kashida = kFalse;
+	bool16 kashidaFallback = kFalse;
+	/** Before it, its word's best join, inside a ligature a typed tatweel
+		parts: the word as it is set unligated. Null otherwise. */
+	std::shared_ptr<const UtxUnligated> unligated;
 
 	bool16 IsInline() const { return inlineRef.GetDataBase() != nil; }
 };
@@ -183,11 +212,28 @@ private:
 	*/
 	void KernAcrossRuns(const UtxTextServices& services, IComposeScanner* composeScanner, int32 first);
 
+	/** Each whole word's kashida (UtxItem::kashida, unligated), from the
+		paragraph's words' joins (UtxParagraphSettings::kashidaWords): its
+		first join a tatweel may go in, which HarfBuzz-shaped text tells by
+		shaping the word with one (UtxShapeWithTatweel), other text by its
+		ligatures. engine.js's kashidaItems.
+	*/
+	void MarkKashidas();
+
+	/** A part of the items shaped with HarfBuzz, and how. */
+	struct Shaped
+	{
+		int32 first;
+		int32 end;
+		UtxShapeRequest request;
+	};
+
 	TextIndex fStart;
 	/** The paragraph's settings, if Read was given them. */
 	const UtxParagraphSettings* fSettings = nullptr;
 	std::vector<UtxItem> fItems;
 	std::vector<std::unique_ptr<UtxRun>> fRuns;
+	std::vector<Shaped> fShaped;
 };
 
 /** @return kTrue if the line may break after this character, when the next

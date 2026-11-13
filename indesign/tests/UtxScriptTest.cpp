@@ -128,9 +128,9 @@ int main(int argc, char** argv)
 		const std::shared_ptr<UtxScriptHost> host = Host();
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 24 && ids[0] == "center" && ids[1] == "justify" && ids[2] == "semi-justify" && ids[3] == "soft-justify" &&
-		   ids[4] == "fuzzyD" && ids[5] == "swiss-rag" && ids[10] == "short-last-right" && ids[11] == "kashida" && ids[18] == "avoid-runts" &&
-		   ids[22] == "tail-shift" && ids[23] == "direction", "ids");
+		Ok(ids.size() == 26 && ids[0] == "left" && ids[1] == "right" && ids[2] == "center" && ids[3] == "justify" && ids[4] == "semi-justify" &&
+		   ids[5] == "soft-justify" && ids[6] == "fuzzyD" && ids[7] == "swiss-rag" && ids[12] == "short-last-right" && ids[13] == "kashida" &&
+		   ids[14] == "direction" && ids[21] == "avoid-runts" && ids[25] == "tail-shift", "ids");
 	});
 
 	Test("justify, semi justify and center set lines as the C++ ones do", []
@@ -223,12 +223,107 @@ int main(int argc, char** argv)
 		Near(kashida(""), 0, "off");
 		Near(kashida("{\"max\":1}"), 20, "the kashidas fill the line");
 		Near(kashida("{\"max\":0.5}"), 15, "each at most 5");
+		// Lengthen: all of the line's stretch in its last K, the word spaces
+		// at their width; on the last line only with Last line's last word,
+		// which fills it, Justify leaving it ragged.
+		const auto widths = [&](const std::string& params, double x1, bool last)
+		{
+			UtxModifierStack stack = Scripted(host, {"kashida"}, params);
+			const UtxModifierStack justify = Scripted(host, {"justify"});
+			stack.insert(stack.end(), justify.begin(), justify.end());
+			UtxSpan wide = span;
+			wide.x1 = x1;
+			UtxLineContext lineCtx = ctx;
+			lineCtx.span = wide;
+			lineCtx.isLastLine = last;
+			const UtxEvaluation e = UtxEvaluateLine(stack, UtxMakeLine(items, wide, UtxJustification()), lineCtx);
+			std::vector<double> out;
+			for (size_t k = 0; k < e.line.expansions.size(); k++)
+			{
+				out.push_back(e.solution.widths[k] - e.line.expansions[k].natural);
+			}
+			return out;
+		};
+		// Word spaces first, then the kashidas.
+		NearAll(widths("{\"max\":1,\"lengthen\":\"line\"}", 140, false), {0, 0, 0, 0, 20});
+		NearAll(widths("{\"max\":1,\"lengthen\":\"line\"}", 170, false), {0, 0, 0, 0, 50});
+		NearAll(widths("{\"max\":1,\"lengthen\":\"last\"}", 140, false), {0, 0, 20.0 / 3, 20.0 / 3, 20.0 / 3});
+		NearAll(widths("{\"max\":1,\"lengthen\":\"last\"}", 170, true), {0, 0, 0, 0, 50});
+		NearAll(widths("{\"max\":1}", 140, true), {0, 0, 0, 0, 0});
 		const auto end = [&](const std::string& params)
 		{
 			return Set(Scripted(host, {"justify"}, params), u"abc de fgh", true, 100).solution.xs.back() + 10;
 		};
 		Near(end(""), 90, "last line ragged");
 		Near(end("{\"lastLine\":true}"), 100, "last line too");
+	});
+
+	Test("Kashida's Ligatures: Keep stretches a word's other join; Break the one inside its ligature, set unligated, 5 wider", []
+	{
+		const std::shared_ptr<UtxScriptHost> host = Host();
+		if (host == nullptr) return;
+		// "aaaK aFL aaaK": K a kashida point; in the middle word, L's join
+		// inside a ligature 5 narrower than the word unligated, F its other.
+		const std::u16string text = u"aaaK aFL aaaK";
+		std::vector<UtxSolverItem> items = Items(text);
+		for (size_t k = 0; k < items.size(); k++)
+		{
+			items[k].size = 10.0;
+			items[k].joining = !items[k].isSpace;
+			items[k].kashida = text[k] == u'K' || text[k] == u'F';
+			items[k].kashidaFallback = text[k] == u'F';
+			items[k].ligatureKashida = text[k] == u'L';
+			items[k].ligatureWidth = text[k] == u'L' ? 5.0 : 0.0;
+		}
+		UtxSpan span;
+		span.x1 = 140;
+		UtxLineContext ctx;
+		ctx.span = span;
+		ctx.text = &text;
+		const auto kashidas = [&](const std::string& params, std::vector<double>* naturals = nullptr)
+		{
+			UtxModifierStack stack = Scripted(host, {"kashida"}, params);
+			const UtxModifierStack justify = Scripted(host, {"justify"});
+			stack.insert(stack.end(), justify.begin(), justify.end());
+			const UtxEvaluation e = UtxEvaluateLine(stack, UtxMakeLine(items, span, UtxJustification()), ctx);
+			std::vector<double> out;
+			for (size_t k = 0; k < e.line.expansions.size(); k++)
+			{
+				if (e.line.expansions[k].kind == UtxExpansion::kKashida)
+				{
+					out.push_back(e.solution.widths[k]);
+					if (naturals != nullptr)
+					{
+						naturals->push_back(e.line.expansions[k].natural);
+					}
+				}
+				else
+				{
+					Near(e.solution.widths[k], e.line.expansions[k].natural, "a word space at its width");
+				}
+			}
+			return out;
+		};
+		// Natural 120 in 140: K, F and K take 20; L none.
+		NearAll(kashidas("{\"max\":5}"), {20.0 / 3, 20.0 / 3, 0, 20.0 / 3});
+		// Natural 125: L holds the 5 from the start, and K, L and K take 15.
+		std::vector<double> naturals;
+		NearAll(kashidas("{\"max\":5,\"ligatures\":\"break\"}", &naturals), {5, 0, 10, 5});
+		NearAll(naturals, {0, 0, 5, 0});
+		// The paragraph's kashida (InDesign's Justification) doesn't break it.
+		UtxJustification on;
+		on.kashida.enabled = true;
+		on.kashida.max = 5.0;
+		const UtxEvaluation plain = UtxEvaluateLine(Scripted(host, {"justify"}), UtxMakeLine(items, span, on), ctx);
+		std::vector<double> widths;
+		for (size_t k = 0; k < plain.line.expansions.size(); k++)
+		{
+			if (plain.line.expansions[k].kind == UtxExpansion::kKashida)
+			{
+				widths.push_back(plain.solution.widths[k]);
+			}
+		}
+		NearAll(widths, {20.0 / 3, 20.0 / 3, 0, 20.0 / 3});
 	});
 
 	Test("direction says the paragraph's direction; the earliest that says one", []
@@ -499,8 +594,9 @@ int main(int argc, char** argv)
 		}
 		std::string json;
 		Ok(!host->Describe("nothing", json), "unknown");
-		Ok(infos.size() == 24 && infos[0].name == "Center" && infos[0].params.empty(), "center");
-		const UtxModifierInfo& mesostic = infos[14];
+		Ok(infos.size() == 26 && infos[0].name == "Left" && infos[0].params.empty(), "left");
+		Ok(infos[2].name == "Center" && infos[2].params.empty(), "center");
+		const UtxModifierInfo& mesostic = infos[17];
 		Ok(mesostic.id == "mesostic" && mesostic.params.size() == 3, "mesostic's params");
 		Ok(mesostic.params[0].type == "text" && mesostic.params[0].defaultValue.string == "Call me Ishmael", "text");
 		Ok(mesostic.params[1].type == "select" && mesostic.params[1].options.size() == 2 &&
@@ -625,7 +721,7 @@ int main(int argc, char** argv)
 		Ok(host != nullptr, "load: " + error);
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 27 && ids[24] == "mine" && ids[25] == "zed" && ids[26] == "zone", "the built-in ones, then the user's, by file name");
+		Ok(ids.size() == 29 && ids[26] == "mine" && ids[27] == "zed" && ids[28] == "zone", "the built-in ones, then the user's, by file name");
 		const auto logged = [](const std::string& file, const std::string& why)
 		{
 			for (const std::string& message : messages)

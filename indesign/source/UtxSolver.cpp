@@ -526,6 +526,29 @@ namespace
 		const auto shrinkOf = [](const Share& part) { return part.shrink; };
 		const auto stretchOf = [](const Share& part) { return part.stretch; };
 
+		// Expansions that gather (the Kashida modifier's Lengthen): the last
+		// of them in the text takes all the segment's stretch, what it and
+		// everything else might have taken. The line costs as if it hadn't.
+		if (diff > 0.0)
+		{
+			int last = -1;
+			for (int n = 0; n < static_cast<int>(parts.size()); n++)
+			{
+				const UtxExpansion& e = expansions[parts[n].i];
+				if (parts[n].p == 0 && e.gather && (last < 0 || e.charIndex >= expansions[parts[last].i].charIndex))
+				{
+					last = n;
+				}
+			}
+			if (last >= 0)
+			{
+				parts[last].delta = diff;
+				const Share gathered = parts[last];
+				parts.assign(1, gathered);
+				return true;
+			}
+		}
+
 		if (diff < 0.0)
 		{
 			const double remaining = byPriority(shrinkOf);

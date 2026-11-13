@@ -483,9 +483,9 @@ namespace
 			static std::set<std::string> logged;
 			char line[200];
 			std::snprintf(line, sizeof(line), "Paragraph at %d: %s, %s, justification method %d, kashida width %.2f: kashida %s, "
-						  "at most %.3f em, %d points\n", settings.paragraphStart, settings.style.rtl ? "right to left" : "left to right",
+						  "at most %.3f em, %d words with kashida points\n", settings.paragraphStart, settings.style.rtl ? "right to left" : "left to right",
 						  settings.bidi ? "both directions" : "one direction", method, ::ToDouble(width),
-						  settings.kashida.enabled ? "on" : "off", settings.kashida.max, static_cast<int>(settings.kashidaPoints.size()));
+						  settings.kashida.enabled ? "on" : "off", settings.kashida.max, static_cast<int>(settings.kashidaWords.size()));
 			if (logged.insert(line).second)
 			{
 				UtxLog("%s", line);
@@ -503,20 +503,28 @@ namespace
 		{
 			return;
 		}
-		// Its points, even with its kashida off, as a modifier may turn it on
-		// (the Kashida modifier); less the letters with Insert Kashidas off.
-		for (const UtxKashidaPoint& point : UtxKashidaPoints(text))
+		// Its words' joins, even with its kashida off, as a modifier may turn
+		// it on (the Kashida modifier); less the letters with Insert Kashidas off.
+		for (UtxKashidaWord& word : UtxKashidaWords(text))
 		{
-			InterfacePtr<const IAttrReport> report(composeScanner->QueryAttributeAt(settings.paragraphStart + point.charIndex,
-																				   settings.paragraphStart + point.charIndex + 1,
-																				   kKashidaAttrBoss));
-			InterfacePtr<const IKashidaAttr> off(report, UseDefaultIID());
-			if (off == nil || off->Get() != IKashidaAttr::kKashidaOff)
+			std::vector<UtxKashidaPoint> joins;
+			for (const UtxKashidaPoint& point : word.joins)
 			{
-				settings.kashidaPoints.push_back(point.charIndex);
+				InterfacePtr<const IAttrReport> report(composeScanner->QueryAttributeAt(settings.paragraphStart + point.charIndex,
+																					   settings.paragraphStart + point.charIndex + 1,
+																					   kKashidaAttrBoss));
+				InterfacePtr<const IKashidaAttr> off(report, UseDefaultIID());
+				if (off == nil || off->Get() != IKashidaAttr::kKashidaOff)
+				{
+					joins.push_back(point);
+				}
+			}
+			if (!joins.empty())
+			{
+				word.joins = joins;
+				settings.kashidaWords.push_back(word);
 			}
 		}
-		std::sort(settings.kashidaPoints.begin(), settings.kashidaPoints.end());
 		if (justification == nil || justification->GetJustificationMethod() == IJustificationStyle::kJustifMethodDefault ||
 			width <= 0.0)
 		{

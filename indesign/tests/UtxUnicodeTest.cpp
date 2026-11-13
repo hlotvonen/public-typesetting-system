@@ -145,6 +145,23 @@ int main()
 	{
 		const std::vector<UtxKashidaPoint> points = UtxKashidaPoints(u"لمّا");
 		Ok(points.size() == 1 && points[0].charIndex == 3 && points[0].priority == 3, "after the shadda, before alef");
+		Ok(points[0].start == 0 && points[0].end == 4, "its word");
+	});
+
+	Test("kashida points: a join the font doesn't allow gives way to the word's next best", []
+	{
+		// محمد: best before the final dal (2), then the last of the others (6).
+		const std::u16string text = u"\u0645\u062d\u0645\u062f \u0645\u062d\u0645\u062f";
+		const std::vector<UtxKashidaPoint> all = UtxKashidaPoints(text);
+		Ok(all.size() == 2 && all[0].charIndex == 3 && all[1].charIndex == 8, "before each dal");
+		const std::vector<UtxKashidaPoint> next = UtxKashidaPoints(text, [](int c) { return c != 3; });
+		Ok(next.size() == 2 && next[0].charIndex == 2 && next[0].priority == 6 && next[1].charIndex == 8, "the first word's next best");
+		const std::vector<UtxKashidaPoint> none = UtxKashidaPoints(text, [](int) { return false; });
+		Ok(none.empty(), "none allowed");
+		const std::vector<UtxKashidaWord> words = UtxKashidaWords(text);
+		Ok(words.size() == 2 && words[0].start == 0 && words[0].end == 4 && words[1].start == 5 && words[1].end == 9, "words");
+		Ok(words[0].joins.size() == 3 && words[0].joins[0].charIndex == 3 && words[0].joins[1].charIndex == 2 && words[0].joins[2].charIndex == 1,
+		   "best first, the last of equals first");
 	});
 
 	return Finish();

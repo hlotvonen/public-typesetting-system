@@ -384,6 +384,37 @@ int main()
 		NearAll(s.xs, {0, 10, 20, 50, 60, 70, 80, 90});
 	});
 
+	Test("gather: the last expansion in the text that gathers takes all the stretch, the line costed as if it hadn't", []
+	{
+		// As in overstretch: natural 70 in 100, each space stretching 5,
+		// both soft. Gathering, the later one takes all 30.
+		const auto line = [](int char0, int char1, bool gather0, bool gather1)
+		{
+			UtxSolverLine l = Glue(Line("ab cd ef"), 0, 1);
+			l.expansions[0].charIndex = char0;
+			l.expansions[1].charIndex = char1;
+			l.expansions[0].gather = gather0;
+			l.expansions[1].gather = gather1;
+			for (UtxExpansion& e : l.expansions)
+			{
+				e.overstretch = true;
+			}
+			return UtxSolve(l, {{Start(0), End(100)}});
+		};
+		const UtxSolution s = line(2, 5, true, true);
+		NearAll(s.widths, {5, 35});
+		NearAll(s.xs, {0, 10, 20, 25, 35, 45, 80, 90});
+		Near(s.cost.glue, 100 * std::pow(3.0, 3));
+		// The last in the text, not on the line: a run set right to left.
+		NearAll(line(5, 2, true, true).widths, {35, 5});
+		// One that doesn't gather stretches no more.
+		NearAll(line(2, 5, true, false).widths, {35, 5});
+		// Shrinking is as before.
+		UtxSolverLine tight = Glue(Line("ab cd ef", 0, 66), 1, 0);
+		tight.expansions[1].gather = true;
+		NearAll(UtxSolve(tight, {{Start(0), End(66)}}).widths, {3, 3});
+	});
+
 	Test("fitness classes follow TeX: tight, decent, loose, very loose", []
 	{
 		const auto justified = [](double x1, double shrink, double stretch)

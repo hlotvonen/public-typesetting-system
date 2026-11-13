@@ -68,6 +68,33 @@ bool UtxCanShape();
 */
 bool UtxShape(const UtxShapeRequest& request, std::vector<UtxShapedGlyph>& out);
 
+/** A word shaped as if a tatweel were typed before one of its letters, for
+	kashida (plan-scripts.md, C.1): HarfBuzz 2.8, InDesign's, has no
+	SAFE_TO_INSERT_TATWEEL, which matched this at every join of the demo's
+	Arabic sample in five fonts. */
+struct UtxTatweelShape
+{
+	/** The word's other glyphs are as without it (ids, clusters, vertical
+		offsets): a tatweel, so a kashida, may go there. Not inside a
+		ligature, a contextual form or cursive attachment that spans the join. */
+	bool same = false;
+	/** The font has a tatweel, shaped there on its own. */
+	bool tatweel = false;
+	/** The word's glyphs with it, less the tatweel, left to right, each
+		cluster an index in the text given; and how many are left of where
+		the tatweel was. */
+	std::vector<UtxShapedGlyph> glyphs;
+	int split = 0;
+	/** The word's advance without the tatweel, and as shaped plainly. */
+	double width = 0.0;
+	double plainWidth = 0.0;
+};
+
+/** Shapes request.text from start to end, a word, with a tatweel typed
+	before text[at], and as it is. Remembered, by the font, the request and
+	the word. @return false if it couldn't be shaped. */
+bool UtxShapeWithTatweel(const UtxShapeRequest& request, int at, UtxTatweelShape& out);
+
 /** @return the PostScript name of each face in a font file, in order; empty
 	if it can't be read. For a collection's face index. */
 std::vector<std::string> UtxFacePostScriptNames(const std::string& fontPath);

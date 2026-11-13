@@ -310,6 +310,16 @@ PMReal UtxRun::GetGlyphWidth(Text::GlyphID glyph) const
 	return fFontInstance->GetGlyphWidth(glyph) * fScale;
 }
 
+/*
+*/
+bool16 UtxRun::GetGlyphInk(Text::GlyphID glyph, double& left, double& right) const
+{
+	const PMRect bounds = fFontInstance->GetGlyphBBox(glyph);
+	left = ::ToDouble(bounds.Left() * fScale);
+	right = ::ToDouble(bounds.Right() * fScale);
+	return right > left;
+}
+
 /* Destructor
 */
 UtxRun::~UtxRun()
@@ -337,6 +347,7 @@ bool16 UtxText::Read(IComposeScanner* composeScanner, const UtxTextServices& ser
 	fSettings = settings;
 	fItems.clear();
 	fRuns.clear();
+	fShaped.clear();
 
 	// With a width limit, read past it by a margin and stop between words,
 	// so whole words are shaped and kerned.
@@ -475,7 +486,104 @@ bool16 UtxText::Read(IComposeScanner* composeScanner, const UtxTextServices& ser
 			}
 		}
 	}
+	this->MarkKashidas();
 	return kTrue;
+}
+
+/*
+*/
+void UtxText::MarkKashidas()
+{
+	if (fSettings == nullptr || fSettings->kashidaWords.empty())
+	{
+		return;
+	}
+	// Item i is the paragraph's character base + i.
+	const int base = static_cast<int>(fStart - fSettings->paragraphStart);
+	const int count = this->Count();
+	for (const UtxKashidaWord& word : fSettings->kashidaWords)
+	{
+		if (word.start < base || word.end - base > count || word.joins.empty())
+		{
+			continue; // not all read
+		}
+		// The part shaped with HarfBuzz it's in, if it's all in one: one
+		// font and size.
+		const Shaped* shaped = nullptr;
+		for (const Shaped& part : fShaped)
+		{
+			if (part.first <= word.start - base && word.end - base <= part.end)
+			{
+				shaped = &part;
+				break;
+			}
+		}
+		UtxShapeRequest request;
+		if (shaped != nullptr)
+		{
+			request = shaped->request;
+			request.start = word.start;
+			request.end = word.end;
+		}
+		std::map<int, UtxTatweelShape> typed;
+		const auto typedAt = [&](int c) -> const UtxTatweelShape&
+		{
+			auto found = typed.find(c);
+			if (found == typed.end())
+			{
+				UtxTatweelShape shape;
+				if (!UtxShapeWithTatweel(request, c, shape))
+				{
+					shape = UtxTatweelShape();
+				}
+				found = typed.emplace(c, shape).first;
+			}
+			return found->second;
+		};
+		// Not inside a ligature, nor, shaped with HarfBuzz, where a tatweel
+		// would change what the font made (a contextual form).
+		const auto allowed = [&](int c)
+		{
+			const UtxItem& item = fItems[c - base];
+			return !item.component && !item.IsInline() && (shaped == nullptr || typedAt(c).same);
+		};
+		const UtxKashidaPoint* chosen = nullptr;
+		for (const UtxKashidaPoint& join : word.joins)
+		{
+			if (allowed(join.charIndex))
+			{
+				chosen = &join;
+				break;
+			}
+		}
+		if (chosen != nullptr)
+		{
+			fItems[chosen->charIndex - base].kashida = kTrue;
+		}
+		// Its best join, if a tatweel typed there parts a ligature: offered,
+		// for a modifier to break.
+		const UtxKashidaPoint& best = word.joins.front();
+		if (shaped == nullptr || chosen == &best)
+		{
+			continue;
+		}
+		const UtxTatweelShape& shape = typedAt(best.charIndex);
+		if (!shape.tatweel || shape.same)
+		{
+			continue; // no tatweel in the font, or no ligature there to break
+		}
+		std::shared_ptr<UtxUnligated> unligated = std::make_shared<UtxUnligated>();
+		unligated->width = shape.width - shape.plainWidth;
+		unligated->start = word.start;
+		unligated->end = word.end;
+		unligated->glyphs = shape.glyphs;
+		unligated->split = shape.split;
+		fItems[best.charIndex - base].unligated = unligated;
+		if (chosen != nullptr)
+		{
+			fItems[chosen->charIndex - base].kashidaFallback = kTrue;
+		}
+	}
 }
 
 /*
@@ -562,6 +670,7 @@ bool16 UtxText::ShapeWithHarfBuzz(IComposeScanner* composeScanner, int32 first, 
 	{
 		return kFalse;
 	}
+	fShaped.push_back(Shaped{first, end, request});
 	for (int32 i = first; i < end; i++)
 	{
 		fItems[i].glyphs.clear();
@@ -840,8 +949,11 @@ namespace
 			item.unit = ::ToDouble(text.GetRun(text.GetItem(i).run).GetSpaceWidth());
 			item.size = ::ToDouble(text.GetRun(text.GetItem(i).run).GetPointSize());
 			item.joining = text.GetItem(i).joining;
-			item.kashida = !settings.kashidaPoints.empty() &&
-				std::binary_search(settings.kashidaPoints.begin(), settings.kashidaPoints.end(), item.charIndex);
+			const UtxItem& textItem = text.GetItem(i);
+			item.kashida = textItem.kashida;
+			item.kashidaFallback = textItem.kashidaFallback;
+			item.ligatureKashida = textItem.unligated != nullptr;
+			item.ligatureWidth = textItem.unligated != nullptr ? textItem.unligated->width : 0.0;
 			items.push_back(item);
 		}
 		return items;

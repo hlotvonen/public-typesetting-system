@@ -2084,7 +2084,7 @@ function unligateWord(line, { after, count, width, ligature: { start, end, glyph
 // font's own tatweels join: a tatweel's ends are drawn to meet a letter's or
 // another tatweel's (rounded, or cut at an angle), and stretching one would
 // stretch its ends too, out past the letters. A gap narrower than a tatweel
-// keeps one, narrowed to fit. A glyph is drawn rightwards from its x, so
+// keeps one, narrowed to fit (narrowTatweel). A glyph is drawn rightwards from its x, so
 // each copy reaches over the slot to its right, and the rightmost, a whole
 // tatweel wide, ends at the gap's end. Copies are in the text's order:
 // right to left if the letter before the gap is to its right.
@@ -2092,6 +2092,7 @@ function spreadKashidas(line) {
   const { items } = line;
   const added = [];
   items.forEach((item, k) => {
+    if (item.kashida && item.scaleX < 1) narrowTatweel(item);
     if (!item.kashida || item.scaleX <= 1) return;
     const copies = tatweelCopies(item.drawnWidth, item.width).map(({ offset, slot, scaleX }) => ({
       ...item, x: item.x + offset, drawnWidth: slot, scaleX,
@@ -2101,6 +2102,24 @@ function spreadKashidas(line) {
     for (const copy of copies.slice(1)) added.push({ after: k, item: copy });
   });
   if (added.length > 0) insertAfter(line, added);
+}
+
+// A tatweel narrowed into a gap narrower than itself: only its body narrows.
+// The ink past either side of its advance, which the font draws to reach
+// into the letters it joins, stays as wide; narrowed with the rest, it would
+// leave a notch. (IBM Plex Sans Arabic's tatweel and joining letters each
+// reach 20 units into the letter to their left, filling a notch cut into
+// its end.) Its x stays; dx moves the narrowed outline so its left ink
+// lands where it would unnarrowed.
+function narrowTatweel(item) {
+  const ink = item.font.glyphInk?.(item.gid, item.variations);
+  if (!ink) return;
+  const unit = item.size / item.font.upem;
+  const [left, right] = [ink.left * unit, ink.right * unit];
+  const reach = item.drawnWidth - left + (right - item.width); // the ink's width once narrowed
+  if (!(right > left) || !(reach > 0)) return;
+  item.scaleX = Math.min(reach / (right - left), 1);
+  item.dx = (item.dx ?? 0) + left * (1 - item.scaleX);
 }
 
 // Items added to a line, each { after, item } after the item at after, in

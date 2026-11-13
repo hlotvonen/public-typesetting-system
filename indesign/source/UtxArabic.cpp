@@ -207,11 +207,13 @@ namespace
 		UtxJoiningGroup group;
 	};
 
-	/** The word's best kashida point, if it has one. */
-	void Finish(std::vector<Letter>& word, std::vector<UtxKashidaPoint>& points)
+	/** The word's joins a kashida may go at, best first; the word, ending
+		at end, emptied. */
+	void Finish(std::vector<Letter>& word, int end, std::vector<UtxKashidaWord>& words)
 	{
-		bool found = false;
-		UtxKashidaPoint best;
+		UtxKashidaWord found;
+		found.start = word.empty() ? 0 : word[0].index;
+		found.end = end;
 		for (size_t k = 0; k + 1 < word.size(); k++)
 		{
 			const Letter& a = word[k];
@@ -252,16 +254,20 @@ namespace
 			{
 				priority = 6; // next to a tatweel
 			}
-			if (!found || priority <= best.priority)
-			{
-				best.charIndex = b.index;
-				best.priority = priority;
-				found = true;
-			}
+			UtxKashidaPoint point;
+			point.charIndex = b.index;
+			point.priority = priority;
+			point.start = found.start;
+			point.end = end;
+			found.joins.push_back(point);
 		}
-		if (found)
+		// Best first: by priority, the last of equals first.
+		std::stable_sort(found.joins.begin(), found.joins.end(), [](const UtxKashidaPoint& x, const UtxKashidaPoint& y) {
+			return x.priority < y.priority || (x.priority == y.priority && x.charIndex > y.charIndex);
+		});
+		if (!found.joins.empty())
 		{
-			points.push_back(best);
+			words.push_back(found);
 		}
 		word.clear();
 	}
@@ -283,9 +289,9 @@ UtxJoiningGroup UtxJoiningGroupOf(char32_t character)
 	return range != nullptr ? range->group : kUtxGroupNone;
 }
 
-std::vector<UtxKashidaPoint> UtxKashidaPoints(const std::u16string& text)
+std::vector<UtxKashidaWord> UtxKashidaWords(const std::u16string& text)
 {
-	std::vector<UtxKashidaPoint> points;
+	std::vector<UtxKashidaWord> words;
 	std::vector<Letter> word;
 	for (size_t i = 0; i < text.size();)
 	{
@@ -298,7 +304,7 @@ std::vector<UtxKashidaPoint> UtxKashidaPoints(const std::u16string& text)
 		}
 		else if (type == 'U')
 		{
-			Finish(word, points);
+			Finish(word, static_cast<int>(i), words);
 		}
 		else
 		{
@@ -306,7 +312,24 @@ std::vector<UtxKashidaPoint> UtxKashidaPoints(const std::u16string& text)
 		}
 		i += units;
 	}
-	Finish(word, points);
+	Finish(word, static_cast<int>(text.size()), words);
+	return words;
+}
+
+std::vector<UtxKashidaPoint> UtxKashidaPoints(const std::u16string& text, const std::function<bool(int)>& allowed)
+{
+	std::vector<UtxKashidaPoint> points;
+	for (const UtxKashidaWord& word : UtxKashidaWords(text))
+	{
+		for (const UtxKashidaPoint& join : word.joins)
+		{
+			if (!allowed || allowed(join.charIndex))
+			{
+				points.push_back(join);
+				break;
+			}
+		}
+	}
 	return points;
 }
 

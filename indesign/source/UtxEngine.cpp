@@ -164,14 +164,15 @@ namespace
 
 	/** A kashida before each item that may take one (UtxSolverItem::kashida),
 		if the item before it is on the line too: nothing at first, stretching
-		up to max ems of the letter's size, before word spaces do. engine.js's
-		kashidas. */
+		up to max ems of the letter's size, before word spaces do; and one
+		inside each ligature a modifier may break (ligatureKashida), which
+		stretches only if one does. engine.js's kashidas. */
 	std::vector<UtxExpansion> Kashidas(const std::vector<UtxSolverItem>& items, const UtxKashida& kashida, int leadLength)
 	{
 		std::vector<UtxExpansion> expansions;
 		for (int k = leadLength + 1; k < static_cast<int>(items.size()); k++)
 		{
-			if (!items[k].kashida || items[k].charIndex < 0)
+			if ((!items[k].kashida && !items[k].ligatureKashida) || items[k].charIndex < 0)
 			{
 				continue;
 			}
@@ -183,7 +184,10 @@ namespace
 			e.em = items[k].size;
 			// None with the paragraph's kashida off, unless a modifier gives it one.
 			e.limits.set = true;
-			e.limits.stretch = kashida.enabled ? kashida.max * items[k].size : 0.0;
+			e.ligature = items[k].ligatureKashida && !items[k].kashida;
+			e.ligatureWidth = e.ligature ? items[k].ligatureWidth : 0.0;
+			e.fallback = items[k].kashidaFallback;
+			e.limits.stretch = kashida.enabled && !e.ligature ? kashida.max * items[k].size : 0.0;
 			expansions.push_back(e);
 		}
 		return expansions;
@@ -1012,6 +1016,17 @@ UtxEvaluation UtxEvaluateLine(const UtxModifierStack& stack, const UtxSolverLine
 	for (const std::shared_ptr<const UtxModifier>& modifier : stack)
 	{
 		modifier->GlueEach(glued.expansions, ctx);
+	}
+	// A kashida inside a ligature a hook breaks (unligate) holds the
+	// unligated word's extra width from the start, so its tatweel grows from
+	// nothing.
+	for (UtxExpansion& e : glued.expansions)
+	{
+		e.unligate = e.ligature && e.unligate;
+		if (e.unligate)
+		{
+			e.natural = e.ligatureWidth;
+		}
 	}
 	glued.naturalWidth = NaturalWidth(glued.items, glued.expansions); // glue may change natural
 
