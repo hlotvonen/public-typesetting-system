@@ -2,14 +2,16 @@
   "name": "untext",
   "private": true,
   "type": "module",
-  "description": "Hookable composer demo. The page needs no build step; this file is only for the tests.",
+  "description": "Hookable composer demo. The page needs no build step; this file is for the tests and for npm run build, the engine as one module for other pages (bundle/build.mjs).",
   "scripts": {
     "test": "node --import ./tests/register.mjs --test \"tests/*.test.mjs\"",
     "test:update": "UPDATE_SNAPSHOTS=1 node --import ./tests/register.mjs --test \"tests/*.test.mjs\"",
+    "build": "node bundle/build.mjs",
     "bench": "node --import ./tests/register.mjs bench/compose.mjs"
   },
   "devDependencies": {
     "bidi-js": "1.0.3",
+    "esbuild": "0.24.2",
     "harfbuzzjs": "1.6.3"
   }
 }

@@ -12,7 +12,8 @@ const BUILT_IN = "untext/";
 const SPECIFIER = /(\bfrom\s*|\bimport\s*\(?\s*)(["'])([^"']+)\2/g;
 
 // files: [{ name, text }]. taken: ids already in use. builtIn: the URL of the
-// built-in modifiers' folder. toURL(source): a URL to import a module with
+// built-in modifiers' folder, or a function from a file name there
+// ("util.js") to its module's URL. toURL(source): a URL to import a module with
 // that source from (a Blob's in the page).
 // Returns { modifiers: [{ modifier, file }], problems: [string] }, in the
 // files' order.
@@ -29,7 +30,8 @@ export async function loadModifierFiles(files, { taken, builtIn, toURL }) {
     const source = byName.get(name).text.replace(SPECIFIER, (match, before, quote, specifier) => {
       let url;
       if (specifier.startsWith(BUILT_IN)) {
-        url = new URL(specifier.slice(BUILT_IN.length), builtIn).href;
+        const file = specifier.slice(BUILT_IN.length);
+        url = typeof builtIn === "function" ? builtIn(file) : new URL(file, builtIn).href;
       } else if (specifier.startsWith("./") && byName.has(specifier.slice(2))) {
         url = urlOf(specifier.slice(2));
       } else {

@@ -1,0 +1,39 @@
+// Users' modifier files, loaded with the bundle. There's no modifiers folder
+// beside the bundle for their "untext/<file>" imports, so each built-in module
+// they import gets a small module of its own that re-exports what the
+// bundle's copy exports: the files share the bundle's built-in modules.
+
+import { loadModifierFiles as load } from "../modifier-files.js";
+import modifiers from "../modifiers/index.js";
+// Every module in modifiers/, by file name ("util.js"): made by build.mjs.
+import { builtInModules } from "untext:built-in-modules";
+
+export { builtInModules };
+
+const KEY = "untext.builtInModules";
+globalThis[Symbol.for(KEY)] = builtInModules;
+
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+const blobURL = (source) => URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+
+// files: [{ name, text }], as for ../modifier-files.js. taken: ids already in
+// use, the built-in modifiers' by default. toURL(source): a URL to import a
+// module with that source from, a Blob's by default.
+// Returns { modifiers: [{ modifier, file }], problems: [string] }.
+export function loadModifierFiles(files, { taken = modifiers.map((modifier) => modifier.id), toURL = blobURL } = {}) {
+  const urls = new Map();
+  const builtIn = (file) => {
+    if (!urls.has(file)) {
+      const module = builtInModules[file];
+      if (!module) throw new Error(`there's no built-in module untext/${file}`);
+      const names = Object.keys(module).filter((name) => name !== "default" && IDENTIFIER.test(name));
+      urls.set(file, toURL([
+        `const m = globalThis[Symbol.for(${JSON.stringify(KEY)})][${JSON.stringify(file)}];`,
+        names.length ? `export const { ${names.join(", ")} } = m;` : "",
+        "default" in module ? "export default m.default;" : "",
+      ].join("\n")));
+    }
+    return urls.get(file);
+  };
+  return load(files, { taken, builtIn, toURL });
+}
