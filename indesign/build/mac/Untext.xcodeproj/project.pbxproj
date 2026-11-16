@@ -105,7 +105,7 @@
 		2AE73C6D094F86B400AA5929 /* _shared_build_settings/common_release.xcconfig */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = text.xcconfig; path = ../../sdk/build/mac/prj/_shared_build_settings/common_release.xcconfig; sourceTree = "<group>"; };
 		3227F84A175DF33800A71E17 /* Utx_enUS.fr */ = {isa = PBXFileReference; lastKnownFileType = text; name = Utx_enUS.fr; path = ../../source/Utx_enUS.fr; sourceTree = "<group>"; };
 		4B05F2B1088410B400D809E1 /* SDKPlugInEntrypoint.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = SDKPlugInEntrypoint.cpp; path = ../../sdk/source/sdksamples/common/SDKPlugInEntrypoint.cpp; sourceTree = SOURCE_ROOT; };
-		7735559F120251D900E6FC19 /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = ../../sdk/source/sdksamples/common/Info.plist; sourceTree = SOURCE_ROOT; };
+		7735559F120251D900E6FC19 /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = Info.plist; sourceTree = SOURCE_ROOT; };
 		7FE5845A08AD6DB8007DB654 /* Untext.xcconfig */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = text.xcconfig; path = Untext.xcconfig; sourceTree = SOURCE_ROOT; };
 		885676781611BB0900E8AA0F /* UtxParagraphComposer.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = UtxParagraphComposer.cpp; path = ../../source/UtxParagraphComposer.cpp; sourceTree = SOURCE_ROOT; };
 		A1E300000000000000000001 /* UtxText.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = UtxText.h; path = ../../source/UtxText.h; sourceTree = SOURCE_ROOT; };
@@ -562,7 +562,7 @@
 					$ID_SDK_ROOT/external/Harfbuzz/include,
 					"$(PROJECT_DIR)/../quickjs/include",
 				);
-				INFOPLIST_FILE = $ID_SDK_ROOT/source/sdksamples/common/Info.plist;
+				INFOPLIST_FILE = "$(PROJECT_DIR)/Info.plist";
 				INFOPLIST_PREPROCESS = YES;
 				PLC_OUTPUT_TYPE = InDa;
 				PRODUCT_NAME = Untext;

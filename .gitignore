@@ -8,3 +8,4 @@ indesign/build/mac/release_cocoa64/
 xcuserdata/
 indesign/tests/build/
 indesign/build/quickjs/
+indesign/build/release/

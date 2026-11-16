@@ -15,3 +15,8 @@ DVA_SHARED = $(ID_SDK_ROOT)/external/dva/shared
 
 // Built plug-ins go to indesign/build/mac/debug_cocoa64 and release_cocoa64.
 BUILT_PRODUCTS_DIR = $(PROJECT_DIR)/$(ID_BUILDFOLDER_SUBPATH)
+
+// The plug-in's own identity, in its Info.plist (Info.plist here, not the SDK sample's).
+PRODUCT_BUNDLE_IDENTIFIER = com.heikkilotvonen.untext.indesign
+UNTEXT_VERSION = 0.1.0
+UNTEXT_COPYRIGHT = Copyright 2026 Heikki Lotvonen

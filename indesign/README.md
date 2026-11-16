@@ -162,6 +162,19 @@ indesign/install.sh
 
 It replaces any Untext in InDesign's Plug-Ins folder with the release build, asking for an administrator password in a macOS dialog (with Privileges, get admin rights first).
 
+## Release
+
+```
+indesign/release.sh
+```
+
+builds `build/release/Untext-<version>.dmg`: the release build signed with the keychain's Developer ID Application certificate (hardened runtime, secure timestamp), a link to `/Applications/Adobe InDesign 2026/Plug-Ins` to drag it onto, and a read-me; the image signed, notarized and stapled. `--no-notarize` stops after signing. It needs, once per Mac:
+
+- The Developer ID Application certificate and its private key in the login keychain, and Apple's Developer ID G2 intermediate (apple.com/certificateauthority) if the certificate shows as untrusted. `security find-identity -v -p codesigning` lists it.
+- A notarytool profile: `xcrun notarytool store-credentials untext-notary --apple-id <Apple ID> --team-id <team ID>`, with an app-specific password from account.apple.com.
+
+The version, bundle identifier and copyright are in `build/mac/Untext.xcconfig`, read by `build/mac/Info.plist`. Ordinary builds stay ad-hoc signed.
+
 ## IDs
 
-The ID prefix `0x1E3000` in `source/UtxID.h` is a development placeholder. Obtain a unique prefix from Adobe before distributing the plug-in.
+The ID prefix `0x1E3000` in `source/UtxID.h` is a development placeholder. Obtain a unique prefix from Adobe before distributing the plug-in: documents store the composers' class IDs, which are made from it, so a document set with Untext under one prefix no longer finds its composer under another.
