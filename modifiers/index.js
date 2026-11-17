@@ -17,7 +17,6 @@ import shortWords from "./short-words.js";
 import avoidRunts from "./avoid-runts.js";
 import runIn from "./run-in.js";
 import cascade from "./cascade.js";
-import patternSize from "./pattern-size.js";
 import softJustify from "./soft-justify.js";
 import fuzzyD from "./fuzzy-d.js";
 import swissRag from "./swiss-rag.js";
@@ -36,6 +35,6 @@ export default [
   spaceAxis, letterAxis, mesostic,
   continueX, runIn,
   shortWords, avoidRunts, supportedRag,
-  cascade, patternSize,
+  cascade,
   tailShift,
 ];

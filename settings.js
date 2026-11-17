@@ -33,6 +33,7 @@ export function storyOf(settings, font, registry, fallbackFonts = []) {
       ...(c.hyphenWeight != null && c.hyphenWeight !== "" ? { weight: Number(c.hyphenWeight) } : {}),
     },
     tabs: parseTabStops(c.tabStops).stops,
+    opticalMargin: c.opticalMargin ? Math.max(c.opticalMarginSize || 0, 0) : 0,
     ...(Number.isFinite(c.tabInterval) ? { tabInterval: Math.max(c.tabInterval, 0) } : {}),
     modifiers: settings.modifiers.filter((use) => registry[use.id]).map((use) => ({ ...use, params: { ...use.params } })),
   };

@@ -5,6 +5,7 @@
 //
 //========================================================================================
 
+#include <algorithm>
 #include <cstdlib>
 #include <fstream>
 #include <unistd.h>
@@ -129,9 +130,10 @@ int main(int argc, char** argv)
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 26 && ids[0] == "left" && ids[1] == "right" && ids[2] == "center" && ids[3] == "justify" && ids[4] == "semi-justify" &&
+		Ok(ids.size() == 24 && ids[0] == "left" && ids[1] == "right" && ids[2] == "center" && ids[3] == "justify" && ids[4] == "semi-justify" &&
 		   ids[5] == "soft-justify" && ids[6] == "fuzzyD" && ids[7] == "swiss-rag" && ids[12] == "short-last-right" && ids[13] == "kashida" &&
-		   ids[14] == "direction" && ids[21] == "avoid-runts" && ids[25] == "tail-shift", "ids");
+		   ids[14] == "direction" && ids[20] == "avoid-runts" && ids[23] == "tail-shift" &&
+		   std::find(ids.begin(), ids.end(), "run-in") == ids.end(), "ids, without the web's run-in");
 	});
 
 	Test("justify, semi justify and center set lines as the C++ ones do", []
@@ -504,7 +506,7 @@ int main(int argc, char** argv)
 		Ok(lines[0].meta == "{\"continueX\":\"wrapped\"}", "meta: " + lines[0].meta);
 	});
 
-	Test("cascade and pattern size restyle the runs, from ctx.text and ctx.style", []
+	Test("cascade restyles the runs, from ctx.text and ctx.style", []
 	{
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
@@ -533,14 +535,18 @@ int main(int argc, char** argv)
 		Ok(PtsHasStyleRuns(cascade), "has style runs");
 		const std::string cascaded = sizes(PtsRestyleRuns(cascade, {given}, given.end, ctx));
 		Ok(cascaded == "0-2 20 auto, 2-3 10 12, 3-5 15 auto, 5-6 10 12, 6-8 11.25 auto, 8-11 10 12", cascaded);
-		const PtsModifierStack pattern = Scripted(host, {"pattern-size"}, "{\"pattern\": \"b+|d+\", \"size\": 14, \"leading\": \"paragraph\"}");
-		const std::string patterned = sizes(PtsRestyleRuns(pattern, {given}, given.end, ctx));
-		Ok(patterned == "0-3 10 12, 3-5 14 12, 5-9 10 12, 9-11 14 12", patterned);
 	});
 
 	Test("run in: onto the previous paragraph's last line, after its mark", []
 	{
-		const std::shared_ptr<PtsScriptHost> host = Host();
+		// Not in InDesign's list (inDesign: false), but its hooks work, from a
+		// user's file that takes it as it is.
+		Ok(FindError(Host(), "run-in") != "", "the built-in one is left out");
+		const std::string user = Folder({{"run-in.js", "import runIn from \"public-typesetting-system/run-in.js\";\n"
+													   "export default { ...runIn, inDesign: true };\n"}});
+		std::string loadError;
+		const std::shared_ptr<PtsScriptHost> host = PtsScriptHost::Load(directory, user, nullptr, loadError);
+		Ok(host != nullptr, "load: " + loadError);
 		if (host == nullptr) return;
 		const PtsModifierStack stack = Scripted(host, {"run-in"});
 		Ok(PtsHasParagraphState(stack), "has paragraph state");
@@ -595,8 +601,13 @@ int main(int argc, char** argv)
 		}
 		std::string json;
 		Ok(!host->Describe("nothing", json), "unknown");
-		Ok(infos.size() == 26 && infos[0].name == "Left" && infos[0].params.empty(), "left");
-		Ok(infos[2].name == "Center" && infos[2].params.empty(), "center");
+		Ok(infos.size() == 24 && infos[0].name == "Align left" && infos[0].params.empty(), "left");
+		Ok(infos[2].name == "Align center" && infos[2].params.empty(), "center");
+		const PtsModifierInfo& soft = infos[5];
+		Ok(soft.id == "soft-justify" && soft.params[0].key == "zone" && soft.params[0].unit == "length", "a length: " + soft.params[0].unit);
+		const PtsModifierInfo& cascade = infos[22];
+		Ok(cascade.id == "cascade" && cascade.params[0].unit == "size", "a type size");
+		Ok(infos[17].params[2].unit.empty(), "a plain number");
 		const PtsModifierInfo& mesostic = infos[17];
 		Ok(mesostic.id == "mesostic" && mesostic.params.size() == 3, "mesostic's params");
 		Ok(mesostic.params[0].type == "text" && mesostic.params[0].defaultValue.string == "Call me Ishmael", "text");
@@ -657,11 +668,11 @@ int main(int argc, char** argv)
 		Ok(FindError(host, "center", "[1]") != "", "params a list");
 		Ok(FindError(host, "center", "{") != "", "params not JSON");
 		for (const char* id : {"center", "justify", "semi-justify", "letter-axis", "space-axis", "sentence-justify", "tex-justify", "short-words",
-							   "alternate-rag", "alternate-justify", "mesostic", "continue-x", "run-in"})
+							   "alternate-rag", "alternate-justify", "mesostic", "continue-x"})
 		{
 			Ok(FindError(host, id) == "", std::string(id) + ": " + FindError(host, id));
 		}
-		Ok(FindError(host, "cascade") == "" && FindError(host, "pattern-size") == "", "cascade and pattern size");
+		Ok(FindError(host, "cascade") == "", "cascade");
 	});
 
 	Test("a hook that throws is skipped and logged once; one that runs too long is stopped", []
@@ -714,6 +725,7 @@ int main(int argc, char** argv)
 						"    space.stretch = space.char === 2 ? 1 : 0; },\n"
 						"  rag(line) { return { zone: 7 }; },\n"
 						"  pins(line) { return [{ at: \"end\", x: line.span.x0 + line.ragZone + line.naturalWidth + line.stretch }]; } };\n"},
+			{"web.js", "export default { id: \"web\", inDesign: false };\n"},
 			{"notes.txt", "not a modifier"},
 		});
 		messages.clear();
@@ -722,7 +734,7 @@ int main(int argc, char** argv)
 		Ok(host != nullptr, "load: " + error);
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 29 && ids[26] == "mine" && ids[27] == "zed" && ids[28] == "zone", "the built-in ones, then the user's, by file name");
+		Ok(ids.size() == 27 && ids[24] == "mine" && ids[25] == "zed" && ids[26] == "zone", "the built-in ones, then the user's, by file name");
 		const auto logged = [](const std::string& file, const std::string& why)
 		{
 			for (const std::string& message : messages)
@@ -739,6 +751,7 @@ int main(int argc, char** argv)
 		Ok(logged("number.js", "isn't a modifier"), "a default export that isn't a modifier");
 		Ok(logged("later.js", "doesn't call yet"), "a hook to come");
 		Ok(logged("escape.js", "isn't in the modifier files' folders"), "a module from elsewhere");
+		Ok(logged("web.js", "for the web only"), "one for the web only");
 		Ok(!logged("helper.js", "left out"), "a module for others to import isn't a problem");
 		Ok(logged("mine.js", "Loaded the user's modifier mine"), "what loaded");
 

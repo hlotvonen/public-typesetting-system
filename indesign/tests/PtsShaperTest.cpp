@@ -1,7 +1,7 @@
 //========================================================================================
 //
 //  Shaper tests: Arabic shaped with InDesign's HarfBuzz, outside InDesign.
-//  Run with indesign/tests/run.sh, which points UTX_HARFBUZZ at InDesign's
+//  Run with indesign/tests/run.sh, which points PTS_HARFBUZZ at InDesign's
 //  WRServices; skipped if it isn't there.
 //
 //========================================================================================
@@ -17,7 +17,7 @@ namespace
 {
 	std::string Font()
 	{
-		const char* fonts = std::getenv("UTX_FONTS");
+		const char* fonts = std::getenv("PTS_FONTS");
 		return std::string(fonts != nullptr ? fonts : "../../fonts") + "/NotoNaskhArabic-wght.ttf";
 	}
 
@@ -52,7 +52,7 @@ int main()
 {
 	if (!PtsCanShape())
 	{
-		std::printf("skipped: no HarfBuzz (set UTX_HARFBUZZ to InDesign's WRServices)\n");
+		std::printf("skipped: no HarfBuzz (set PTS_HARFBUZZ to InDesign's WRServices)\n");
 		return 0;
 	}
 

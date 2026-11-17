@@ -1,7 +1,7 @@
 // Aligns lines to the right.
 export default {
   id: "right",
-  name: "Right",
+  name: "Align right",
   params: {},
 
   align() {

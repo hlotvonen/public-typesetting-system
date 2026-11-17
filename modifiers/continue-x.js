@@ -9,11 +9,11 @@ import { inkExtent } from "./util.js";
 // below where that one ended, and runs on in its own direction.
 export default {
   id: "continue-x",
-  name: "Continue x",
+  name: "Relative indent",
   params: {
     offset: {
       type: "number", default: 0, min: 0, max: 72, step: 1,
-      label: "Offset from previous end (pt)",
+      unit: "length", label: "Offset from previous end",
     },
   },
 

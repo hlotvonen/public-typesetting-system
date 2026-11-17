@@ -4,7 +4,7 @@ import { applyLimits, isWordSpace } from "./util.js";
 // their order: word spaces, letter spacing, the width axis, glyph scaling.
 // When all are at their maximum, word spaces stretch further without limit.
 // The line is pinned at both ends. The last line isn't pinned, so it follows
-// align (Center, Alternate rag), flush left by default, unless Last line too
+// align (Center, Alternate left–right rag), flush left by default, unless Last line too
 // is on: then it's justified as the others.
 //
 // Arabic lengthens joins with kashida before its word spaces stretch, if the

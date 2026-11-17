@@ -6,7 +6,7 @@ import { AXIS_POSITION, axisOf } from "./util.js";
 // fit. Lines without the letter are aligned to the axis's position.
 export default {
   id: "letter-axis",
-  name: "Letter axis",
+  name: "Center on a letter",
   params: {
     letter: { type: "text", default: "a", label: "Letter" },
     matchCase: { type: "boolean", default: false, label: "Match case" },

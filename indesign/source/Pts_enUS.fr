@@ -19,7 +19,7 @@ resource StringTable (kSDKDefStringsResourceID + index_enUS)
 
 		// ----- Panel and attribute strings
 		kPtsModifiersAttrNameKey,	"PTS modifiers",
-		kPtsPanelTitleKey,			"PTS",
+		kPtsPanelTitleKey,			"Public Typesetting System",
 		kPtsAddKey,					"Add",
 		kPtsReloadModifiersKey,		"Reload Modifiers",
 		kPtsOpenModifierFolderKey,	"Open Modifiers Folder",

@@ -30,7 +30,7 @@ import softJustify from "./soft-justify.js";
 // so the paragraph composer stays as quick as with Soft justify.
 export default {
   id: "fuzzyD",
-  name: "Fuzzy D",
+  name: "Rag shaper",
 
   params: {
     form: {
@@ -41,7 +41,7 @@ export default {
         { value: "hourglass", label: "Hourglass" },
       ],
     },
-    endZone: { type: "number", default: 48, min: 0, max: 1000, step: 1, label: "Zone at the ends (pt)" },
+    endZone: { type: "number", default: 48, min: 0, max: 1000, step: 1, unit: "length", label: "Zone at the ends" },
     ramp: { type: "number", default: 30, min: 1, max: 100, step: 1, label: "Ramp (% of lines)" },
     start: { type: "boolean", default: true, label: "At the start" },
     end: { type: "boolean", default: true, label: "At the end" },

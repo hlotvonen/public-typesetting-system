@@ -113,6 +113,12 @@ bool PtsParseModifierInfo(const std::string& id, const std::string& json, PtsMod
 		{
 			param.defaultValue = *value;
 		}
+		const PtsJson* unit = spec.Find("unit");
+		if (param.type == "number" && unit != nullptr && unit->type == PtsJson::kString &&
+			(unit->string == "length" || unit->string == "size"))
+		{
+			param.unit = unit->string;
+		}
 		if (const PtsJson* min = spec.Find("min"))
 		{
 			param.hasMin = min->type == PtsJson::kNumber;

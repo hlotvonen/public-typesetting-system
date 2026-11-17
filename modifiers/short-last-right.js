@@ -7,7 +7,8 @@
 // Put it above other modifiers that align lines, such as Center: the first
 // align in the stack wins. The line's width is at natural spacing, as align
 // comes before the line is worked out. Only for a last line no pin holds:
-// with Last line too on in Semi or Soft justify, theirs hold it.
+// with Last line too on in Semi justify or Soft justify, theirs
+// hold it.
 export default {
   id: "short-last-right",
   name: "Short last line to end",

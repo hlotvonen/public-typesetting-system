@@ -4,7 +4,7 @@ import { applyLimits, isWordSpace } from "./util.js";
 // The last line of a paragraph isn't justified.
 export default {
   id: "alternate-justify",
-  name: "Alternate justify",
+  name: "Alternate justified–rag",
   params: {
     count: {
       type: "select", default: "paragraph",
@@ -35,7 +35,7 @@ export default {
   },
 
   // Across paragraphs, carries whether an odd number of lines came before,
-  // as Alternate rag does; per paragraph, nothing.
+  // as Alternate left–right rag does; per paragraph, nothing.
   paragraphEnd(lines, ctx, params) {
     if (params.count !== "story") return {};
     return { alternateJustifyOdd: (ctx.state.alternateJustifyOdd === true) !== (lines.length % 2 === 1) };

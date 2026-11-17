@@ -1,7 +1,7 @@
 // Centers lines no pin holds.
 export default {
   id: "center",
-  name: "Center",
+  name: "Align center",
   params: {},
 
   align() {

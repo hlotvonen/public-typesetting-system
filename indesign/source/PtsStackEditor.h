@@ -33,6 +33,10 @@ struct PtsParamInfo
 	double max = 0.0;
 	/** How far an arrow key moves a number: its step; 1 without one. */
 	double step = 1.0;
+	/** What a number measures, in points: "length", a horizontal
+		distance, or "size", a type size; empty for a plain number. The
+		panels show a length or size in the document's units. */
+	std::string unit;
 	/** A select's options: value and label. */
 	std::vector<std::pair<std::string, std::string>> options;
 };

@@ -6,7 +6,7 @@
 // place, as the Unicode Bidirectional Algorithm says.
 export default {
   id: "direction",
-  name: "Direction",
+  name: "Paragraph direction",
   params: {
     direction: {
       type: "select", default: "rtl",

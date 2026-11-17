@@ -1,6 +1,6 @@
 import softJustify, { IF_IT_FITS } from "./soft-justify.js";
 
-// Swiss rag (Flattersatz): a ragged edge with a rhythm. The pattern gives how
+// Rag pattern (Swiss rag, Flattersatz): a ragged edge with a rhythm. The pattern gives how
 // far short of the edge each line aims to end, its target, in points,
 // repeating down the paragraph from its first line: "0 12", the default,
 // makes lines alternate long and short; "0 12 6" a three-line wave.
@@ -22,7 +22,7 @@ import softJustify, { IF_IT_FITS } from "./soft-justify.js";
 // Justification settings give its word spaces, letter spacing and glyphs.
 export default {
   id: "swiss-rag",
-  name: "Swiss rag (Flattersatz)",
+  name: "Rag pattern",
 
   params: {
     pattern: { type: "text", default: "0 12", label: "Pattern (pt short)" },

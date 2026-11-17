@@ -25,9 +25,9 @@ import { applyLimits } from "./util.js";
 // own and at no cost: with another modifier's pins in the way, such as Space
 // axis's, the end that can still reach its place does, and the other is
 // ragged. (Dropped together for a million, as justify's are, a line of one
-// word, with no space for Space axis to hold, cost less.)
+// word, with no space for Center on a word space to hold, cost less.)
 //
-// Fuzzy D and Swiss rag after it in the stack take its zone as their own and
+// Rag shaper and Rag pattern after it in the stack take its zone as their own and
 // widen it, and it stretches a line toward the zone the line ends up with
 // (line.ragZone, as the last rag left it), so they agree.
 export default {
@@ -35,7 +35,7 @@ export default {
   name: "Soft justify",
 
   params: {
-    zone: { type: "number", default: 6, min: 0, max: 24, step: 0.5, label: "Tolerance zone (pt)" },
+    zone: { type: "number", default: 6, min: 0, max: 24, step: 0.5, unit: "length", label: "Tolerance zone" },
     lastLine: { type: "boolean", default: false, label: "Last line too" },
   },
 

@@ -8,7 +8,7 @@ import { AXIS_POSITION, axisOf } from "./util.js";
 // space are aligned to the axis's position.
 export default {
   id: "space-axis",
-  name: "Space axis",
+  name: "Center on a word space",
   params: { position: AXIS_POSITION },
 
   pins(line, ctx, params) {

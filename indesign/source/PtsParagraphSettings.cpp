@@ -23,6 +23,7 @@
 #include "IComposeScanner.h"
 #include "ICompositionStyle.h"
 #include "IDrawingStyle.h"
+#include "IEdgeAlignDict.h"
 #include "IFontInstance.h"
 #include "IHyphenatedWord.h"
 #include "IHyphenationExceptions.h"
@@ -33,6 +34,7 @@
 #include "ITextAttrWideString.h"
 #include "IKashidaAttr.h"
 #include "ITextModel.h"
+#include "IStoryOptions.h"
 
 // General includes:
 #include "HyphenExceptions.h"
@@ -679,6 +681,7 @@ bool16 PtsGetParagraphSettings(IComposeScanner* composeScanner, const PtsTextSer
 	{
 		settings.tabs->origin = frame.x;
 	}
+	PtsOpticalMargin(composeScanner, services, paragraphStart, settings);
 	if (PtsHasParagraphState(settings.stack))
 	{
 		settings.state = PtsStateBefore(composeScanner, services, paragraphStart, frame);
@@ -686,6 +689,33 @@ bool16 PtsGetParagraphSettings(IComposeScanner* composeScanner, const PtsTextSer
 	PtsRestyle(composeScanner, settings);
 	PtsHyphenate(composeScanner, services, paragraphEnd, settings);
 	return kTrue;
+}
+
+/*
+*/
+void PtsOpticalMargin(IComposeScanner* composeScanner, const PtsTextServices& services, TextIndex paragraphStart,
+					  PtsParagraphSettings& settings)
+{
+	settings.opticalMargin = 0.0;
+	settings.edgeAlign = nullptr;
+	const IStoryOptions* options = services.storyOptions ? services.storyOptions() : nil;
+	if (composeScanner == nil || options == nil || !services.edgeAlign)
+	{
+		return;
+	}
+	const ClassID method = options->GetEdgeAlignMethod();
+	if (method == kEdgeAlignOffBoss || method == kInvalidClass)
+	{
+		return;
+	}
+	InterfacePtr<IDrawingStyle> style(composeScanner->GetCompleteStyleAt(paragraphStart), UseDefaultIID());
+	InterfacePtr<ICompositionStyle> composition(style, UseDefaultIID());
+	if (composition != nil && composition->GetIgnoreEdgeAlignment())
+	{
+		return;
+	}
+	settings.edgeAlign = services.edgeAlign(method);
+	settings.opticalMargin = settings.edgeAlign != nullptr ? ::ToDouble(options->GetParagraphBodySize()) : 0.0;
 }
 
 /*

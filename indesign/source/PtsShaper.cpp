@@ -52,7 +52,7 @@ namespace
 	};
 
 	/** Looks HarfBuzz up in what the process has loaded (InDesign's
-		WRServices), or else in the library UTX_HARFBUZZ names, for tests. */
+		WRServices), or else in the library PTS_HARFBUZZ names, for tests. */
 	const HarfBuzz& GetHarfBuzz()
 	{
 		static HarfBuzz hb;
@@ -62,7 +62,7 @@ namespace
 			void* handle = RTLD_DEFAULT;
 			if (dlsym(handle, "hb_shape") == nullptr)
 			{
-				const char* path = std::getenv("UTX_HARFBUZZ");
+				const char* path = std::getenv("PTS_HARFBUZZ");
 				handle = path != nullptr ? dlopen(path, RTLD_LAZY | RTLD_LOCAL) : nullptr;
 				if (handle == nullptr)
 				{

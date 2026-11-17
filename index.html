@@ -111,6 +111,12 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   </fieldset>
 
   <fieldset>
+    <legend>Story</legend>
+    <label class="field"><span>Optical margin alignment</span><input type="checkbox" id="opticalMargin"></label>
+    <label class="field"><span>Size (pt)</span><input type="number" id="opticalMarginSize" value="12" min="0.1" step="0.5"></label>
+  </fieldset>
+
+  <fieldset>
     <legend>Text wrap</legend>
     <label class="field"><span>Object</span>
       <select id="wrapShape">
@@ -392,6 +398,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
         lastWord: $("hyphenLastWord").checked,
       },
       tabs, tabInterval,
+      opticalMargin: $("opticalMargin").checked ? Math.max($("opticalMarginSize").valueAsNumber || 0, 0) : 0,
       modifiers: stack.map((use) => ({ ...use, params: { ...use.params } })),
     };
     // Anchored objects: each object character in the text, all at one size.
@@ -456,7 +463,8 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     const label = document.createElement("label");
     label.className = "field";
     const text = document.createElement("span");
-    text.textContent = spec.label ?? "";
+    // A length or type size is in points; InDesign shows it in the document's units.
+    text.textContent = (spec.label ?? "") + (spec.type === "number" && spec.unit ? " (pt)" : "");
     let input;
 
     if (spec.type === "number") {

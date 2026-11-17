@@ -36,8 +36,8 @@ build PtsScriptTest "$source/PtsSolver.cpp" "$source/PtsEngine.cpp" "$source/Pts
 	"$source/PtsStackEditor.cpp" "$source/PtsScript.cpp" "$quickjs/libquickjs.a"
 
 status=0
-export UTX_HARFBUZZ="${UTX_HARFBUZZ:-$indesign/WRServices.framework/WRServices}"
-export UTX_FONTS="$here/../../fonts"
+export PTS_HARFBUZZ="${PTS_HARFBUZZ:-$indesign/WRServices.framework/WRServices}"
+export PTS_FONTS="$here/../../fonts"
 for test in PtsSolverTest PtsUnicodeTest PtsShaperTest $logtest PtsEngineTest "PtsScriptTest $here/../../modifiers"; do
 	echo "== $test"
 	$out/$test || status=1

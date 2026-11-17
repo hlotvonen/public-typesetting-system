@@ -1546,7 +1546,7 @@ bool PtsSharesAcrossLines(const PtsModifierStack& stack)
 	static const char* const kReadNeither[] = {
 		"justify", "justify-all", "semi-justify", "center", "flush-right", "short-last-right", "short-words",
 		"avoid-runts", "soft-justify", "tex-justify", "sentence-justify", "space-axis", "letter-axis", "mesostic",
-		"cascade", "pattern-size", "direction", "kashida",
+		"cascade", "direction", "kashida",
 	};
 	return std::all_of(stack.begin(), stack.end(), [](const std::shared_ptr<const PtsModifier>& modifier)
 	{

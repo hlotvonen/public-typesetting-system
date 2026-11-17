@@ -313,7 +313,7 @@ test("no built-in modifier changes the paragraph's items, which tried lines shar
     // Kept in the cache by setting the same paragraphs, each with the modifier.
     const style = { ...englishStyle, modifiers: [M("justify"), M(modifier.id)] };
     compose(storyOf(english, style), createFrame(0, 0, 220, 2000), { shape, hyphenate, bidi, modifiers: registry, cache, fast: false });
-    if (["cascade", "pattern-size", "direction"].includes(modifier.id)) setStory(story(english, englishStyle), cache);
+    if (["cascade", "direction"].includes(modifier.id)) setStory(story(english, englishStyle), cache);
     assert.equal(items(), before, modifier.id);
   }
 });
@@ -330,9 +330,9 @@ test("meta a hook fills with what can't be cloned: kept and copied with the cach
 });
 
 test("moved paragraphs: their baselines exactly as set there afresh", () => {
-  // Pattern size gives lines of other heights, so moved baselines are sums
-  // of other leadings.
-  const style = { ...englishStyle, modifiers: [M("pattern-size"), M("justify")] };
+  // Cascade gives lines of other heights, so moved baselines are sums of
+  // other leadings.
+  const style = { ...englishStyle, modifiers: [M("cascade"), M("justify")] };
   const texts = english.slice(0, 4);
   const cache = {};
   set(storyOf(texts, style), cache);

@@ -34,7 +34,7 @@ const UNLIMITED = 1e6;
 
 export default {
   id: "kashida",
-  name: "Kashida",
+  name: "Kashida (Arabic)",
   params: {
     max: { type: "number", default: 1, min: 0, max: 5, step: 0.25, label: "Max (em)" },
     ligatures: {

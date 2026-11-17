@@ -60,6 +60,24 @@ export const DEFAULT_KASHIDA = { enabled: false, max: 1 };
 // Indents, in points, as InDesign's: left and right come off every line's
 // span, firstLine more off the first line's left (it may be negative).
 export const DEFAULT_INDENTS = { left: 0, right: 0, firstLine: 0 };
+
+// Optical Margin Alignment, as InDesign's Story panel sets it for a story:
+// style.opticalMargin, a size in points, 0 or none for off. A line's first
+// and last visible glyphs hang past its span's start and end, its span
+// widened by as much before it's fitted, so punctuation and quotes don't
+// dent the margins. How far, for each character: a share of the glyph's
+// width at its start and at its end, times opticalMargin over the glyph's
+// size. InDesign has its own amounts (IEdgeAlignDict), which the plug-in
+// uses; these are close to them, and to microtype's.
+export const OPTICAL_MARGIN_HANG = {
+  ".": [0, 0.7], ",": [0, 0.7], ":": [0, 0.5], ";": [0, 0.5], "…": [0, 0.4], "!": [0, 0.2], "?": [0, 0.2],
+  "-": [0, 0.6], "\u2010": [0, 0.6], "\u00AD": [0, 0.6], "–": [0.4, 0.4], "—": [0.2, 0.2],
+  "'": [0.7, 0.7], '"': [0.7, 0.7], "‘": [0.8, 0.8], "’": [0.8, 0.8], "“": [0.8, 0.8], "”": [0.8, 0.8],
+  "‚": [0.8, 0.8], "„": [0.8, 0.8], "‹": [0.5, 0.5], "›": [0.5, 0.5], "«": [0.5, 0.5], "»": [0.5, 0.5],
+  "(": [0.1, 0], ")": [0, 0.1], "[": [0.1, 0], "]": [0, 0.1], "*": [0.3, 0.3],
+  A: [0.05, 0.05], T: [0.05, 0.05], V: [0.05, 0.05], W: [0.05, 0.05], X: [0.05, 0.05], Y: [0.05, 0.05],
+  v: [0.05, 0.05], w: [0.05, 0.05], x: [0.05, 0.05], y: [0.05, 0.05],
+};
 // Points between the default tab stops past a paragraph's last: InDesign's.
 export const DEFAULT_TAB_INTERVAL = 36;
 
@@ -604,6 +622,45 @@ export function compose(story, frame, options) {
       return { solution, fits };
     };
 
+    // Optical Margin Alignment (OPTICAL_MARGIN_HANG): how far an item hangs
+    // past the line's start, or its end; null for one that doesn't hang,
+    // such as a space, which the line's first or last glyph is looked for past.
+    const hangs = style.opticalMargin > 0;
+    const hangOf = (item, atEnd) => {
+      if (item.kind !== "glyph" || item.isSpace) return null;
+      const char = item.char >= 0 ? String.fromCodePoint(paragraph.text.codePointAt(item.char)) : "-"; // the added hyphen
+      const share = OPTICAL_MARGIN_HANG[char]?.[atEnd ? 1 : 0] ?? 0;
+      return share * item.width * style.opticalMargin / (item.size || style.fontSize);
+    };
+    // A setup whose span is widened by how far a line's first glyph hangs
+    // past its start, unless a lead starts it, and its last past its end, its
+    // hyphen if it has one, unless a lead ends it.
+    const hungSetup = (setup, i, candidate) => {
+      const { span, lead } = setup;
+      const leadAtStart = !lead.atEnd && (lead.items.length > 0 || lead.space > 0);
+      let start = 0;
+      let end = 0;
+      for (let k = i; !leadAtStart && k < candidate.end; k++) {
+        const hang = hangOf(items[k], false);
+        if (hang !== null) {
+          start = hang;
+          break;
+        }
+      }
+      if (candidate.pre.length > 0) {
+        end = hangOf(candidate.pre[candidate.pre.length - 1], true) ?? 0;
+      } else if (!(lead.atEnd && lead.items.length > 0)) {
+        for (let k = candidate.end - 1; k >= i; k--) {
+          const hang = hangOf(items[k], true);
+          if (hang !== null) {
+            end = hang;
+            break;
+          }
+        }
+      }
+      return start > 0 || end > 0 ? { ...setup, span: { x0: span.x0 - start, x1: span.x1 + end } } : setup;
+    };
+
     // Line lineIndex of the paragraph, from item i, after cursor (where the
     // line before it went): returns its break candidates, a guess at the
     // longest that fits, and evaluate(candidate) → a tentative line.
@@ -677,6 +734,9 @@ export function compose(story, frame, options) {
       // whether pins were dropped, fits, allowed, penalty), where it goes
       // (slot, setup) and its context.
       const fit = (candidate, setup) => {
+        // With Optical Margin Alignment, the line's own span, wider by how
+        // far its first and last glyphs hang. Hooks still see the slot's in ctx.span.
+        if (hangs) setup = hungSetup(setup, i, candidate);
         const { slot, span, lead } = setup;
         const isLastLine = candidate.end === items.length;
         const sharing = !evaluated.off;

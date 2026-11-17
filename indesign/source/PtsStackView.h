@@ -28,8 +28,9 @@ struct PtsNudge
 };
 
 /** Shows a stack in a panel and turns its controls' changes into edits:
-	a row per modifier (a checkbox, its name, Edit, ↑, ↓, ×), the
-	edited row's params, and an Add menu and button. The panel has the
+	a row per modifier (a checkbox, its name, Edit, ↑, ↓, ×), scrolled
+	when there are more than kPtsVisibleRows, the edited row's params,
+	and an Add menu and button. The panel has the
 	widgets kPtsRowsWidgetID and kPtsParamsWidgetID, which the rows and
 	params are made in at runtime, and kPtsAddListWidgetID,
 	kPtsAddButtonWidgetID, kPtsSettingsTitleWidgetID and kPtsMessageWidgetID.
@@ -90,17 +91,25 @@ private:
 	void RebuildParams();
 	int RowOf(const WidgetID& id, int* control) const;
 	int ParamOf(const WidgetID& id) const;
+	int PartOf(const WidgetID& id) const;
 	const PtsParamInfo* ParamInfoOf(int param) const;
 	Result Clicked(const WidgetID& id);
 	Result Toggled(const WidgetID& id, bool on);
 	Result ParamChanged(const WidgetID& id, const std::string& text);
 	Result Nudged(IControlView* view, PtsNudge& nudge);
+	Result MeasureChanged(IControlView* view);
 	Result Chose(const WidgetID& id, IControlView* view);
+	Result Scrolled(IControlView* view);
+	void Reveal(int row);
+	void RebuildScroll();
 
 	IPMUnknown* fPanel;
 	IObserver* fObserver;
 	PMIID fObserverIID;
 	PtsStackEditor fEditor;
+	/** The stack's row the first of the panel's rows shows: more than 0
+		when the stack is longer than the rows and scrolled down. */
+	int fFirst = 0;
 	/** The rows' and params' controls, and what they are observed for. */
 	std::vector<std::pair<WidgetID, PMIID>> fAttached;
 };
@@ -111,6 +120,19 @@ private:
 	@return the stack's JSON; empty if none sets it.
 */
 std::string PtsStackOfStyle(IDataBase* db, UID styleUID, std::string* from = nullptr);
+
+/** The composer a paragraph style gives its text: its own, else its Based
+	On style's, and so on; kInvalidClass if none sets it. */
+ClassID PtsComposerOfStyle(IDataBase* db, UID styleUID);
+
+/** @return kTrue for the Public Paragraph and Single-line Composers, which modifiers need. */
+bool16 PtsIsPublicComposer(const ClassID& composer);
+
+/** The panels' warning about the composer: empty unless the text has
+	modifiers and not every composer it has is a Public one.
+	@param composers IN the text's composers, one each for paragraphs with
+		different ones; kInvalidClass for one not known. */
+std::string PtsComposerWarning(bool16 hasModifiers, const std::vector<ClassID>& composers);
 
 /** @return the stack's JSON as PtsStackText writes it, to compare stacks; as given if it can't be read. */
 std::string PtsNormalStack(const std::string& json);

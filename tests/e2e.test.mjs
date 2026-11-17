@@ -74,7 +74,6 @@ const cases = {
   "cascade + justify": [[M("cascade"), M("justify")]],
   "anchored objects + justify": [[M("justify")], { objects: { width: 36, height: 24 } }, "\uFFFC Call me Ishmael. Some years ago, never mind how long precisely, having little or no money in my purse, and nothing \uFFFC particular to interest me on shore.\nIt is a way I have of driving off the spleen.\uFFFC"],
   "anchored objects + space axis, auto leading": [[M("space-axis")], { leading: "auto", objects: { width: 20, height: 30 } }, "Call me \uFFFC Ishmael. Some years ago, never mind how long precisely, having little or no money in my purse."],
-  "pattern size + justify, around an ellipse": [[M("pattern-size"), M("justify")], { hyphenation: { enabled: true }, frame: { wraps: [{ points: ellipse(124, 110, 45, 55), offset: 6 }] } }],
 };
 
 for (const composer of ["single-line", "paragraph"]) {

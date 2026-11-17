@@ -177,7 +177,7 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 			IID_ITEXTPANELDATA, kPtsStyleDialogPanelDataImpl,
 			IID_IK2SERVICEPROVIDER, kDialogPanelServiceImpl,
 			IID_IDIALOGCONTROLLER, kPtsStyleDialogControllerImpl,
-			IID_IUTXSTYLEDIALOGOBSERVER, kPtsStyleDialogObserverImpl,
+			IID_IPTSSTYLEDIALOGOBSERVER, kPtsStyleDialogObserverImpl,
 		}
 	},
 
@@ -202,6 +202,33 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 	{
 		kPtsEditBoxWidgetBoss,
 		kTextEditBoxWidgetBoss,
+		{
+			IID_IEVENTHANDLER, kPtsEditBoxEventHandlerImpl,
+		}
+	},
+
+	/** A length param's field: InDesign's measure edit box, in the
+		document's horizontal units, which takes any unit typed ("20pt",
+		"7mm") and gives the value in points. Up and Down step it as the
+		text field's.
+		@see PtsEditBox.cpp
+	*/
+	Class
+	{
+		kPtsLengthEditBoxWidgetBoss,
+		kXMeasureEditBoxWidgetBoss,
+		{
+			IID_IEVENTHANDLER, kPtsEditBoxEventHandlerImpl,
+		}
+	},
+
+	/** A type size param's field, as a length's, in the document's text size units.
+		@see PtsEditBox.cpp
+	*/
+	Class
+	{
+		kPtsSizeEditBoxWidgetBoss,
+		kTextSizeMeasureEditBoxWidgetBoss,
 		{
 			IID_IEVENTHANDLER, kPtsEditBoxEventHandlerImpl,
 		}
@@ -240,8 +267,8 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		kSessionBoss,
 		kInvalidClass,
 		{
-			IID_IUTXSTYLEWRITER, kPtsStyleWriterImpl,
-			IID_IUTXSTYLEDIALOGWATCHER, kPtsStyleDialogWatcherImpl,
+			IID_IPTSSTYLEWRITER, kPtsStyleWriterImpl,
+			IID_IPTSSTYLEDIALOGWATCHER, kPtsStyleDialogWatcherImpl,
 		}
 	},
 }}};
@@ -365,7 +392,7 @@ resource PtsPanelWidget(kSDKDefPanelResourceID + index_enUS)
 	kPtsPanelWidgetID,				// WidgetID
 	kPMRsrcID_None,					// RsrcID
 	kBindNone,						// Binding
-	Frame(0,0,310,400),				// Frame: left, top, right, bottom
+	Frame(0,0,310,420),				// Frame: left, top, right, bottom
 	kTrue, kTrue,					// Visible, Enabled
 	kFalse,							// Erase background
 	kInterfacePaletteFill,			// Erase to color
@@ -383,7 +410,8 @@ resource PtsPanelWidget(kSDKDefPanelResourceID + index_enUS)
 			kEVERegularSpaceAfter,
 		),
 
-		// The stack's rows, made at runtime: one per modifier, up to kPtsMaxRows.
+		// The stack's rows, made at runtime: kPtsVisibleRows of them, and a scroll
+		// bar for a longer stack.
 		EVEGenericPanelWidget
 		(
 			kPtsRowsWidgetID, 0, 0, kBindNone,
@@ -439,6 +467,18 @@ resource PtsPanelWidget(kSDKDefPanelResourceID + index_enUS)
 		(
 			kPtsMessageWidgetID, kSysStaticTextPMRsrcId, kBindNone,
 			Frame(5,376,305,392),
+			kTrue, kTrue,
+			kAlignLeft, kEllipsizeEnd, kTrue,
+			"",
+			0,
+			kEVERegularSpaceAfter,
+		),
+
+		// A warning when the text's composer isn't a Public one, which modifiers need.
+		EVEStaticTextWidget
+		(
+			kPtsComposerWidgetID, kSysStaticTextPMRsrcId, kBindNone,
+			Frame(5,396,305,412),
 			kTrue, kTrue,
 			kAlignLeft, kEllipsizeEnd, kTrue,
 			"",
@@ -507,6 +547,23 @@ resource StaticTextWidget (kPtsLabelRsrcID + index_enUS)
 	0
 };
 
+resource LocaleIndex (kPtsScrollBarRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kPtsScrollBarRsrcID + index_enUS
+	}
+};
+
+resource ScrollBarWidget (kPtsScrollBarRsrcID + index_enUS)
+{
+	kInvalidWidgetID, kSysVScrollBarPMRsrcId, kBindNone,
+	Frame(0,0,13,176),
+	kTrue, kTrue,
+	0, 0, 0, 1, 1,			// min, max, value, increment, page increment: set when a stack is shown
+	0, 0, 0,				// no acceleration (threshold, max, increment)
+};
+
 resource LocaleIndex (kPtsEditRsrcID)
 {
 	kViewRsrcType,
@@ -553,6 +610,65 @@ resource PtsEditBoxWidget (kPtsEditRsrcID + index_enUS)
 	kTrue,					// should notify each key stroke: edits apply as they are typed
 	kFalse,					// range checking enabled
 	kTrue,					// blank entry allowed
+	0, 0,					// upper/lower bounds
+	""						// initial text
+};
+
+// A length's and a type size's measure fields: taken when committed (Return,
+// Tab or leaving the field), not as typed, so "20pt" isn't first taken as 2
+// of the document's units, and then shown in the document's units.
+resource LocaleIndex (kPtsLengthRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kPtsLengthRsrcID + index_enUS
+	}
+};
+
+type PtsLengthEditBoxWidget (kViewRsrcType) : XMeasureEditBoxWidget (ClassID = kPtsLengthEditBoxWidgetBoss)
+{
+};
+
+resource PtsLengthEditBoxWidget (kPtsLengthRsrcID + index_enUS)
+{
+	kInvalidWidgetID, kSysEditBoxPMRsrcId, kBindNone,
+	Frame(0,0,140,20),
+	kTrue, kTrue,
+	0,						// widget id of nudge button
+	0, 0,					// small/large nudge amount
+	0,						// max num chars (0 = no limit)
+	kFalse,					// is read only
+	kFalse,					// should notify each key stroke
+	kFalse,					// range checking enabled: the param's range is checked by PtsStackEditor
+	kFalse,					// blank entry allowed
+	0, 0,					// upper/lower bounds
+	""						// initial text
+};
+
+resource LocaleIndex (kPtsSizeRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kPtsSizeRsrcID + index_enUS
+	}
+};
+
+type PtsSizeEditBoxWidget (kViewRsrcType) : TextSizeMeasureEditBoxWidget (ClassID = kPtsSizeEditBoxWidgetBoss)
+{
+};
+
+resource PtsSizeEditBoxWidget (kPtsSizeRsrcID + index_enUS)
+{
+	kInvalidWidgetID, kSysEditBoxPMRsrcId, kBindNone,
+	Frame(0,0,140,20),
+	kTrue, kTrue,
+	0,						// widget id of nudge button
+	0, 0,					// small/large nudge amount
+	0,						// max num chars (0 = no limit)
+	kFalse,					// is read only
+	kFalse,					// should notify each key stroke
+	kFalse,					// range checking enabled
+	kFalse,					// blank entry allowed
 	0, 0,					// upper/lower bounds
 	""						// initial text
 };
@@ -618,7 +734,7 @@ resource PtsStyleDialogPanelWidget(kPtsStyleDialogPanelRsrcID + index_enUS)
 	kPtsStyleDialogPanelWidgetID,	// WidgetID
 	kPMRsrcID_None,					// RsrcID
 	kBindNone,						// Binding
-	Frame(0,0,310,400),				// Frame: left, top, right, bottom
+	Frame(0,0,310,420),				// Frame: left, top, right, bottom
 	kTrue, kTrue,					// Visible, Enabled
 	kPtsPanelTitleKey,				// Panel name, in the dialog's list
 	{
@@ -683,6 +799,16 @@ resource PtsStyleDialogPanelWidget(kPtsStyleDialogPanelRsrcID + index_enUS)
 		(
 			kPtsMessageWidgetID, kSysStaticTextPMRsrcId, kBindNone,
 			Frame(5,376,305,392),
+			kTrue, kTrue,
+			kAlignLeft, kEllipsizeEnd, kTrue,
+			"",
+			0
+		),
+
+		StaticTextWidget
+		(
+			kPtsComposerWidgetID, kSysStaticTextPMRsrcId, kBindNone,
+			Frame(5,396,305,412),
 			kTrue, kTrue,
 			kAlignLeft, kEllipsizeEnd, kTrue,
 			"",

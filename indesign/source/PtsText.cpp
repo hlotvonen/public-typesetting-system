@@ -7,6 +7,7 @@
 #include "VCPlugInHeaders.h"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <mutex>
 #include <set>
@@ -18,6 +19,7 @@
 #include "IComposeScanner.h"
 #include "ICompositionStyle.h"
 #include "IDrawingStyle.h"
+#include "IEdgeAlignDict.h"
 #include "IFontInstance.h"
 #include "IAnchoredObjectData.h"
 #include "IGeometry.h"
@@ -1169,6 +1171,90 @@ PtsLineContext PtsContextOf(const PtsParagraphSettings& settings, const PtsLineS
 	return ctx;
 }
 
+namespace
+{
+	/** How far a glyph of a run hangs past the line's start (start) or end,
+		with Optical Margin Alignment: InDesign's own amount for it, at the
+		story's size. The start is the left margin, or the right in a
+		right-to-left paragraph, whose lines are mirrored.
+
+		Always outward, as InDesign's own composers hang glyphs: the amounts'
+		signs aren't documented, and they aren't all the same way (Nov 17,
+		2026: letters hung out, quotation marks came back the other way and
+		went in). PTS-verbose logs each glyph's amounts once, as given. */
+	double HangOf(const PtsText& text, int32 run, Text::GlyphID glyph, bool start, const PtsParagraphSettings& settings)
+	{
+		IDrawingStyle* style = text.GetRun(run).GetDrawingStyle();
+		if (style == nil || glyph == kInvalidGlyphID)
+		{
+			return 0.0;
+		}
+		const PMReal size(settings.opticalMargin);
+		const bool left = start != settings.style.rtl;
+		const double hang = ::ToDouble(left ? settings.edgeAlign->LeftEdgeAdjustment(style, size, glyph)
+											: settings.edgeAlign->RightEdgeAdjustment(style, size, glyph));
+		if (PtsLogVerbose())
+		{
+			static std::mutex mutex;
+			static std::set<std::pair<int32, bool>> logged;
+			std::lock_guard<std::mutex> lock(mutex);
+			if (logged.insert(std::make_pair(static_cast<int32>(glyph), left)).second)
+			{
+				PtsLog("Optical margin: glyph %d, %s edge, at %g pt: %g pt as given (width %g)\n", static_cast<int>(glyph),
+					   left ? "left" : "right", settings.opticalMargin, hang, ::ToDouble(text.GetRun(run).GetGlyphWidth(glyph)));
+			}
+		}
+		return std::fabs(hang);
+	}
+
+	/** A line's span widened by how far its first and last visible glyphs
+		hang past it (plan-typesetting.md, Optical Margin Alignment): the
+		first's, unless a lead starts the line, and the last's, its hyphen if
+		it has one. Spaces, tabs and anchored objects don't hang. */
+	PtsSpan Hung(const PtsText& text, int32 from, int32 end, const PtsSpan& span, bool lead,
+				 const PtsLeadGlyph* hyphen, const PtsParagraphSettings& settings)
+	{
+		if (!(settings.opticalMargin > 0.0) || settings.edgeAlign == nullptr || end <= from)
+		{
+			return span;
+		}
+		const auto hangs = [&text](int32 k)
+		{
+			const PtsItem& item = text.GetItem(k);
+			return !item.component && !item.IsInline() && item.character != kTextChar_Tab && !PtsIsBreakingSpace(item.character) &&
+				   !PtsIsLineEnd(item.character) && item.character != kTextChar_Space;
+		};
+		PtsSpan hung = span;
+		if (!lead)
+		{
+			for (int32 k = from; k < end; k++)
+			{
+				if (hangs(k))
+				{
+					hung.x0 -= HangOf(text, text.GetItem(k).run, text.GetItem(k).glyph, true, settings);
+					break;
+				}
+			}
+		}
+		if (hyphen != nullptr)
+		{
+			hung.x1 += HangOf(text, text.GetItem(end - 1).run, hyphen->glyph, false, settings);
+		}
+		else
+		{
+			for (int32 k = end - 1; k >= from; k--)
+			{
+				if (hangs(k))
+				{
+					hung.x1 += HangOf(text, text.GetItem(k).run, text.GetItem(k).glyph, false, settings);
+					break;
+				}
+			}
+		}
+		return hung;
+	}
+}
+
 /*
 */
 PtsEvaluation PtsEvaluateTile(const PtsText& text, int32 from, int32 end, const PtsSpan& tileSpan,
@@ -1241,16 +1327,20 @@ PtsEvaluation PtsEvaluateTile(const PtsText& text, int32 from, int32 end, const 
 			*leadGlyphs = glyphs;
 		}
 	}
+	// With Optical Margin Alignment, the line's own span: wider by how far
+	// its first and last glyphs hang past it. Hooks still see the slot's in ctx.span.
+	const PtsSpan lineSpan = Hung(text, from, end, span, !lead.empty() || defined.space > 0.0,
+								  hyphenated ? &hyphen : nullptr, settings);
 	// Measured from the paragraph's totals, if it can be, without a lead.
 	PtsEvaluation measured;
 	if (fast != nullptr && lead.empty() && !(defined.space > 0.0) &&
-		fast->Measure(from, end, tail, ctx, candidate, baseline, measured))
+		fast->Measure(from, end, tail, ctx, candidate, baseline, measured, &lineSpan))
 	{
 		return measured;
 	}
 	std::vector<PtsSolverItem> items = ItemsOf(text, from, end, settings);
 	items.insert(items.end(), tail.begin(), tail.end());
-	PtsSolverLine line = PtsMakeLine(items, span, settings.GetJustification(), lead, defined.space);
+	PtsSolverLine line = PtsMakeLine(items, lineSpan, settings.GetJustification(), lead, defined.space);
 	line.baseline = baseline;
 	return PtsEvaluateLine(settings.stack, line, ctx, &candidate);
 }

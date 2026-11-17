@@ -6,6 +6,7 @@
 
 #include "VCPlugInHeaders.h"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,7 @@
 #include "IStyleInfo.h"
 #include "ITextAttributeSuite.h"
 #include "ITextAttrWideString.h"
+#include "ITextAttrClassID.h"
 
 // General includes:
 #include "CreateObject.h"
@@ -23,6 +25,8 @@
 #include "WideString.h"
 
 // Project includes:
+#include "TextAttrID.h"
+
 #include "PtsID.h"
 #include "PtsLog.h"
 #include "PtsModifierUse.h"
@@ -122,6 +126,7 @@ private:
 		{
 			fView.SetText(kPtsStyleNameWidgetID, "Select text to see its modifiers");
 			fView.SetText(kPtsMessageWidgetID, "");
+			fView.SetText(kPtsComposerWidgetID, "");
 			this->Show(std::string(), {});
 			fView.EnableEditing(kFalse);
 			return;
@@ -161,6 +166,17 @@ private:
 		}
 		fView.SetText(kPtsStyleNameWidgetID, status);
 		fView.SetText(kPtsMessageWidgetID, message);
+		// Modifiers do nothing unless the paragraphs are set with a Public composer.
+		std::vector<ClassID> composers;
+		for (int32 n = 0; n < suite->CountAttributes(kTextAttrComposerBoss); n++)
+		{
+			InterfacePtr<const ITextAttrClassID> composer(static_cast<const ITextAttrClassID*>(
+				suite->QueryAttributeN(n, kTextAttrComposerBoss, IID_ITEXTATTRCLASSID)));
+			composers.push_back(composer != nil ? composer->GetClassData() : kInvalidClass);
+		}
+		const bool16 hasModifiers = suite->CountAttributes(kPtsModifiersAttrBoss) > 1 ||
+									std::any_of(stack.begin(), stack.end(), [](const PtsModifierUse& use) { return use.enabled; });
+		fView.SetText(kPtsComposerWidgetID, PtsComposerWarning(hasModifiers, composers));
 		this->Show(PtsNormalStack(json), stack);
 	}
 

@@ -41,11 +41,13 @@ DECLARE_PMID(kClassIDSpace, kPtsStartupBoss, kPtsPrefix + 7)
 DECLARE_PMID(kClassIDSpace, kPtsActionComponentBoss, kPtsPrefix + 8)
 DECLARE_PMID(kClassIDSpace, kPtsEditBoxWidgetBoss, kPtsPrefix + 9)
 DECLARE_PMID(kClassIDSpace, kPtsNameWidgetBoss, kPtsPrefix + 10)
+DECLARE_PMID(kClassIDSpace, kPtsLengthEditBoxWidgetBoss, kPtsPrefix + 11)
+DECLARE_PMID(kClassIDSpace, kPtsSizeEditBoxWidgetBoss, kPtsPrefix + 12)
 
 // InterfaceIDs:
-DECLARE_PMID(kInterfaceIDSpace, IID_IUTXSTYLEDIALOGOBSERVER, kPtsPrefix + 0)
-DECLARE_PMID(kInterfaceIDSpace, IID_IUTXSTYLEWRITER, kPtsPrefix + 1)
-DECLARE_PMID(kInterfaceIDSpace, IID_IUTXSTYLEDIALOGWATCHER, kPtsPrefix + 2)
+DECLARE_PMID(kInterfaceIDSpace, IID_IPTSSTYLEDIALOGOBSERVER, kPtsPrefix + 0)
+DECLARE_PMID(kInterfaceIDSpace, IID_IPTSSTYLEWRITER, kPtsPrefix + 1)
+DECLARE_PMID(kInterfaceIDSpace, IID_IPTSSTYLEDIALOGWATCHER, kPtsPrefix + 2)
 
 // ImplementationIDs:
 DECLARE_PMID(kImplementationIDSpace, kPtsSingleLineServiceProviderImpl,	kPtsPrefix + 0)
@@ -90,14 +92,19 @@ DECLARE_PMID(kWidgetIDSpace, kPtsSettingsTitleWidgetID,		kPtsPrefix + 11)
 DECLARE_PMID(kWidgetIDSpace, kPtsParamsWidgetID,			kPtsPrefix + 12)
 DECLARE_PMID(kWidgetIDSpace, kPtsRevertWidgetID,			kPtsPrefix + 13)
 DECLARE_PMID(kWidgetIDSpace, kPtsStyleDialogPanelWidgetID,	kPtsPrefix + 14)
+DECLARE_PMID(kWidgetIDSpace, kPtsRowsScrollWidgetID,		kPtsPrefix + 15)
+DECLARE_PMID(kWidgetIDSpace, kPtsComposerWidgetID,			kPtsPrefix + 16)
 
 // The panel's rows and params get widget IDs from these, at runtime: row r's
 // k-th control is kPtsRowWidgetBase + r * kPtsRowControls + k, param p's
-// label kPtsParamWidgetBase + 4 * p, and its controls, one shown at a time,
-// + 1 (a text field), + 2 (a checkbox) and + 3 (a menu).
+// label kPtsParamWidgetBase + 6 * p, and its controls, one shown at a time,
+// + 1 (a text field), + 2 (a checkbox), + 3 (a menu), + 4 (a length's
+// measure field) and + 5 (a type size's).
 #define kPtsRowWidgetBase		(kPtsPrefix + 64)
 #define kPtsRowControls			6
-#define kPtsMaxRows				8
+// kPtsVisibleRows rows show a stack of any length, kPtsRowsScrollWidgetID
+// scrolling them when it is longer.
+#define kPtsVisibleRows			8
 #define kPtsParamWidgetBase		(kPtsPrefix + 160)
 #define kPtsMaxParams			5
 
@@ -108,6 +115,9 @@ DECLARE_PMID(kWidgetIDSpace, kPtsStyleDialogPanelWidgetID,	kPtsPrefix + 14)
 #define kPtsEditRsrcID			(kSDKDefPanelResourceID + 104)
 #define kPtsDropDownRsrcID		(kSDKDefPanelResourceID + 105)
 #define kPtsNameRsrcID			(kSDKDefPanelResourceID + 106)
+#define kPtsScrollBarRsrcID		(kSDKDefPanelResourceID + 107)
+#define kPtsLengthRsrcID		(kSDKDefPanelResourceID + 108)
+#define kPtsSizeRsrcID			(kSDKDefPanelResourceID + 109)
 
 // The PTS panel of Paragraph Style Options: its view, and the IDList and
 // IDListPair that put it in that dialog.

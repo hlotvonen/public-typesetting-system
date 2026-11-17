@@ -205,8 +205,11 @@ int PtsFastLines::Anchor(const Line& line, const PtsPin& pin, PtsSumsPoint& poin
 }
 
 bool PtsFastLines::Measure(int from, int end, const std::vector<PtsSolverItem>& tail, const PtsLineContext& ctx,
-						   const PtsBreakCandidate& candidate, double baseline, PtsEvaluation& evaluation)
+						   const PtsBreakCandidate& candidate, double baseline, PtsEvaluation& evaluation,
+						   const PtsSpan* lineSpan)
 {
+	// The line's span: the slot's, as hooks see it in ctx.span, unless optical margin alignment widened it.
+	const PtsSpan& span = lineSpan != nullptr ? *lineSpan : ctx.span;
 	const int n = static_cast<int>(fItems.size());
 	if (ctx.isLastLine || from < 0 || end <= from || end > n || fAgainst[end] - fAgainst[from] > 0)
 	{
@@ -237,7 +240,7 @@ bool PtsFastLines::Measure(int from, int end, const std::vector<PtsSolverItem>& 
 	evaluation.ctx = ctx;
 	evaluation.ctx.evaluation = PtsNewEvaluation();
 	PtsLightLine light;
-	light.span = ctx.span;
+	light.span = span;
 	light.naturalWidth = line.natural;
 	light.shrink = line.total.rawShrink;
 	light.stretch = line.total.infinite > 0.0 ? kPtsInfinity : line.total.rawStretch;
@@ -283,7 +286,7 @@ bool PtsFastLines::Measure(int from, int end, const std::vector<PtsSolverItem>& 
 	};
 
 	PtsSolverLine& settings = evaluation.line; // what the solver reads of the line, and hooks after
-	settings.span = ctx.span;
+	settings.span = span;
 	settings.naturalWidth = line.natural;
 	settings.baseline = baseline;
 	settings.align = light.align;

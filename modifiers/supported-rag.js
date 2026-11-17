@@ -20,14 +20,14 @@ import { lastVisible } from "./util.js";
 // word ends comes from the text's width, measured a word at a time (each
 // word's width is measured once per paragraph). A paragraph's first line
 // passes on its last word's position instead, checked against the second
-// line's own span: modifiers such as Continue x and Run-in move the first
+// line's own span: modifiers such as Relative indent and Run-in paragraphs move the first
 // line's start, and every first line starts at the paragraph's start, so
 // there's nothing to share. Later lines take the line below to start where
 // they do; a hyphen break inside the word it must reach counts as not
 // reaching it.
 export default {
   id: "supported-rag",
-  name: "Rag right, no word on air",
+  name: "Rag, no word on air",
 
   params: {
     support: { type: "number", default: 0, min: 0, max: 100, step: 5, label: "Support needed (%)" },

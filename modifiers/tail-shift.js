@@ -9,7 +9,7 @@ export default {
 
   params: {
     chars: { type: "number", default: 3, min: 1, max: 1000, step: 1, label: "Characters" },
-    shift: { type: "number", default: 4, min: -1000, max: 1000, step: 0.5, label: "Shift (pt)" },
+    shift: { type: "number", default: 4, min: -1000, max: 1000, step: 0.5, unit: "length", label: "Shift" },
     ramp: { type: "boolean", default: true, label: "Ramp" },
     first: { type: "boolean", default: true, label: "First line" },
     last: { type: "boolean", default: true, label: "Last line" },

@@ -741,12 +741,6 @@ test("cascade: the first word largest, each next smaller, down to the paragraph'
   near(paragraphs[0].leading, 12);
 });
 
-test("pattern size: matches at another size; an invalid pattern changes nothing", () => {
-  const lines = setStyled("aa Bb cc Dd", [["pattern-size", { size: 14 }]]);
-  assert.deepEqual(sizes(lines), [10, 10, 14, 14, 10, 10, 14, 14]);
-  assert.deepEqual(sizes(setStyled("aa Bb", [["pattern-size", { pattern: "(" }]])), [10, 10, 10, 10]);
-});
-
 // Tabs (plan-typesetting.md 2): the x where the item at char sits.
 const xAt = (lines, char) => lines.flatMap((line) => line.items).find((item) => item.char === char).x;
 
@@ -833,4 +827,40 @@ test("the Better Spacing–Fewer Hyphens slider scales the hyphen's penalty", as
   near(penalties[0], 5);
   near(penalties[1], 50);
   near(penalties[2], 500);
+});
+
+// Optical Margin Alignment (style.opticalMargin): letters 10 wide at size
+// 10, so at an opticalMargin of 10 a glyph hangs its OPTICAL_MARGIN_HANG
+// share of 10.
+test("optical margin alignment: a line's first and last glyphs hang past its span", () => {
+  const text = "“aa bb, cc dd.";
+  const lines = setLines(text, { modifiers: ["justify"], opticalMargin: 10 });
+  assert.deepEqual(lines.map((l) => lineText(text, l)), ["“aa bb, cc", "dd."]);
+  near(lines[0].span.x0, -8); // “ hangs 80% of its width
+  near(lines[0].span.x1, 100); // c doesn't
+  near(lines[0].items[0].x, -8);
+  near(lines[1].span.x0, 0);
+  near(lines[1].span.x1, 107); // . hangs 70%
+  // At twice the size, twice as far.
+  near(setLines(text, { modifiers: ["justify"], opticalMargin: 20 })[0].span.x0, -16);
+});
+
+test("optical margin alignment: a line whose last glyph hangs fits more; off, it doesn't", () => {
+  const text = "aaaa bbbb.";
+  assert.equal(setLines(text, { width: 92 }).length, 2);
+  const hung = setLines(text, { width: 92, opticalMargin: 10 });
+  assert.deepEqual(hung.map((l) => lineText(text, l)), ["aaaa bbbb."]);
+  near(hung[0].span.x1, 99);
+});
+
+test("optical margin alignment: an added hyphen hangs; a lead at the start doesn't let the first glyph hang", () => {
+  const text = "“aaa bbbbbbbbbb";
+  const hyphenate = () => [10]; // bbbbb-bbbbb
+  const lines = setLines(text, { hyphenate, hyphenation: { enabled: true }, opticalMargin: 10 });
+  assert.equal(lines[0].break, "hyphen");
+  near(lines[0].span.x1, 103); // the hyphen, 5 wide, hangs 60%
+  const marked = { id: "marked", lineStart: () => ({ text: "¶", space: 2 }) };
+  const withLead = compose({ paragraphs: [{ text, style: { font, fontSize: 10, leading: 12, opticalMargin: 10, modifiers: [{ id: "marked", enabled: true, params: {} }] } }] },
+    createFrame(0, 0, 200, 1000), { checkFast: true, shape: shapeWith(), modifiers: { ...registry, marked } }).lines;
+  near(withLead[0].span.x0, 0);
 });

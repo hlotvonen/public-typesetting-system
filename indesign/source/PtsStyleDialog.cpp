@@ -6,6 +6,7 @@
 
 #include "VCPlugInHeaders.h"
 
+#include <algorithm>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -33,6 +34,7 @@
 #include "IUIDData.h"
 #include "ITextAttributes.h"
 #include "ITextAttrWideString.h"
+#include "ITextAttrClassID.h"
 #include "ITextControlData.h"
 #include "IWidgetParent.h"
 #include "IWorkspace.h"
@@ -55,6 +57,8 @@
 #include "WideString.h"
 
 // Project includes:
+#include "TextAttrID.h"
+
 #include "PtsID.h"
 #include "PtsLog.h"
 #include "PtsModifierUse.h"
@@ -237,7 +241,7 @@ class PtsStyleDialogObserver : public CObserver
 {
 public:
 	PtsStyleDialogObserver(IPMUnknown* boss)
-	: CObserver(boss, IID_IUTXSTYLEDIALOGOBSERVER), fView(boss, this, IID_IUTXSTYLEDIALOGOBSERVER)
+	: CObserver(boss, IID_IPTSSTYLEDIALOGOBSERVER), fView(boss, this, IID_IPTSSTYLEDIALOGOBSERVER)
 	{
 		PtsLog("Paragraph Style Options: observer %p made, boss %p\n", this, boss);
 	}
@@ -314,8 +318,17 @@ public:
 		}
 		fView.SetText(kPtsStyleNameWidgetID, name.empty() ? "Paragraph style" : "Paragraph style: " + name);
 		fView.SetText(kPtsMessageWidgetID, message);
+		this->ShowComposerWarning(stack, fStyle != kInvalidUID ? PtsComposerOfStyle(fWorkspace.GetDataBase(), fStyle) : kInvalidClass);
 		fView.Show(stack);
 		fView.EnableEditing(kTrue);
+	}
+
+	/** Warns if the style has modifiers but isn't set with a Public composer. */
+	void ShowComposerWarning(const std::vector<PtsModifierUse>& stack, const ClassID& composer)
+	{
+		fComposer = composer;
+		const bool16 hasModifiers = std::any_of(stack.begin(), stack.end(), [](const PtsModifierUse& use) { return use.enabled; });
+		fView.SetText(kPtsComposerWidgetID, PtsComposerWarning(hasModifiers, {composer}));
 	}
 
 	/** After OK: has the style checked for the edited stack, once the dialog is done. */
@@ -371,6 +384,7 @@ public:
 				this->SetInDialog();
 			}
 			this->WriteLive();
+			this->ShowComposerWarning(fView.GetStack(), fComposer);
 		}
 	}
 
@@ -429,7 +443,7 @@ private:
 			std::lock_guard<std::mutex> lock(gWritesMutex);
 			gWrites.push_back(write);
 		}
-		InterfacePtr<IIdleTask> task(GetExecutionContextSession(), IID_IUTXSTYLEWRITER);
+		InterfacePtr<IIdleTask> task(GetExecutionContextSession(), IID_IPTSSTYLEWRITER);
 		if (task != nil)
 		{
 			task->InstallTask(0);
@@ -487,6 +501,11 @@ private:
 			   json.empty() ? "not set" : json.c_str());
 		fView.SetText(kPtsStyleNameWidgetID, name.empty() ? "Paragraph style" : "Paragraph style: " + name);
 		fView.SetText(kPtsMessageWidgetID, message);
+		// The composer as the dialog has it, the Justification panel's choice too; else its Based On style's.
+		InterfacePtr<const ITextAttrClassID> composer(static_cast<const ITextAttrClassID*>(
+			working->QueryByClassID(kTextAttrComposerBoss, IID_ITEXTATTRCLASSID)));
+		this->ShowComposerWarning(stack, composer != nil ? composer->GetClassData()
+														 : PtsComposerOfStyle(fWorkspace.GetDataBase(), info->GetBasedOn()));
 		fView.Show(stack);
 		fView.EnableEditing(kTrue);
 	}
@@ -542,6 +561,8 @@ private:
 	UIDRef fWorkspace;
 	UID fStyle = kInvalidUID;
 	bool fEdited = false;
+	/** The style's composer, as last read; kInvalidClass if none sets it. */
+	ClassID fComposer = kInvalidClass;
 	/** OK was clicked, with the edit kept. */
 	bool fCommitted = false;
 	/** The stack the style had itself, as JSON, put back without OK. */
@@ -596,7 +617,7 @@ public:
 private:
 	PtsStyleDialogObserver* Observer()
 	{
-		InterfacePtr<IObserver> observer(this, IID_IUTXSTYLEDIALOGOBSERVER);
+		InterfacePtr<IObserver> observer(this, IID_IPTSSTYLEDIALOGOBSERVER);
 		return static_cast<PtsStyleDialogObserver*>(observer.get());
 	}
 };
@@ -717,7 +738,7 @@ public:
 
 	virtual void Startup()
 	{
-		InterfacePtr<IIdleTask> watcher(GetExecutionContextSession(), IID_IUTXSTYLEDIALOGWATCHER);
+		InterfacePtr<IIdleTask> watcher(GetExecutionContextSession(), IID_IPTSSTYLEDIALOGWATCHER);
 		if (watcher != nil)
 		{
 			watcher->InstallTask(1000);
@@ -726,7 +747,7 @@ public:
 
 	virtual void Shutdown()
 	{
-		InterfacePtr<IIdleTask> watcher(GetExecutionContextSession(), IID_IUTXSTYLEDIALOGWATCHER);
+		InterfacePtr<IIdleTask> watcher(GetExecutionContextSession(), IID_IPTSSTYLEDIALOGWATCHER);
 		if (watcher != nil)
 		{
 			watcher->UninstallTask();

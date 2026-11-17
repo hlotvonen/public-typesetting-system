@@ -66,7 +66,8 @@ public:
 			by an item's or expansion's index; or an anchor pin with two
 			candidates too near equally near to tell which it holds. */
 	bool Measure(int from, int end, const std::vector<PtsSolverItem>& tail, const PtsLineContext& ctx,
-				 const PtsBreakCandidate& candidate, double baseline, PtsEvaluation& evaluation);
+				 const PtsBreakCandidate& candidate, double baseline, PtsEvaluation& evaluation,
+				 const PtsSpan* lineSpan = nullptr);
 
 	/** How many lines Measure measured, and how many it left to be built. */
 	int measured = 0;

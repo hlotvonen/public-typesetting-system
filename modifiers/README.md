@@ -38,27 +38,28 @@ export default {
 - `pins` holds the line's start at the left edge and its end at the right edge, so the spaces stretch to fill it: justified. Not on the last line, which gets no pins.
 - `align` places a line no pin holds: 0 is flush left, 0.5 centered, 1 flush right. Here that's the last line.
 
-**In InDesign:** put the file in `~/Library/Application Support/PTS/modifiers/`: **Open Modifiers Folder**, in the PTS panel's menu, opens it in the Finder. PTS makes that folder the first time InDesign starts with it. Restart InDesign, or choose **Reload Modifiers** from the PTS panel's menu, and "Last line right" is in the Add menu of the PTS panel (Window › PTS) and of Paragraph Style Options › PTS. After you change the file, Reload Modifiers again: text using it is set again with the change.
+**In InDesign:** put the file in `~/Library/Application Support/PTS/modifiers/`: **Open Modifiers Folder**, in the Public Typesetting System panel's menu, opens it in the Finder. PTS makes that folder the first time InDesign starts with it. Restart InDesign, or choose **Reload Modifiers** from the Public Typesetting System panel's menu, and "Last line right" is in the Add menu of the Public Typesetting System panel (Window › Public Typesetting System) and of Paragraph Style Options › Public Typesetting System. After you change the file, Reload Modifiers again: text using it is set again with the change.
 
 **In the demo:** choose the file with **Your modifier files**, in the Modifier stack panel. It joins the stack, switched off; turn it on. Choosing the file again after a change loads it again.
 
 ## The file
 
-- Its default export is the modifier: an object with an `id`, and a `name` for menus (the id if left out), `params` and hooks. Every key but `id` is optional.
+- Its default export is the modifier: an object with an `id`, and a `name` for menus (the id if left out), `params` and hooks. Every key but `id` is optional. `inDesign: false` makes it for the web only: InDesign leaves it out, as it does the built-in Run-in paragraphs.
 - The `id` is how documents and paragraph styles refer to it, so keep it once you use it. It must not be one already taken: the built-in modifiers' ids (below), or another of your files'. Files load in file name order, and the first with an id keeps it.
 - It may import the built-in modules as `public-typesetting-system/<file>` and your other files in the same folder as `./<file>`, and nothing else: no packages, no URLs, no subfolders. In the demo, choose the files it imports along with it.
 - A file with no default export isn't a modifier; it's for the others to import (shared helpers, a name, a table).
 - A file that can't load, whose default export isn't an object with an `id`, whose id is taken, or that has a hook PTS for InDesign doesn't call yet (`paragraphStart`, `fitsLine`) is left out, and the rest load. The demo says why under the file input; InDesign writes it to its log (below).
 
-The built-in ids: `center`, `justify`, `semi-justify`, `soft-justify`, `fuzzyD`, `swiss-rag`, `tex-justify`, `sentence-justify`, `alternate-justify`, `alternate-rag`, `short-last-right`; `space-axis`, `letter-axis`, `mesostic`; `continue-x`, `run-in`; `short-words`, `avoid-runts`, `supported-rag`; `cascade`, `pattern-size`; `tail-shift`; `direction`.
+The built-in ids: `center`, `justify`, `semi-justify`, `soft-justify`, `fuzzyD`, `swiss-rag`, `tex-justify`, `sentence-justify`, `alternate-justify`, `alternate-rag`, `short-last-right`; `space-axis`, `letter-axis`, `mesostic`; `continue-x`, `run-in` (web only); `short-words`, `avoid-runts`, `supported-rag`; `cascade`; `tail-shift`; `direction`.
 
 ## Settings
 
-`params` declares the modifier's settings. The PTS panel, Paragraph Style Options and the demo make a field for each, and every hook gets their values as its last argument, with the defaults filled in.
+`params` declares the modifier's settings. The Public Typesetting System panel, Paragraph Style Options and the demo make a field for each, and every hook gets their values as its last argument, with the defaults filled in.
 
 ```js
 params: {
   amount: { type: "number", default: 50, min: 0, max: 100, step: 1, label: "Amount (%)" },
+  indent: { type: "number", default: 12, min: 0, max: 72, step: 1, unit: "length", label: "Indent" },
   lastLine: { type: "boolean", default: false, label: "Last line too" },
   mark: { type: "text", default: "¶", label: "Mark" },
   side: {
@@ -71,6 +72,8 @@ align(line, ctx, params) {
   return params.side === "right" ? 1 : 0;
 },
 ```
+
+A number with a `unit` is in points: `"length"` for a horizontal distance, `"size"` for a type size. InDesign shows it in a measurement field, in the document's units (Preferences › Units & Increments: Horizontal, or Text Size), and takes any unit typed there, so "20pt" or "7mm" both work; the hook still gets points. The demo adds "(pt)" to its label. `min`, `max` and `step` are in points too.
 
 In InDesign, a number outside `min` and `max` isn't taken, and a setting left at its default isn't stored with the document, so changing a default in your file changes the paragraphs that use it.
 
@@ -147,8 +150,8 @@ Its `ctx` has only `text`, `style`, `measure` and `isLastLine`: a space is glued
 
 `rag` returns any of:
 
-- `zone`: points of room a ragged line may leave unused at the usual cost. Room past it costs more, steeply: `100 · (past / zone)³`, so 100 at one zone's width past it, without limit, so a line far past its zone costs far more than one just past it. Soft justify returns its tolerance zone; a `rag` after another may read `line.ragZone` and widen it, as Fuzzy D and Swiss rag, which have no zone setting of their own, do with Soft justify's.
-- `target`: points of room a ragged line should leave. The cost is then for the line's distance from it, either way, so a line too full costs as one too short: 100 at the room between the target and the zone, if that's wider, else at the usual quarter of the span. 0 is no target. Room past the zone still costs its steep extra. Fuzzy D sets it by its form and ramp, Swiss rag from its pattern.
+- `zone`: points of room a ragged line may leave unused at the usual cost. Room past it costs more, steeply: `100 · (past / zone)³`, so 100 at one zone's width past it, without limit, so a line far past its zone costs far more than one just past it. Soft justify returns its tolerance zone; a `rag` after another may read `line.ragZone` and widen it, as Rag shaper and Rag pattern, which have no zone setting of their own, do with Soft justify's.
+- `target`: points of room a ragged line should leave. The cost is then for the line's distance from it, either way, so a line too full costs as one too short: 100 at the room between the target and the zone, if that's wider, else at the usual quarter of the span. 0 is no target. Room past the zone still costs its steep extra. Rag shaper sets it by its form and ramp, Rag pattern from its pattern.
 - `lastLine: true`: the last line's room costs as the others' do. Otherwise the last line's room costs nothing, as it's expected to be short.
 
 ### A line built, for `lineEnd`, `placeLine`, `paragraphEnd` and `fitsLine`
@@ -170,7 +173,7 @@ A **pin**: `{ at, x }`, `at` being one of:
 - `"space"`, with `near` (0 to 1): of the line's word spaces, the one whose center, at natural widths, is nearest that share of the line's natural width, the first of two as near; its center is held. A line without a word space has no such pin.
 - `"letter"`, with `letter` (one character), `matchCase` and `near`: the same, of the line's letters that are `letter`, lower or upper case alike unless `matchCase`.
 
-`required: true` makes the line not fit at all unless the pin is met, instead of dropping it. A dropped modifier's pins cost the line a million, so that they're given up only when nothing else fits; `dropCost` sets that cost instead (the highest in the list), 0 for a pin held only if it fits. `alone: true` makes a pin kept or dropped on its own, not with the modifier's others. Soft justify's pins have both, so with Space axis holding a space where they can't both be met, the end that can still reach its place does.
+`required: true` makes the line not fit at all unless the pin is met, instead of dropping it. A dropped modifier's pins cost the line a million, so that they're given up only when nothing else fits; `dropCost` sets that cost instead (the highest in the list), 0 for a pin held only if it fits. `alone: true` makes a pin kept or dropped on its own, not with the modifier's others. Soft justify's pins have both, so with Center on a word space holding a space where they can't both be met, the end that can still reach its place does.
 
 A **break candidate**, for `breakPenalty`: `{ kind, char, penalty }`, `penalty` being its own (a hyphen's, from the Hyphenation settings, with the Better Spacing–Fewer Hyphens slider). `kind` is `"space"`, `"hyphen"`, `"dash"` (after a hyphen, en or em dash between two words) or `"end"` (the paragraph's end) or `"tab"` (after a tab); in InDesign also `"line-end"` (a forced line break) and `"inside"` (inside a word, when nothing else fits). `char` is where the next line would start in `ctx.text`.
 

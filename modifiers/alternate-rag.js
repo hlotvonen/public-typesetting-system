@@ -2,7 +2,7 @@
 // to lines no pin holds, so justified lines stay justified.
 export default {
   id: "alternate-rag",
-  name: "Alternate rag",
+  name: "Alternate left–right rag",
   params: {
     count: {
       type: "select", default: "paragraph",

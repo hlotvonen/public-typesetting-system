@@ -11,7 +11,7 @@ const FALLBACK = 0.5;
 // The last line isn't justified.
 export default {
   id: "sentence-justify",
-  name: "Sentence justify",
+  name: "Stretch sentence spaces",
   params: {
     fallback: {
       type: "select", default: "ragged",

@@ -18,6 +18,8 @@
 #include "PtsUnicode.h"
 
 class IComposeScanner;
+class IEdgeAlignDict;
+class IStoryOptions;
 class IPairKernDict;
 
 class IHyphenationExceptions;
@@ -38,6 +40,12 @@ struct PtsTextServices
 		(GetHyphenationExceptions), and whether the hyphenator is to check
 		the user dictionary too; null if there are none. */
 	std::function<IHyphenationExceptions*(bool16* checkUserDictionary)> exceptions;
+	/** The story's options: its Optical Margin Alignment, in the Story
+		panel (GetStoryOptions); null if they can't be had. */
+	std::function<const IStoryOptions*()> storyOptions;
+	/** How far each glyph hangs past the margins, for an optical margin
+		alignment method (GetEdgeAlignDict); not AddRef'd. */
+	std::function<IEdgeAlignDict*(ClassID method)> edgeAlign;
 };
 
 /** The services of a RecomposeHelper or a RebuildHelper. */
@@ -48,6 +56,8 @@ PtsTextServices PtsServicesOf(Helper* helper)
 	services.kernDictionary = [helper](ClassID kerningMethod) { return helper->GetPairKernDict(kerningMethod); };
 	services.hyphenator = [helper](const ILanguage* language) { return helper->GetHyphenator(language); };
 	services.exceptions = [helper](bool16* checkUserDictionary) { return helper->GetHyphenationExceptions(checkUserDictionary); };
+	services.storyOptions = [helper]() { return helper->GetStoryOptions(); };
+	services.edgeAlign = [helper](ClassID method) { return helper->GetEdgeAlignDict(method); };
 	return services;
 }
 
@@ -135,6 +145,12 @@ struct PtsParagraphSettings
 		its frame's edge (frame.x, which a right-to-left paragraph's mirrored
 		lines have it at too); null if it has none and no default interval. */
 	std::shared_ptr<PtsTabs> tabs;
+	/** Optical Margin Alignment: the Story panel's size, in points, which
+		glyphs hang past the margins by (edgeAlign); 0 if it's off for the
+		story, or the paragraph has Ignore Optical Margin. Each line's span is
+		widened by how far its first and last glyphs hang (PtsEvaluateTile). */
+	double opticalMargin = 0.0;
+	IEdgeAlignDict* edgeAlign = nullptr;
 	/** Kashida, from its Justification method and Kashida Width. */
 	PtsKashida kashida;
 	/** Each word's joins a kashida may go at, best first (PtsKashidaWords),
@@ -182,6 +198,11 @@ bool16 PtsGetParagraphSettings(IComposeScanner* composeScanner, const PtsTextSer
 								TextIndex index, TextIndex paragraphStart, TextIndex paragraphEnd,
 								const PtsFrame& frame, PtsParagraphSettings& settings);
 
+/** Reads the story's Optical Margin Alignment for the paragraph into
+	settings.opticalMargin and settings.edgeAlign: off unless it's on in the
+	Story panel and the paragraph hasn't Ignore Optical Margin. */
+void PtsOpticalMargin(IComposeScanner* composeScanner, const PtsTextServices& services, TextIndex paragraphStart,
+					  PtsParagraphSettings& settings);
 /** Checks that each modifier in a stack can be found, with its params:
 	what the composer will use.
 	@param error OUT why one can't, if one can't.
