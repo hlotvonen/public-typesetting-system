@@ -168,7 +168,7 @@ It replaces any Untext in InDesign's Plug-Ins folder with the release build, ask
 indesign/release.sh
 ```
 
-builds `build/release/Untext-<version>.dmg`: the release build signed with the keychain's Developer ID Application certificate (hardened runtime, secure timestamp), a link to `/Applications/Adobe InDesign 2026/Plug-Ins` to drag it onto, and a read-me; the image signed, notarized and stapled. `--no-notarize` stops after signing. It needs, once per Mac:
+builds `build/release/Untext-<version>.dmg`: the release build signed with the keychain's Developer ID Application certificate (hardened runtime, secure timestamp), a link to `/Applications/Adobe InDesign 2026/Plug-Ins` to drag it onto, a read-me, and `Licence.txt` (Untext's MIT licence and QuickJS's); the image signed, notarized and stapled. `--no-notarize` stops after signing. It needs, once per Mac:
 
 - The Developer ID Application certificate and its private key in the login keychain, and Apple's Developer ID G2 intermediate (apple.com/certificateauthority) if the certificate shows as untrusted. `security find-identity -v -p codesigning` lists it.
 - A notarytool profile: `xcrun notarytool store-credentials untext-notary --apple-id <Apple ID> --team-id <team ID>`, with an app-specific password from account.apple.com.

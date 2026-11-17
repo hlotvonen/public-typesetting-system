@@ -47,7 +47,15 @@ To install: quit InDesign, drag Untext.InDesignPlugin onto "$indesign Plug-Ins"
 
 To uninstall: quit InDesign and delete Untext.InDesignPlugin from
 /Applications/$indesign/Plug-Ins.
+
+Untext is free software under the MIT licence, in "Licence.txt".
 EOF
+{
+	cat "$here/../LICENSE"
+	printf '\n\n----------------------------------------------------------------\n'
+	printf 'Untext includes QuickJS, under this licence:\n\n'
+	cat "$here/third_party/quickjs/LICENSE"
+} > "$stage/Licence.txt"
 
 echo "== Making the disk image"
 hdiutil create -quiet -volname "Untext $version" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"
