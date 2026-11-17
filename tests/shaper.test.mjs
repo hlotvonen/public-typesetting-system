@@ -4,8 +4,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import * as hb from "harfbuzzjs";
 import { compose, createFrame } from "../engine.js";
-import { loadFont, shape } from "../shaper.js";
+import { shaperOf } from "../shaper.js";
+
+const { loadFont, shape } = shaperOf(hb);
 
 const read = (path) => fs.readFileSync(new URL(`../${path}`, import.meta.url));
 const naskh = loadFont(read("fonts/NotoNaskhArabic-wght.ttf"), "Noto Naskh Arabic");

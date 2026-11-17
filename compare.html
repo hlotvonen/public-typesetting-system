@@ -59,15 +59,20 @@
   in place of the experiment's, for every variant.
 -->
 <script type="module">
+  import * as hb from "https://cdn.jsdelivr.net/npm/harfbuzzjs@1.6.3/dist/index.mjs";
+  import bidiFactory from "https://cdn.jsdelivr.net/npm/bidi-js@1.0.3/dist/bidi.mjs";
   import { compose } from "./engine.js";
-  import { loadFont, shape } from "./shaper.js";
+  import { shaperOf } from "./shaper.js";
   import { createHyphenator } from "./hyphenator.js";
   import { render, MARGIN } from "./render.js";
   import { overlays, OVERLAYS } from "./overlays.js";
   import { storyOf, fontPathOf } from "./settings.js";
-  import { bidi } from "./bidi.js";
+  import { bidiOf } from "./bidi.js";
   import builtIn from "./modifiers/index.js";
   import experiments from "./experiments/index.js";
+
+  const { loadFont, shape } = shaperOf(hb);
+  const bidi = bidiOf(bidiFactory());
 
   const $ = (id) => document.getElementById(id);
   const registry = Object.fromEntries(builtIn.map((modifier) => [modifier.id, modifier]));

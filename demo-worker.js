@@ -17,15 +17,20 @@
 // frame { size, overlays, times } after drawing on the canvas, page
 // { markup, times } without one, error { message }.
 
+import * as hb from "https://cdn.jsdelivr.net/npm/harfbuzzjs@1.6.3/dist/index.mjs";
+import bidiFactory from "https://cdn.jsdelivr.net/npm/bidi-js@1.0.3/dist/bidi.mjs";
 import { compose, createFrame } from "./engine.js";
-import { loadFont, shape } from "./shaper.js";
+import { shaperOf } from "./shaper.js";
 import { createHyphenator } from "./hyphenator.js";
-import { bidi } from "./bidi.js";
+import { bidiOf } from "./bidi.js";
 import { render } from "./render.js";
 import { drawCanvas } from "./render-canvas.js";
 import { overlays } from "./overlays.js";
 import modifiers from "./modifiers/index.js";
 import { loadModifierFiles } from "./modifier-files.js";
+
+const { loadFont, shape } = shaperOf(hb);
+const bidi = bidiOf(bidiFactory());
 
 const PATTERNS = "hyphenation/hyph-en-us.pat.txt";
 const EXCEPTIONS = "hyphenation/hyph-en-us.hyp.txt";

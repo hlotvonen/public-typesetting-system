@@ -14,19 +14,28 @@
 //
 // bidi-js reads one UTF-16 unit at a time, so a character outside the Basic
 // Multilingual Plane (Adlam, Hanifi Rohingya) counts as left to right.
+//
+// bidiOf(library) → bidi, around a bidi-js instance its user imports and
+// makes, from wherever it likes:
+//
+//   import bidiFactory from "bidi-js";
+//   const bidi = bidiOf(bidiFactory());
+//
+// so this file imports nothing from outside Untext. Without options.bidi
+// each paragraph is set in one direction, which is all text in one script
+// needs: a page that sets only Latin needn't load bidi-js at all.
 
-import bidiFactory from "https://cdn.jsdelivr.net/npm/bidi-js@1.0.3/dist/bidi.mjs";
-
-const library = bidiFactory();
 const TRAILING = new Set(["S", "WS", "B", "LRI", "RLI", "FSI", "PDI", "BN", "LRE", "RLE", "LRO", "RLO", "PDF"]);
 
-export const bidi = {
-  levels(text, direction = "ltr") {
-    const { levels, paragraphs } = library.getEmbeddingLevels(text, direction === "auto" ? undefined : direction);
-    const fallback = direction === "rtl" ? 1 : 0;
-    return { levels, level: paragraphs[0]?.level ?? fallback };
-  },
-  trailing(char) {
-    return TRAILING.has(library.getBidiCharTypeName(char));
-  },
-};
+export function bidiOf(library) {
+  return {
+    levels(text, direction = "ltr") {
+      const { levels, paragraphs } = library.getEmbeddingLevels(text, direction === "auto" ? undefined : direction);
+      const fallback = direction === "rtl" ? 1 : 0;
+      return { levels, level: paragraphs[0]?.level ?? fallback };
+    },
+    trailing(char) {
+      return TRAILING.has(library.getBidiCharTypeName(char));
+    },
+  };
+}

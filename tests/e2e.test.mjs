@@ -9,13 +9,18 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import * as hb from "harfbuzzjs";
+import bidiFactory from "bidi-js";
 import { compose, createFrame, ellipse, rectangle } from "../engine.js";
-import { loadFont, shape } from "../shaper.js";
+import { shaperOf } from "../shaper.js";
 import { render } from "../render.js";
 import { createHyphenator } from "../hyphenator.js";
 import modifierList from "../modifiers/index.js";
 import { ARABIC_WITH_NUMBERS, SAMPLES } from "../samples.js";
-import { bidi } from "../bidi.js";
+import { bidiOf } from "../bidi.js";
+
+const { loadFont, shape } = shaperOf(hb);
+const bidi = bidiOf(bidiFactory());
 
 const root = new URL("../", import.meta.url);
 const read = (path) => fs.readFileSync(new URL(path, root));

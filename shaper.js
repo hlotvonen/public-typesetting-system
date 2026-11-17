@@ -1,11 +1,20 @@
 // harfbuzzjs → Item[]
 //
+// shaperOf(hb) → { loadFont, shape }, around the harfbuzzjs module its user
+// imports and passes in, from wherever it likes:
+//
+//   import * as hb from "harfbuzzjs";
+//   const { loadFont, shape } = shaperOf(hb);
+//
+// so this file imports nothing from outside Untext. Like the hyphenator and
+// bidi, the shaper is a service around the engine: the InDesign plugin
+// shapes with InDesign's own.
+//
 // A Font here is the engine's font: ascender and descender in em, its
 // variation axes, plus what the shaper and renderer need. The engine reads
 // only ascender, descender, axes and covers(text), whether the font has a
 // glyph for each of the text's characters, for fallback fonts.
 
-import * as hb from "https://cdn.jsdelivr.net/npm/harfbuzzjs@1.6.3/dist/index.mjs";
 import { joiningType } from "./arabic.js";
 
 // Breaking spaces. No-break and figure spaces are not break candidates.
@@ -15,76 +24,157 @@ const SPACE = /[ \u2000-\u2006\u2008-\u200A\u205F\u3000]/;
 // characters (joiners, bidi controls), and the anchored object character.
 const NO_GLYPH_NEEDED = /[\p{Z}\p{Cc}\p{Cf}\uFFFC]/u;
 
-export function loadFont(data, name) {
-  const face = new hb.Face(new hb.Blob(data));
-  const hbFont = new hb.Font(face);
-  const upem = face.upem;
-  const { ascender, descender } = hbFont.hExtents();
-  const axes = {};
-  for (const [tag, axis] of Object.entries(face.getAxisInfos())) {
-    axes[tag] = { min: axis.min, default: axis.default, max: axis.max };
+export function shaperOf(hb) {
+  // A font from an OpenType or TrueType file's bytes; name, for menus
+  // and error messages.
+  function loadFont(data, name) {
+    const face = new hb.Face(new hb.Blob(data));
+    const hbFont = new hb.Font(face);
+    const upem = face.upem;
+    const { ascender, descender } = hbFont.hExtents();
+    const axes = {};
+    for (const [tag, axis] of Object.entries(face.getAxisInfos())) {
+      axes[tag] = { min: axis.min, default: axis.default, max: axis.max };
+    }
+
+    // One harfbuzz font per set of axis values, rounded to 0.1, and paths per
+    // glyph and set. Every line can have its own width-axis value, so both
+    // caches are emptied when they grow past a limit.
+    const instances = new Map();
+    const paths = new Map();
+    const instance = (variations) => {
+      const key = variationKey(variations);
+      if (!key) return hbFont;
+      if (!instances.has(key)) {
+        if (instances.size >= MAX_INSTANCES) {
+          instances.clear();
+          paths.clear();
+        }
+        const font = new hb.Font(face);
+        font.setVariations(Object.entries(variations).map(([tag, value]) => new hb.Variation(tag, round(value))));
+        instances.set(key, font);
+      }
+      return instances.get(key);
+    };
+
+    const covered = new Map();
+    return {
+      name,
+      upem,
+      covers(text) {
+        for (const char of text) {
+          if (NO_GLYPH_NEEDED.test(char)) continue;
+          const code = char.codePointAt(0);
+          if (!covered.has(code)) covered.set(code, Boolean(hbFont.nominalGlyph(code)));
+          if (!covered.get(code)) return false;
+        }
+        return true;
+      },
+      ascender: ascender / upem,
+      descender: descender / upem,
+      axes,
+      instance,
+      // SVG path in font units, y up, at the given axis values.
+      glyphPath(gid, variations) {
+        const key = `${gid}|${variationKey(variations)}`;
+        if (!paths.has(key)) paths.set(key, instance(variations).glyphToPath(gid));
+        return paths.get(key);
+      },
+      // The left and right of a glyph's ink in font units, from its outline's
+      // on-curve points (a curve bulging past them is not counted); null for
+      // a glyph with no outline.
+      glyphInk(gid, variations) {
+        const ends = this.glyphPath(gid, variations).match(/[MLQC][^MLQCZ]*/g) ?? [];
+        let left = Infinity;
+        let right = -Infinity;
+        for (const segment of ends) {
+          const numbers = segment.slice(1).trim().split(/[ ,]+/).map(Number);
+          const x = numbers[numbers.length - 2];
+          if (!Number.isFinite(x)) continue;
+          left = Math.min(left, x);
+          right = Math.max(right, x);
+        }
+        return left <= right ? { left, right } : null;
+      },
+    };
   }
 
-  // One harfbuzz font per set of axis values, rounded to 0.1, and paths per
-  // glyph and set. Every line can have its own width-axis value, so both
-  // caches are emptied when they grow past a limit.
-  const instances = new Map();
-  const paths = new Map();
-  const instance = (variations) => {
-    const key = variationKey(variations);
-    if (!key) return hbFont;
-    if (!instances.has(key)) {
-      if (instances.size >= MAX_INSTANCES) {
-        instances.clear();
-        paths.clear();
-      }
-      const font = new hb.Font(face);
-      font.setVariations(Object.entries(variations).map(([tag, value]) => new hb.Variation(tag, round(value))));
-      instances.set(key, font);
-    }
-    return instances.get(key);
-  };
+  // Shapes a segment: text in one font, size, script and direction.
+  //
+  // segment = {
+  //   text, style: { font, fontSize },
+  //   direction,  // "ltr" | "rtl"; HarfBuzz guesses if left out
+  //   script,     // ISO 15924, e.g. "Arab"; guessed if left out or "Zzzz"
+  //   language,   // BCP 47, e.g. "ar"; HarfBuzz's default if left out
+  //   context,    // optional { text, start }: the text the segment is part of
+  //               // and where it starts in it, so letters join across the
+  //               // segment's ends (Arabic split by a font or size change)
+  // }
+  // variations: axis values to shape at, e.g. { wdth: 80 }; the font's
+  // defaults if left out.
+  //
+  // Items come in logical order, char an index into segment.text, whatever
+  // the direction. dx and dy, in points, move a glyph from its pen position
+  // (y up): HarfBuzz's offsets, which place marks on their base. In right to
+  // left text HarfBuzz gives each mark before its base, positioned from the
+  // base's left edge; reversed into logical order the mark follows its base,
+  // and set right to left it lands at that edge again.
+  //
+  // A joining letter (Arabic's) a tatweel can't go before gets noTatweel:
+  // HarfBuzz's SAFE_TO_INSERT_TATWEEL, which it leaves off where a lookup
+  // spans the join (a ligature, a contextual form, cursive attachment), so a
+  // kashida there would break what the font made.
+  function shape(segment, variations) {
+    const { text, style: { font, fontSize }, direction, script, language, context } = segment;
+    const buffer = new hb.Buffer();
+    const offset = context ? context.start : 0;
+    // UTF-16, so clusters are indices into the text given.
+    if (context) buffer.addText(context.text, offset, text.length);
+    else buffer.addText(text);
+    if (direction) buffer.setDirection(direction === "rtl" ? hb.Direction.RTL : hb.Direction.LTR);
+    if (script && script !== "Zzzz" && script !== "Zyyy") buffer.setScript(script);
+    if (language) buffer.setLanguage(language);
+    buffer.guessSegmentProperties(); // whatever wasn't set
+    buffer.setFlags(hb.BufferFlag.PRODUCE_SAFE_TO_INSERT_TATWEEL);
+    hb.shape(font.instance(variations), buffer);
 
-  const covered = new Map();
-  return {
-    name,
-    upem,
-    covers(text) {
-      for (const char of text) {
-        if (NO_GLYPH_NEEDED.test(char)) continue;
-        const code = char.codePointAt(0);
-        if (!covered.has(code)) covered.set(code, Boolean(hbFont.nominalGlyph(code)));
-        if (!covered.get(code)) return false;
-      }
-      return true;
-    },
-    ascender: ascender / upem,
-    descender: descender / upem,
-    axes,
-    instance,
-    // SVG path in font units, y up, at the given axis values.
-    glyphPath(gid, variations) {
-      const key = `${gid}|${variationKey(variations)}`;
-      if (!paths.has(key)) paths.set(key, instance(variations).glyphToPath(gid));
-      return paths.get(key);
-    },
-    // The left and right of a glyph's ink in font units, from its outline's
-    // on-curve points (a curve bulging past them is not counted); null for
-    // a glyph with no outline.
-    glyphInk(gid, variations) {
-      const ends = this.glyphPath(gid, variations).match(/[MLQC][^MLQCZ]*/g) ?? [];
-      let left = Infinity;
-      let right = -Infinity;
-      for (const segment of ends) {
-        const numbers = segment.slice(1).trim().split(/[ ,]+/).map(Number);
-        const x = numbers[numbers.length - 2];
-        if (!Number.isFinite(x)) continue;
-        left = Math.min(left, x);
-        right = Math.max(right, x);
-      }
-      return left <= right ? { left, right } : null;
-    },
-  };
+    let infos = buffer.getGlyphInfos();
+    let positions = buffer.getGlyphPositions();
+    // Visual order for right to left text: clusters descend.
+    const rtl = direction ? direction === "rtl" : infos.length > 1 && infos[0].cluster > infos[infos.length - 1].cluster;
+    if (rtl) {
+      infos = infos.reverse();
+      positions = positions.reverse();
+    }
+
+    // One font and size per segment; items carry their own so mixed runs need
+    // no change downstream.
+    const scale = fontSize / font.upem;
+    const ascent = font.ascender * fontSize;
+    const descent = -font.descender * fontSize;
+    return infos.map((info, index) => {
+      const char = info.cluster - offset;
+      const { xAdvance, xOffset, yOffset } = positions[index];
+      return {
+        kind: "glyph",
+        gid: info.codepoint,
+        char,
+        font,
+        size: fontSize,
+        width: xAdvance * scale,
+        ascent,
+        descent,
+        isSpace: SPACE.test(text[char]),
+        variations: variations ?? null,
+        scaleX: 1,
+        x: 0,
+        ...(xOffset || yOffset ? { dx: xOffset * scale, dy: yOffset * scale } : {}),
+        ...(!(info.flags & hb.GlyphFlag.SAFE_TO_INSERT_TATWEEL) && joins(text[char]) ? { noTatweel: true } : {}),
+      };
+    });
+  }
+
+  return { loadFont, shape };
 }
 
 const MAX_INSTANCES = 256;
@@ -97,81 +187,6 @@ function round(value) {
 export function variationKey(variations) {
   if (!variations) return "";
   return Object.keys(variations).sort().map((tag) => `${tag}=${round(variations[tag])}`).join(",");
-}
-
-// Shapes a segment: text in one font, size, script and direction.
-//
-// segment = {
-//   text, style: { font, fontSize },
-//   direction,  // "ltr" | "rtl"; HarfBuzz guesses if left out
-//   script,     // ISO 15924, e.g. "Arab"; guessed if left out or "Zzzz"
-//   language,   // BCP 47, e.g. "ar"; HarfBuzz's default if left out
-//   context,    // optional { text, start }: the text the segment is part of
-//               // and where it starts in it, so letters join across the
-//               // segment's ends (Arabic split by a font or size change)
-// }
-// variations: axis values to shape at, e.g. { wdth: 80 }; the font's
-// defaults if left out.
-//
-// Items come in logical order, char an index into segment.text, whatever
-// the direction. dx and dy, in points, move a glyph from its pen position
-// (y up): HarfBuzz's offsets, which place marks on their base. In right to
-// left text HarfBuzz gives each mark before its base, positioned from the
-// base's left edge; reversed into logical order the mark follows its base,
-// and set right to left it lands at that edge again.
-//
-// A joining letter (Arabic's) a tatweel can't go before gets noTatweel:
-// HarfBuzz's SAFE_TO_INSERT_TATWEEL, which it leaves off where a lookup
-// spans the join (a ligature, a contextual form, cursive attachment), so a
-// kashida there would break what the font made.
-export function shape(segment, variations) {
-  const { text, style: { font, fontSize }, direction, script, language, context } = segment;
-  const buffer = new hb.Buffer();
-  const offset = context ? context.start : 0;
-  // UTF-16, so clusters are indices into the text given.
-  if (context) buffer.addText(context.text, offset, text.length);
-  else buffer.addText(text);
-  if (direction) buffer.setDirection(direction === "rtl" ? hb.Direction.RTL : hb.Direction.LTR);
-  if (script && script !== "Zzzz" && script !== "Zyyy") buffer.setScript(script);
-  if (language) buffer.setLanguage(language);
-  buffer.guessSegmentProperties(); // whatever wasn't set
-  buffer.setFlags(hb.BufferFlag.PRODUCE_SAFE_TO_INSERT_TATWEEL);
-  hb.shape(font.instance(variations), buffer);
-
-  let infos = buffer.getGlyphInfos();
-  let positions = buffer.getGlyphPositions();
-  // Visual order for right to left text: clusters descend.
-  const rtl = direction ? direction === "rtl" : infos.length > 1 && infos[0].cluster > infos[infos.length - 1].cluster;
-  if (rtl) {
-    infos = infos.reverse();
-    positions = positions.reverse();
-  }
-
-  // One font and size per segment; items carry their own so mixed runs need
-  // no change downstream.
-  const scale = fontSize / font.upem;
-  const ascent = font.ascender * fontSize;
-  const descent = -font.descender * fontSize;
-  return infos.map((info, index) => {
-    const char = info.cluster - offset;
-    const { xAdvance, xOffset, yOffset } = positions[index];
-    return {
-      kind: "glyph",
-      gid: info.codepoint,
-      char,
-      font,
-      size: fontSize,
-      width: xAdvance * scale,
-      ascent,
-      descent,
-      isSpace: SPACE.test(text[char]),
-      variations: variations ?? null,
-      scaleX: 1,
-      x: 0,
-      ...(xOffset || yOffset ? { dx: xOffset * scale, dy: yOffset * scale } : {}),
-      ...(!(info.flags & hb.GlyphFlag.SAFE_TO_INSERT_TATWEEL) && joins(text[char]) ? { noTatweel: true } : {}),
-    };
-  });
 }
 
 // Whether a character is a letter that joins: dual, right or join causing.

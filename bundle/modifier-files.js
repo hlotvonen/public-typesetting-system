@@ -10,8 +10,12 @@ import { builtInModules } from "untext:built-in-modules";
 
 export { builtInModules };
 
+// The small modules find this copy's built-in modules in a global list, by
+// their index there: a page may have more than one copy of Untext (the
+// package and a script, two versions), each with its own modules.
 const KEY = "untext.builtInModules";
-globalThis[Symbol.for(KEY)] = builtInModules;
+const copies = (globalThis[Symbol.for(KEY)] ??= []);
+const copy = copies.push(builtInModules) - 1;
 
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const blobURL = (source) => URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
@@ -28,7 +32,7 @@ export function loadModifierFiles(files, { taken = modifiers.map((modifier) => m
       if (!module) throw new Error(`there's no built-in module untext/${file}`);
       const names = Object.keys(module).filter((name) => name !== "default" && IDENTIFIER.test(name));
       urls.set(file, toURL([
-        `const m = globalThis[Symbol.for(${JSON.stringify(KEY)})][${JSON.stringify(file)}];`,
+        `const m = globalThis[Symbol.for(${JSON.stringify(KEY)})][${copy}][${JSON.stringify(file)}];`,
         names.length ? `export const { ${names.join(", ")} } = m;` : "",
         "default" in module ? "export default m.default;" : "",
       ].join("\n")));

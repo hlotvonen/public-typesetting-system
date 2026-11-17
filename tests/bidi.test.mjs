@@ -7,10 +7,12 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import bidiFactory from "bidi-js/dist/bidi.mjs";
+import bidiFactory from "bidi-js";
 import { compose, createFrame } from "../engine.js";
-import { bidi } from "../bidi.js";
+import { bidiOf } from "../bidi.js";
 import modifierList from "../modifiers/index.js";
+
+const bidi = bidiOf(bidiFactory());
 
 const reference = bidiFactory();
 const font = { ascender: 0.8, descender: -0.2, upem: 1000 };

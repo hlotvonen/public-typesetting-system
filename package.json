@@ -1,13 +1,15 @@
 {
   "name": "untext",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Hookable composer demo. The page needs no build step; this file is for the tests and for npm run build, the engine as one module for other pages (bundle/build.mjs).",
+  "description": "Untext: the demo, the tests and the build. The demo page needs no build step; npm run build makes the npm package in dist/ (bundle/build.mjs), its version this file's.",
+  "license": "MIT",
   "scripts": {
-    "test": "node --import ./tests/register.mjs --test \"tests/*.test.mjs\"",
-    "test:update": "UPDATE_SNAPSHOTS=1 node --import ./tests/register.mjs --test \"tests/*.test.mjs\"",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "test:update": "UPDATE_SNAPSHOTS=1 node --test \"tests/*.test.mjs\"",
     "build": "node bundle/build.mjs",
-    "bench": "node --import ./tests/register.mjs bench/compose.mjs"
+    "bench": "node bench/compose.mjs"
   },
   "devDependencies": {
     "bidi-js": "1.0.3",

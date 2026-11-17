@@ -1,12 +1,12 @@
-// What the bundle exports: the engine and the services around it, for a web
-// page or worker to import as one file. Hyphenation patterns and fonts stay
-// outside: pass createHyphenator() the patterns' text, loadFont() the font's
-// bytes.
+// What the package and untext-core.mjs export: the engine and the services
+// around it. Nothing from outside Untext: pass shaperOf() the harfbuzzjs
+// module and bidiOf() a bidi-js instance, createHyphenator() the patterns'
+// text and loadFont() the font's bytes.
 
 export * from "../engine.js";
-export { loadFont, shape } from "../shaper.js";
+export { shaperOf } from "../shaper.js";
 export { createHyphenator } from "../hyphenator.js";
-export { bidi } from "../bidi.js";
+export { bidiOf } from "../bidi.js";
 export { render } from "../render.js";
 export { drawCanvas } from "../render-canvas.js";
 export { default as modifiers } from "../modifiers/index.js";

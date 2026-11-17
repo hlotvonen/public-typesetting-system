@@ -9,12 +9,17 @@
 //   filter: only cases whose name includes it
 
 import fs from "node:fs";
+import * as hb from "harfbuzzjs";
+import bidiFactory from "bidi-js";
 import { compose, createFrame } from "../engine.js";
-import { loadFont, shape } from "../shaper.js";
+import { shaperOf } from "../shaper.js";
 import { createHyphenator } from "../hyphenator.js";
-import { bidi } from "../bidi.js";
+import { bidiOf } from "../bidi.js";
 import modifierList from "../modifiers/index.js";
 import { SAMPLES } from "../samples.js";
+
+const { loadFont, shape } = shaperOf(hb);
+const bidi = bidiOf(bidiFactory());
 
 const args = process.argv.slice(2);
 const runs = Number(args.find((a) => /^\d+$/.test(a)) ?? 5);
