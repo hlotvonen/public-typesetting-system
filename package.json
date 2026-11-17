@@ -1,9 +1,10 @@
 {
-  "name": "untext",
+  "name": "public-typesetting-system",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Untext: the demo, the tests and the build. The demo page needs no build step; npm run build makes the npm package in dist/ (bundle/build.mjs), its version this file's.",
+  "description": "PTS: the demo, the tests and the build. The demo page needs no build step; npm run build makes the npm package in dist/ (bundle/build.mjs), its version this file's.",
+  "author": "Heikki Lotvonen",
   "license": "MIT",
   "scripts": {
     "test": "node --test \"tests/*.test.mjs\"",

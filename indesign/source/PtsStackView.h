@@ -1,0 +1,119 @@
+//========================================================================================
+//
+//  A modifier stack's rows and params, in a panel's widgets.
+//
+//========================================================================================
+
+#ifndef __PtsStackView_h__
+#define __PtsStackView_h__
+
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "PtsStackEditor.h"
+
+class IControlView;
+class IDataBase;
+class IObserver;
+class ISubject;
+
+/** An Up or Down arrow key in a param's field (PtsEditBox.cpp), sent to its
+	observers as kPtsNudgeMessage: steps, from the field's number, and
+	whether the view took it, which it does for a number param. */
+struct PtsNudge
+{
+	int steps = 0;
+	bool handled = false;
+};
+
+/** Shows a stack in a panel and turns its controls' changes into edits:
+	a row per modifier (a checkbox, its name, Edit, ↑, ↓, ×), the
+	edited row's params, and an Add menu and button. The panel has the
+	widgets kPtsRowsWidgetID and kPtsParamsWidgetID, which the rows and
+	params are made in at runtime, and kPtsAddListWidgetID,
+	kPtsAddButtonWidgetID, kPtsSettingsTitleWidgetID and kPtsMessageWidgetID.
+	Both the PTS panel and the PTS panel of Paragraph Style Options
+	use one.
+*/
+class PtsStackView
+{
+public:
+	/** @param panel IN the panel's boss, with its IPanelControlData.
+		@param observer IN what observes its controls, as observerIID: an
+			interface on the panel's boss, which outlives the view.
+	*/
+	PtsStackView(IPMUnknown* panel, IObserver* observer, const PMIID& observerIID);
+	~PtsStackView();
+
+	/** Lists the modifiers there are, makes the rows' and params' controls the first time, and observes them. */
+	void Attach();
+
+	/** Stops observing every control. The rows' and params' controls stay, for the panel's next Attach. */
+	void Detach();
+
+	/** Shows a stack, unedited, its first row's params. */
+	void Show(const std::vector<PtsModifierUse>& stack);
+
+	const std::vector<PtsModifierUse>& GetStack() const { return fEditor.GetStack(); }
+
+	/** Enables or disables adding. */
+	void EnableEditing(bool16 enable);
+
+	/** Sets a static text in the panel. */
+	void SetText(const WidgetID& id, const std::string& utf8);
+
+	enum Result
+	{
+		/** Not one of the view's controls. */
+		kNotHandled,
+		/** One of them, but the stack is the same: another row's params shown, an invalid value. */
+		kHandled,
+		/** The stack changed. */
+		kChanged
+	};
+
+	/** Passes on an observer's Update for one of the view's controls.
+		@param data IN the Update's data: a PtsNudge for kPtsNudgeMessage. */
+	Result Update(const ClassID& change, ISubject* subject, const PMIID& protocol, void* data = nil);
+
+private:
+	IControlView* Find(const WidgetID& id) const;
+	void Attach(IControlView* view, const PMIID& protocol);
+	void Detach(IControlView* view, const PMIID& protocol);
+	IControlView* Make(const WidgetID& containerID, RsrcID rsrcID, const WidgetID& id, const PMRect& frame,
+					   const PMIID& protocol, int& made);
+	std::string Describe(const WidgetID& id) const;
+	void MakeRowsAndParams();
+	void FillAddList();
+	void Rebuild();
+	void RebuildParams();
+	int RowOf(const WidgetID& id, int* control) const;
+	int ParamOf(const WidgetID& id) const;
+	const PtsParamInfo* ParamInfoOf(int param) const;
+	Result Clicked(const WidgetID& id);
+	Result Toggled(const WidgetID& id, bool on);
+	Result ParamChanged(const WidgetID& id, const std::string& text);
+	Result Nudged(IControlView* view, PtsNudge& nudge);
+	Result Chose(const WidgetID& id, IControlView* view);
+
+	IPMUnknown* fPanel;
+	IObserver* fObserver;
+	PMIID fObserverIID;
+	PtsStackEditor fEditor;
+	/** The rows' and params' controls, and what they are observed for. */
+	std::vector<std::pair<WidgetID, PMIID>> fAttached;
+};
+
+/** The stack a paragraph style gives its text: its own PTS modifiers
+	attribute, else its Based On style's, and so on.
+	@param from OUT if not null, the name of the style it is set in; empty if none sets it.
+	@return the stack's JSON; empty if none sets it.
+*/
+std::string PtsStackOfStyle(IDataBase* db, UID styleUID, std::string* from = nullptr);
+
+/** @return the stack's JSON as PtsStackText writes it, to compare stacks; as given if it can't be read. */
+std::string PtsNormalStack(const std::string& json);
+
+#endif // __PtsStackView_h__
+// End, PtsStackView.h.

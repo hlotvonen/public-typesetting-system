@@ -1,19 +1,19 @@
 // Users' modifier files, loaded with the bundle. There's no modifiers folder
-// beside the bundle for their "untext/<file>" imports, so each built-in module
+// beside the bundle for their "public-typesetting-system/<file>" imports, so each built-in module
 // they import gets a small module of its own that re-exports what the
 // bundle's copy exports: the files share the bundle's built-in modules.
 
 import { loadModifierFiles as load } from "../modifier-files.js";
 import modifiers from "../modifiers/index.js";
 // Every module in modifiers/, by file name ("util.js"): made by build.mjs.
-import { builtInModules } from "untext:built-in-modules";
+import { builtInModules } from "pts:built-in-modules";
 
 export { builtInModules };
 
 // The small modules find this copy's built-in modules in a global list, by
-// their index there: a page may have more than one copy of Untext (the
+// their index there: a page may have more than one copy of PTS (the
 // package and a script, two versions), each with its own modules.
-const KEY = "untext.builtInModules";
+const KEY = "pts.builtInModules";
 const copies = (globalThis[Symbol.for(KEY)] ??= []);
 const copy = copies.push(builtInModules) - 1;
 
@@ -29,7 +29,7 @@ export function loadModifierFiles(files, { taken = modifiers.map((modifier) => m
   const builtIn = (file) => {
     if (!urls.has(file)) {
       const module = builtInModules[file];
-      if (!module) throw new Error(`there's no built-in module untext/${file}`);
+      if (!module) throw new Error(`there's no built-in module public-typesetting-system/${file}`);
       const names = Object.keys(module).filter((name) => name !== "default" && IDENTIFIER.test(name));
       urls.set(file, toURL([
         `const m = globalThis[Symbol.for(${JSON.stringify(KEY)})][${copy}][${JSON.stringify(file)}];`,

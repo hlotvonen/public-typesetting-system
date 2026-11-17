@@ -1,12 +1,12 @@
 // Users' own modifier files, loaded beside the built-in modifiers: each a
 // module whose default export is a modifier, as the built-in ones are. A
 // file may import the others chosen with it ("./helper.js") and the built-in
-// modules as "untext/<file>" ("untext/util.js"), and nothing else. A file
+// modules as "public-typesetting-system/<file>" ("public-typesetting-system/util.js"), and nothing else. A file
 // with no default export is for the others to import. One that can't load,
 // isn't a modifier or has an id already taken is left out, saying why; the
-// rest load. Untext for InDesign loads a folder of them the same way.
+// rest load. PTS for InDesign loads a folder of them the same way.
 
-const BUILT_IN = "untext/";
+const BUILT_IN = "public-typesetting-system/";
 
 // An import's or export's module specifier: from "x", import "x", import("x").
 const SPECIFIER = /(\bfrom\s*|\bimport\s*\(?\s*)(["'])([^"']+)\2/g;

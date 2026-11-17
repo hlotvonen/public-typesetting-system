@@ -1915,7 +1915,7 @@ function makeLine(paragraph, items, start, candidate, baseline, span, style, spa
 // align-on character there, as the stop aligns. A tab no stop in the span
 // takes is as wide as a space (its unit), with no pin; one ending the line,
 // trailing as spaces, has no width. A right indent tab's stop is the span's
-// end. A stop's leader goes in line.leaders. UtxSetTabs in the plug-in.
+// end. A stop's leader goes in line.leaders. PtsSetTabs in the plug-in.
 function setTabs(line) {
   const { items, expansions, span } = line;
   line.tabPins = [];

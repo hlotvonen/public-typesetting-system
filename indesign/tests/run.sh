@@ -20,25 +20,25 @@ build() {
 	clang++ -std=gnu++17 -Wall -Werror -O1 -I"$source" -I"$quickjs/include" "$@" "$here/$name.cpp" -o "$out/$name"
 }
 
-build UtxSolverTest "$source/UtxSolver.cpp"
-build UtxUnicodeTest "$source/UtxUnicode.cpp" "$source/UtxArabic.cpp" -licucore
+build PtsSolverTest "$source/PtsSolver.cpp"
+build PtsUnicodeTest "$source/PtsUnicode.cpp" "$source/PtsArabic.cpp" -licucore
 # InDesign's frameworks, which WRServices needs beside it.
 indesign="/Applications/Adobe InDesign 2026/Adobe InDesign 2026.app/Contents/Frameworks"
-build UtxShaperTest "$source/UtxShaper.cpp" -I"$here/../sdk/external/Harfbuzz/include" -Wl,-rpath,"$indesign"
+build PtsShaperTest "$source/PtsShaper.cpp" -I"$here/../sdk/external/Harfbuzz/include" -Wl,-rpath,"$indesign"
 wrservices="$here/../sdk/external/WRServices/Public/Includes"
 logtest=""
 if [ -d "$indesign/WRServices.framework" ]; then
-	build UtxWaxLogTest "$source/UtxWaxLog.cpp" -I"$wrservices" -F"$indesign" -framework WRServices -Wl,-rpath,"$indesign"
-	logtest=UtxWaxLogTest
+	build PtsWaxLogTest "$source/PtsWaxLog.cpp" -I"$wrservices" -F"$indesign" -framework WRServices -Wl,-rpath,"$indesign"
+	logtest=PtsWaxLogTest
 fi
-build UtxEngineTest "$source/UtxSolver.cpp" "$source/UtxEngine.cpp" "$source/UtxFast.cpp" "$source/UtxJson.cpp" "$source/UtxModifierUse.cpp"
-build UtxScriptTest "$source/UtxSolver.cpp" "$source/UtxEngine.cpp" "$source/UtxFast.cpp" "$source/UtxJson.cpp" "$source/UtxModifierUse.cpp" \
-	"$source/UtxStackEditor.cpp" "$source/UtxScript.cpp" "$quickjs/libquickjs.a"
+build PtsEngineTest "$source/PtsSolver.cpp" "$source/PtsEngine.cpp" "$source/PtsFast.cpp" "$source/PtsJson.cpp" "$source/PtsModifierUse.cpp"
+build PtsScriptTest "$source/PtsSolver.cpp" "$source/PtsEngine.cpp" "$source/PtsFast.cpp" "$source/PtsJson.cpp" "$source/PtsModifierUse.cpp" \
+	"$source/PtsStackEditor.cpp" "$source/PtsScript.cpp" "$quickjs/libquickjs.a"
 
 status=0
 export UTX_HARFBUZZ="${UTX_HARFBUZZ:-$indesign/WRServices.framework/WRServices}"
 export UTX_FONTS="$here/../../fonts"
-for test in UtxSolverTest UtxUnicodeTest UtxShaperTest $logtest UtxEngineTest "UtxScriptTest $here/../../modifiers"; do
+for test in PtsSolverTest PtsUnicodeTest PtsShaperTest $logtest PtsEngineTest "PtsScriptTest $here/../../modifiers"; do
 	echo "== $test"
 	$out/$test || status=1
 done

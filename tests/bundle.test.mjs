@@ -1,7 +1,7 @@
 // Tests for npm run build (bundle/build.mjs), built to a temporary folder:
 // the package's modules and both script files set text as this repo's
 // modules do, users' modifier files load with them, importing the built-in
-// modules as "untext/<file>", and the versions of harfbuzzjs and bidi-js
+// modules as "public-typesetting-system/<file>", and the versions of harfbuzzjs and bidi-js
 // the demo imports from jsDelivr are the ones installed here.
 // Run with: npm test
 
@@ -17,14 +17,14 @@ import * as engine from "../engine.js";
 import { shaperOf } from "../shaper.js";
 import modifierList from "../modifiers/index.js";
 
-const outdir = fs.mkdtempSync(path.join(os.tmpdir(), "untext-dist-"));
+const outdir = fs.mkdtempSync(path.join(os.tmpdir(), "pts-dist-"));
 after(() => fs.rmSync(outdir, { recursive: true, force: true }));
 await build({ outdir, logLevel: "warning" });
 const load = (file) => import(pathToFileURL(path.join(outdir, file)).href);
 const builds = {
   package: await load("bundle/entry.js"),
-  "untext-core.mjs": await load("untext-core.mjs"),
-  "untext.mjs": await load("untext.mjs"),
+  "pts-core.mjs": await load("pts-core.mjs"),
+  "pts.mjs": await load("pts.mjs"),
 };
 
 const read = (file) => fs.readFileSync(new URL(`../${file}`, import.meta.url));
@@ -44,22 +44,22 @@ for (const [name, api] of Object.entries(builds)) {
   test(`${name} sets a paragraph as the modules do`, () => {
     assert.ok(expected.length > 1 && expected.flat().every(Number.isFinite));
     assert.deepEqual(lines(api, shaperOf(hb)), expected);
-    // untext.mjs's own shaper, with the harfbuzzjs inside it.
+    // pts.mjs's own shaper, with the harfbuzzjs inside it.
     if (api.loadFont) assert.deepEqual(lines(api, api), expected);
   });
 
   test(`modifier files load with ${name}, importing its built-in modules`, async () => {
     const { modifiers, problems } = await api.loadModifierFiles([
-      { name: "mine.js", text: `import { applyLimits } from "untext/util.js";
-import softJustify, { IF_IT_FITS } from "untext/soft-justify.js";
+      { name: "mine.js", text: `import { applyLimits } from "public-typesetting-system/util.js";
+import softJustify, { IF_IT_FITS } from "public-typesetting-system/soft-justify.js";
 import { half } from "./helper.js";
 export default { id: "mine", applyLimits, softJustify, IF_IT_FITS, half };` },
       { name: "helper.js", text: "export const half = (x) => x / 2;" },
-      { name: "nowhere.js", text: `import x from "untext/nowhere.js"; export default { id: "nowhere" };` },
+      { name: "nowhere.js", text: `import x from "public-typesetting-system/nowhere.js"; export default { id: "nowhere" };` },
       { name: "taken.js", text: `export default { id: "justify" };` },
     ], { toURL });
     assert.deepEqual(problems, [
-      "nowhere.js: there's no built-in module untext/nowhere.js",
+      "nowhere.js: there's no built-in module public-typesetting-system/nowhere.js",
       `taken.js: its id "justify" is taken`,
     ]);
     const [{ modifier }] = modifiers;
@@ -71,7 +71,7 @@ export default { id: "mine", applyLimits, softJustify, IF_IT_FITS, half };` },
   });
 }
 
-test("the package's modifiers are the ones its users' modifiers import as untext/<file>", async () => {
+test("the package's modifiers are the ones its users' modifiers import as public-typesetting-system/<file>", async () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(outdir, "package.json"), "utf8"));
   assert.equal(manifest.exports["./*.js"], "./modifiers/*.js");
   const util = await load("modifiers/util.js");

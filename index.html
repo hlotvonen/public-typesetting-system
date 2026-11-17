@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hookable Composer</title>
+<title>Public Typesetting System</title>
 <style>
   html, body { height: 100%; margin:0;}
   body {
@@ -717,7 +717,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     const { markup } = await ask({ type: "svg" });
     if (!markup) return;
     const link = Object.assign(document.createElement("a"), {
-      href: URL.createObjectURL(new Blob([markup], { type: "image/svg+xml" })), download: "untext.svg",
+      href: URL.createObjectURL(new Blob([markup], { type: "image/svg+xml" })), download: "pts.svg",
     });
     link.click();
     URL.revokeObjectURL(link.href);
@@ -727,7 +727,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   // JSON" has them, and set again when the page opens. A font or modifier
   // file of the user's own isn't kept: the bundled font chosen is used, and
   // the file's modifier is left out until the file is chosen again.
-  const STORAGE_KEY = "untext-demo-settings";
+  const STORAGE_KEY = "pts-demo-settings";
   let resetting = false;
 
   function saveSettings() {

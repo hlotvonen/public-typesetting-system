@@ -1,6 +1,6 @@
 # InDesign quirks
 
-What InDesign 21.6 did that its SDK documentation doesn't say, or says otherwise, as Untext ran into it: what happened, how it was found, and what Untext does about it. Kept so the next surprise starts from what's known. Sections of [../plan-develop.md](../plan-develop.md) have the longer stories.
+What InDesign 21.6 did that its SDK documentation doesn't say, or says otherwise, as PTS ran into it: what happened, how it was found, and what PTS does about it. Kept so the next surprise starts from what's known. Sections of [../plan-develop.md](../plan-develop.md) have the longer stories.
 
 ## Text and composition
 
@@ -10,29 +10,29 @@ What InDesign 21.6 did that its SDK documentation doesn't say, or says otherwise
 
 - **Symptom:** taken as pair kerns, the sums made long runs ever narrower, so lines took in too much text, ran past the frame and were drawn backwards. Short runs looked only tight. Any font with metrics kerning: PT Sans, Minion Pro (InDesign's default font and kerning).
 - **Found** (Nov 3, 2026) by logging every value: the differences between neighbours were the same for the same glyph pair every time (glyphs 85→73: +0.072 pt in all 744 places), as pair kerns are.
-- **Untext:** uses the other form, `SingleStyleKerns(vertical, style, PMRealGlyphPoint* strike, number)`, which moves glyph positions. Each pair's kern is how much nearer the next glyph came, whichever way InDesign sums (`UtxText::Shape`). `MultiStyleKern`, for one pair across two runs, is unaffected.
+- **PTS:** uses the other form, `SingleStyleKerns(vertical, style, PMRealGlyphPoint* strike, number)`, which moves glyph positions. Each pair's kern is how much nearer the next glyph came, whichever way InDesign sums (`PtsText::Shape`). `MultiStyleKern`, for one pair across two runs, is unaffected.
 
 ### `ApplyFeatures` needs a script tag
 
-`IFontInstance::ApplyFeatures` is documented to use the font's writing script when given none. It applies nothing then. Untext passes the language's OpenType script and language tags, or `latn` and the default language (`UtxText::Shape`).
+`IFontInstance::ApplyFeatures` is documented to use the font's writing script when given none. It applies nothing then. PTS passes the language's OpenType script and language tags, or `latn` and the default language (`PtsText::Shape`).
 
 ### A composer has drop caps to do itself
 
-InDesign leaves Drop Caps to the composer: `ICompositionStyle::GetDropCapInfo` gives the settings, and nothing else happens unless the composer sets the cap. The first wax line records it with `IWaxLine::SetDropCapIndents`. `IFontInstance::GetGlyphBBox` doesn't say which way its y goes. The Adobe composers size a cap that has a character style by scaling the automatic size by the style's size over the text's (12 pt text, 2 lines, a 30 pt style: about 85 pt). Untext's drop caps, which read descents either way and took a style's size as it is, are parked on the branch `drop-caps` (plan-develop 13); on main, a paragraph with a drop cap is set as if it had none.
+InDesign leaves Drop Caps to the composer: `ICompositionStyle::GetDropCapInfo` gives the settings, and nothing else happens unless the composer sets the cap. The first wax line records it with `IWaxLine::SetDropCapIndents`. `IFontInstance::GetGlyphBBox` doesn't say which way its y goes. The Adobe composers size a cap that has a character style by scaling the automatic size by the style's size over the text's (12 pt text, 2 lines, a 30 pt style: about 85 pt). PTS's drop caps, which read descents either way and took a style's size as it is, are parked on the branch `drop-caps` (plan-develop 13); on main, a paragraph with a drop cap is set as if it had none.
 
 ### Nested styles only while asked for
 
-The compose scanner applies nested styles (Drop Caps and Nested Styles, the Drop Cap's character style) only between `IComposeScanner::StartComposingNestedStyles` and `StopComposingNestedStyles`, which are undocumented. The drop caps on the branch `drop-caps` call them around composing and rebuilding; main doesn't, so nested styles don't apply to Untext's paragraphs.
+The compose scanner applies nested styles (Drop Caps and Nested Styles, the Drop Cap's character style) only between `IComposeScanner::StartComposingNestedStyles` and `StopComposingNestedStyles`, which are undocumented. The drop caps on the branch `drop-caps` call them around composing and rebuilding; main doesn't, so nested styles don't apply to PTS's paragraphs.
 
 ### One paragraph per row, one row per wax line
 
-- A paragraph never starts mid-row, after another's end: the Adobe Paragraph Composer leaves the rest of the row empty (test T1, plan-develop 3). Untext does the same.
+- A paragraph never starts mid-row, after another's end: the Adobe Paragraph Composer leaves the rest of the row empty (test T1, plan-develop 3). PTS does the same.
 - Two wax lines on one row draw, but break the cursor and clicking there: a click lands in the earlier line, and the cursor moved into the later one is drawn tiny (T3). So a `firstBaseline` that moves a paragraph up onto rows already used is ignored.
 - One wax line holding text of two paragraphs is taken, but InDesign's paragraph bookkeeping then breaks for every paragraph after it.
 
 ### Wax lines are rebuilt alone
 
-Glyph runs aren't saved with a document. InDesign keeps each wax line's tiles, height and flags, and calls `RebuildLineToFit` to make its runs again, one line at a time, with no room for a composer's own data. So Untext sets each line again as it was set (`UtxFindLineStart` replays the lines before it), and a modifier's `placeLine` also runs as a line is drawn.
+Glyph runs aren't saved with a document. InDesign keeps each wax line's tiles, height and flags, and calls `RebuildLineToFit` to make its runs again, one line at a time, with no room for a composer's own data. So PTS sets each line again as it was set (`PtsFindLineStart` replays the lines before it), and a modifier's `placeLine` also runs as a line is drawn.
 
 ### Glyphs without characters, and ligatures
 
@@ -41,15 +41,15 @@ Glyph runs aren't saved with a document. InDesign keeps each wax line's tiles, h
 
 ### Anchored objects
 
-An anchored object's character is U+FFFC, its object the kInlineBoss in the owned item strand, drawn as a `kWaxILGRunBoss` run with `IInlineGraphic::SetGraphic`. With auto leading, the SDK's single-line composer sample takes the object's height times the auto leading as the line's leading, which leaves space above a tall object; Untext takes the height itself.
+An anchored object's character is U+FFFC, its object the kInlineBoss in the owned item strand, drawn as a `kWaxILGRunBoss` run with `IInlineGraphic::SetGraphic`. With auto leading, the SDK's single-line composer sample takes the object's height times the auto leading as the line's leading, which leaves space above a tall object; PTS takes the height itself.
 
 ## Right-to-left text
 
-Found Nov 8–9, 2026, setting Arabic with InDesign's own HarfBuzz (from WRServices) and comparing Untext's wax with the World-Ready Composer's: the probe (`Untext-adobe-probe`) logs what it builds, and with `Untext-verbose` and `Untext-cursor-probe` Untext's lines are read back, with the line's log and where InDesign puts the cursor for each character (`IWaxHitTest::GetLocationOf`). The longer story is in [../plan-scripts.md](../plan-scripts.md), tests S1 and S2.
+Found Nov 8–9, 2026, setting Arabic with InDesign's own HarfBuzz (from WRServices) and comparing PTS's wax with the World-Ready Composer's: the probe (`PTS-adobe-probe`) logs what it builds, and with `PTS-verbose` and `PTS-cursor-probe` PTS's lines are read back, with the line's log and where InDesign puts the cursor for each character (`IWaxHitTest::GetLocationOf`). The longer story is in [../plan-scripts.md](../plan-scripts.md), tests S1 and S2.
 
 ### Paragraph Direction and Justification method only in Middle East editions
 
-Other editions have no Paragraph Direction or Justification method (kashida) in their UI, though the attributes are there (`ICompositionStyle::GetParagraphDirection`, `IJustificationStyle::GetJustificationMethod`). Untext's Direction modifier sets a paragraph's direction, and the Kashida modifier turns kashida on, in any edition. InDesign's own direction attribute stays left to right, so its arrow keys and the Paragraph panel's alignment icons don't follow.
+Other editions have no Paragraph Direction or Justification method (kashida) in their UI, though the attributes are there (`ICompositionStyle::GetParagraphDirection`, `IJustificationStyle::GetJustificationMethod`). PTS's Direction modifier sets a paragraph's direction, and the Kashida modifier turns kashida on, in any edition. InDesign's own direction attribute stays left to right, so its arrow keys and the Paragraph panel's alignment icons don't follow.
 
 ### The World-Ready Composer's wax
 
@@ -57,7 +57,7 @@ Other editions have no Paragraph Direction or Justification method (kashida) in 
 - **`IWaxGlyphsME::AddGlyphMEData(num, xOffsets, yOffsets, width, lineGlyphOffset, lineTextOffset)`**: the third array is each glyph's **left offset**, not its width, as the parameter name says; 0 in the World-Ready Composer's runs. Passing widths moved every glyph by its own width.
 - Its **y offsets go down**, unlike HarfBuzz's: marks came out too high until negated.
 - Marks are glyphs of no width with their offsets in `IWaxGlyphsME`; `IWaxGlyphs`' own x offsets stay 0.
-- A trailing space or a story's end is a run of its own, last, **inside** the tile. Untext's once sat just past the tile's right edge, and clicking at a one-line right-to-left story's right edge then crashed InDesign (a null pointer in its Text plug-in, handling the click).
+- A trailing space or a story's end is a run of its own, last, **inside** the tile. PTS's once sat just past the tile's right edge, and clicking at a one-line right-to-left story's right edge then crashed InDesign (a null pointer in its Text plug-in, handling the click).
 
 ### Line offsets and a run's text origin
 
@@ -68,17 +68,17 @@ Other editions have no Paragraph Direction or Justification method (kashida) in 
 
 - InDesign puts the cursor in a line, and selects and moves by arrow keys in it, through the line's log, a `TEInputOutputMapping`: each character's glyph, which way it reads, and where in its glyph it starts (an inner of 100: at the glyph's right edge, for right to left). A run's own `GetLocationOf` ignores it and goes left to right, even in the World-Ready Composer's runs.
 - The World-Ready Composer's log is HarfBuzz's (type 0), made inside WRServices from structures a plug-in has no way to make. Other lines have an empty default (type 2) that holds nothing. With no log, InDesign takes a right-to-left line as left to right: put at its right edge, the cursor is at the line's end, and Backspace deletes the letter at its left.
-- `IWaxLineSubLog::SetLogType(1)` gives a line a **substitution log** (WRServices' `SubstitutionLog`, Lipika's, from before HarfBuzz), which a plug-in can fill through `TEInputOutputMapping`'s `Resize`, `GetSubs`, `ResizeClusters`, `Clusters` and counts. Its record format is documented in the SDK, `sdk/external/WRServices/Public/Includes/SubstitutionLog.h`: Multiple `81nn [index]`, ligature `80nn [indexes] 80nn`, Delete `82nn [index]`, Swap `8300 [start] [end]`, Move `8400 [src] [dst] [src+count]` (dst counted after the moved glyphs are taken out). Swapping a range makes its characters right to left. `UtxWaxLog.cpp` writes them; `tests/UtxWaxLogTest.cpp` checks them against WRServices' own `SubstitutionLog`, linked from InDesign's Frameworks folder (call `InitWRMem` first, or it crashes).
+- `IWaxLineSubLog::SetLogType(1)` gives a line a **substitution log** (WRServices' `SubstitutionLog`, Lipika's, from before HarfBuzz), which a plug-in can fill through `TEInputOutputMapping`'s `Resize`, `GetSubs`, `ResizeClusters`, `Clusters` and counts. Its record format is documented in the SDK, `sdk/external/WRServices/Public/Includes/SubstitutionLog.h`: Multiple `81nn [index]`, ligature `80nn [indexes] 80nn`, Delete `82nn [index]`, Swap `8300 [start] [end]`, Move `8400 [src] [dst] [src+count]` (dst counted after the moved glyphs are taken out). Swapping a range makes its characters right to left. `PtsWaxLog.cpp` writes them; `tests/PtsWaxLogTest.cpp` checks them against WRServices' own `SubstitutionLog`, linked from InDesign's Frameworks folder (call `InitWRMem` first, or it crashes).
 - **But InDesign reads a substitution log's glyph indexes as if they were characters.** It finds the run holding "character" n and puts the cursor at that run's glyph n less the characters before it; an index that reaches the line's character count gives no position at all. That rule gave every cursor position logged. Marking the line as HarfBuzz's (`IWaxLine::SetHarfBuzzParagraphShapingEngine`) didn't change it. The log itself reads right offline, in its plain and client-encoding lookups alike, so the limit is in InDesign.
 - **And the cursor before a line's first character is at the left edge of the line's first run**, whatever the log says: in every line logged.
-- **Untext:** gives each character of a line with a log exactly one glyph, in order: its widest (or, for a ligature's other characters, an invisible one), its advance to the next character's start. A character's other glyphs (a dot drawn apart, marks, kashida tatweels, line-start text, a hyphen) follow all of them in the run, of no width, moved back to where they belong. Glyph indexes are then characters, as InDesign reads them. The runs go left to right, but turned to start with the one whose left edge is where the first character's cursor goes (in a right-to-left line, usually the trailing space or paragraph mark's), and the log follows that order. Then the cursor, clicking and Backspace go right (Nov 9, 2026). Flags, to compare: `Untext-no-wax-log` (no log), `Untext-wax-log-all-glyphs` (each character's glyphs together), `Untext-wax-log-unrotated` (from the leftmost run), `Untext-wax-log-text-order`, `Untext-wax-log-unmarked`.
-- **Arrow keys still go by the text's order** outside the Middle East editions: Right goes to the next character, which in Arabic is at the left. InDesign turns them only for its own right-to-left paragraph direction. Untext would have to replace the arrow actions (`IActionFilter` on `kMoveToRightOneCharActionID` and its neighbours) and move by the log's visual order; not done.
+- **PTS:** gives each character of a line with a log exactly one glyph, in order: its widest (or, for a ligature's other characters, an invisible one), its advance to the next character's start. A character's other glyphs (a dot drawn apart, marks, kashida tatweels, line-start text, a hyphen) follow all of them in the run, of no width, moved back to where they belong. Glyph indexes are then characters, as InDesign reads them. The runs go left to right, but turned to start with the one whose left edge is where the first character's cursor goes (in a right-to-left line, usually the trailing space or paragraph mark's), and the log follows that order. Then the cursor, clicking and Backspace go right (Nov 9, 2026). Flags, to compare: `PTS-no-wax-log` (no log), `PTS-wax-log-all-glyphs` (each character's glyphs together), `PTS-wax-log-unrotated` (from the leftmost run), `PTS-wax-log-text-order`, `PTS-wax-log-unmarked`.
+- **Arrow keys still go by the text's order** outside the Middle East editions: Right goes to the next character, which in Arabic is at the left. InDesign turns them only for its own right-to-left paragraph direction. PTS would have to replace the arrow actions (`IActionFilter` on `kMoveToRightOneCharActionID` and its neighbours) and move by the log's visual order; not done.
 
 ## Panels and dialogs
 
 ### Composers in the menus only from model plug-ins
 
-Declared a UI plug-in, Untext's composers worked but were missing from InDesign's composer menus. It's a model plug-in, InDesign and InCopy, not InDesign Server, as it links the UI framework.
+Declared a UI plug-in, PTS's composers worked but were missing from InDesign's composer menus. It's a model plug-in, InDesign and InCopy, not InDesign Server, as it links the UI framework.
 
 ### Panel widgets aren't laid out
 
@@ -86,17 +86,17 @@ A palette panel's widgets need frames of their own: with frames at 0 they lay on
 
 ### Paragraph Style Options never asks for plug-in panels
 
-An `IDList` naming the dialog's boss, its service and `kTextPanelSelectableCreatorImpl` with `CREATE_TEXTPANEL_DATA` were all tried: the dialog never asks. So an idle task (`UtxStyleDialogWatcher`) looks at the frontmost dialog every 250 ms and adds Untext's panel with `AddDialogPanel`, every time, as the dialog loads its panels after it shows. The list down the dialog's side is a tree view (class 0x6ED) made as the dialog opens, so it is made again (`ITreeViewMgr::ChangeRoot`) once the panel is added. `ShowDialogPanel` does nothing to it.
+An `IDList` naming the dialog's boss, its service and `kTextPanelSelectableCreatorImpl` with `CREATE_TEXTPANEL_DATA` were all tried: the dialog never asks. So an idle task (`PtsStyleDialogWatcher`) looks at the frontmost dialog every 250 ms and adds PTS's panel with `AddDialogPanel`, every time, as the dialog loads its panels after it shows. The list down the dialog's side is a tree view (class 0x6ED) made as the dialog opens, so it is made again (`ITreeViewMgr::ChangeRoot`) once the panel is added. `ShowDialogPanel` does nothing to it.
 
 ### Don't delete the widget whose event is being handled
 
-Deleting a panel row's widget while InDesign handled its click crashed InDesign, in its keyboard focus code. Untext makes its rows once and shows or hides them.
+Deleting a panel row's widget while InDesign handled its click crashed InDesign, in its keyboard focus code. PTS makes its rows once and shows or hides them.
 
 ### A panel's controls outlive its observer
 
-InDesign may delete a palette panel's observer and make a new one, on a new panel boss, whose panel already has the controls Untext made at runtime for the old one (logged Nov 3, 2026: "60 controls there before, 0 made"). Untext listed the controls to observe only as it made them, so the new observer observed none of them: the Add button, from the panel's resource and observed on its own, worked, and every row button, checkbox and param did nothing. When it happened depended on InDesign, not on Untext's code, so it came and went between builds and was first blamed on a Modifiers Folder button. Untext now lists the controls every time it attaches, making only those not there (`UtxStackView::MakeRowsAndParams`), and logs each attach.
+InDesign may delete a palette panel's observer and make a new one, on a new panel boss, whose panel already has the controls PTS made at runtime for the old one (logged Nov 3, 2026: "60 controls there before, 0 made"). PTS listed the controls to observe only as it made them, so the new observer observed none of them: the Add button, from the panel's resource and observed on its own, worked, and every row button, checkbox and param did nothing. When it happened depended on InDesign, not on PTS's code, so it came and went between builds and was first blamed on a Modifiers Folder button. PTS now lists the controls every time it attaches, making only those not there (`PtsStackView::MakeRowsAndParams`), and logs each attach.
 
 ## Plug-in life
 
-- **Quitting:** objects InDesign gave (drawing styles, fonts) mustn't be released after InDesign's own are gone. Released by Untext's script host as it was destroyed at quit, they crashed InDesign.
+- **Quitting:** objects InDesign gave (drawing styles, fonts) mustn't be released after InDesign's own are gone. Released by PTS's script host as it was destroyed at quit, they crashed InDesign.
 - **Release builds:** the release build of InDesign loads only release builds of plug-ins, and ignores `PlugInConfig.txt`.

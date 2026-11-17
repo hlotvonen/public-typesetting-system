@@ -1,9 +1,9 @@
 #!/bin/sh
 # Run by the Xcode targets before they compile: builds QuickJS, and copies
 # the demo's modifier files (../../../modifiers) into the plug-in's
-# Resources/modifiers, where Untext loads them from, with the guide to
-# writing them, which Untext copies into the user's folder; and the licences,
-# Untext's and QuickJS's, into Resources.
+# Resources/modifiers, where PTS loads them from, with the guide to
+# writing them, which PTS copies into the user's folder; and the licences,
+# PTS's and QuickJS's, into Resources.
 
 set -e
 

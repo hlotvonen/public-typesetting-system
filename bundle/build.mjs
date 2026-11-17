@@ -2,14 +2,14 @@
 //
 //   bundle/entry.js, engine.js, …  the modules, as in this repo, for
 //                         bundlers and Node. They import nothing from
-//                         outside Untext: harfbuzzjs (and bidi-js, for mixed
+//                         outside PTS: harfbuzzjs (and bidi-js, for mixed
 //                         directions) are the user's to import and pass in,
 //                         and peer dependencies of the package
-//   untext.mjs            the script version, everything in one file:
+//   pts.mjs            the script version, everything in one file:
 //                         harfbuzzjs (its wasm inside, as a data: URL) and
 //                         bidi-js too, with loadFont, shape and bidi made
 //                         with them (entry-full.js)
-//   untext-core.mjs       the script version, Untext's own code only, as the
+//   pts-core.mjs       the script version, PTS's own code only, as the
 //                         package's entry.js: bring harfbuzzjs and bidi-js
 //
 // None of them has hyphenation patterns or fonts in it. README.md is the
@@ -21,11 +21,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const VIRTUAL = "untext:built-in-modules";
+const VIRTUAL = "pts:built-in-modules";
 const installed = (name) => JSON.parse(fs.readFileSync(`${ROOT}node_modules/${name}/package.json`, "utf8")).version;
 
 // Every module in modifiers/, by file name, for users' modifier files'
-// "untext/<file>" imports (bundle/modifier-files.js); from: the path from
+// "public-typesetting-system/<file>" imports (bundle/modifier-files.js); from: the path from
 // the importing module to modifiers/.
 const builtInModulesSource = (from) => {
   const files = fs.readdirSync(`${ROOT}modifiers`).filter((file) => file.endsWith(".js")).sort();
@@ -36,8 +36,8 @@ const builtInModulesSource = (from) => {
 const builtInModules = {
   name: "built-in-modules",
   setup(build) {
-    build.onResolve({ filter: new RegExp(`^${VIRTUAL}$`) }, () => ({ path: VIRTUAL, namespace: "untext" }));
-    build.onLoad({ filter: /.*/, namespace: "untext" }, () => ({ resolveDir: ROOT, contents: builtInModulesSource("./modifiers/") }));
+    build.onResolve({ filter: new RegExp(`^${VIRTUAL}$`) }, () => ({ path: VIRTUAL, namespace: "pts" }));
+    build.onLoad({ filter: /.*/, namespace: "pts" }, () => ({ resolveDir: ROOT, contents: builtInModulesSource("./modifiers/") }));
   },
 };
 
@@ -58,11 +58,11 @@ const wasmInside = {
   },
 };
 
-// Licences, as a comment at the top: Untext's, and in untext.mjs the
+// Licences, as a comment at the top: PTS's, and in pts.mjs the
 // vendored packages' too.
 const licence = (name, file) => `${name}\n\n${fs.readFileSync(`${ROOT}${file}`, "utf8").trim()}`;
 const comment = (...texts) => ({ js: `/*!\n${texts.join("\n\n----\n\n").replaceAll("*/", "* /")}\n*/` });
-const UNTEXT = licence("Untext", "LICENSE");
+const PTS = licence("Public Typesetting System", "LICENSE");
 
 const common = {
   absWorkingDir: ROOT,
@@ -78,7 +78,7 @@ async function buildPackage(outdir) {
     ...common, entryPoints: ["bundle/entry.js"], write: false, metafile: true, logLevel: "silent", plugins: [builtInModules],
   });
   for (const [file, { imports }] of Object.entries(metafile.inputs)) {
-    if (file.startsWith("untext:")) continue;
+    if (file.startsWith("pts:")) continue;
     const outside = imports.filter((imported) => imported.external);
     if (outside.length) throw new Error(`${file} imports ${outside.map((imported) => imported.path).join(", ")}: the package's modules import only each other`);
     const source = fs.readFileSync(`${ROOT}${file}`, "utf8").replaceAll(`"${VIRTUAL}"`, `"./built-in-modules.js"`);
@@ -94,27 +94,28 @@ async function buildPackage(outdir) {
     name: repo.name,
     version: repo.version,
     description: "A paragraph composer with hookable line breaking and alignment, for the web.",
+    author: repo.author,
     license: repo.license,
     type: "module",
     exports: {
       ".": "./bundle/entry.js",
-      // Users' modifiers import the built-in modules as "untext/<file>".
+      // Users' modifiers import the built-in modules as "public-typesetting-system/<file>".
       "./*.js": "./modifiers/*.js",
-      "./untext.mjs": "./untext.mjs",
-      "./untext-core.mjs": "./untext-core.mjs",
+      "./pts.mjs": "./pts.mjs",
+      "./pts-core.mjs": "./pts-core.mjs",
       "./package.json": "./package.json",
     },
-    // What cdn.jsdelivr.net/npm/untext and unpkg.com/untext serve.
-    jsdelivr: "untext.mjs",
-    unpkg: "untext.mjs",
+    // What cdn.jsdelivr.net/npm/public-typesetting-system and unpkg.com/public-typesetting-system serve.
+    jsdelivr: "pts.mjs",
+    unpkg: "pts.mjs",
     // The versions tested with, and later ones.
     peerDependencies: { harfbuzzjs: `^${installed("harfbuzzjs")}`, "bidi-js": `^${installed("bidi-js")}` },
     peerDependenciesMeta: { "bidi-js": { optional: true } },
   }, null, 2)}\n`);
 }
 
-// targets: which of "package", "core" (untext-core.mjs) and "full"
-// (untext.mjs) to build. Without an outdir, dist/ is emptied first.
+// targets: which of "package", "core" (pts-core.mjs) and "full"
+// (pts.mjs) to build. Without an outdir, dist/ is emptied first.
 export async function build({ outdir, targets = ["package", "core", "full"], logLevel = "info" } = {}) {
   if (!outdir) {
     outdir = `${ROOT}dist`;
@@ -126,8 +127,8 @@ export async function build({ outdir, targets = ["package", "core", "full"], log
     builds.push(esbuild.build({
       ...common, logLevel, minify: true,
       entryPoints: ["bundle/entry.js"],
-      outfile: `${outdir}/untext-core.mjs`,
-      banner: comment(UNTEXT),
+      outfile: `${outdir}/pts-core.mjs`,
+      banner: comment(PTS),
       plugins: [builtInModules],
     }));
   }
@@ -135,8 +136,8 @@ export async function build({ outdir, targets = ["package", "core", "full"], log
     builds.push(esbuild.build({
       ...common, logLevel, minify: true,
       entryPoints: ["bundle/entry-full.js"],
-      outfile: `${outdir}/untext.mjs`,
-      banner: comment(UNTEXT, licence("harfbuzzjs", "node_modules/harfbuzzjs/LICENSE"), licence("bidi-js", "node_modules/bidi-js/LICENSE.txt")),
+      outfile: `${outdir}/pts.mjs`,
+      banner: comment(PTS, licence("harfbuzzjs", "node_modules/harfbuzzjs/LICENSE"), licence("bidi-js", "node_modules/bidi-js/LICENSE.txt")),
       // harfbuzzjs's loader imports "module" only when run in Node.
       external: ["module"],
       plugins: [builtInModules, wasmInside],

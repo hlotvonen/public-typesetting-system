@@ -6,7 +6,7 @@
 //   import * as hb from "harfbuzzjs";
 //   const { loadFont, shape } = shaperOf(hb);
 //
-// so this file imports nothing from outside Untext. Like the hyphenator and
+// so this file imports nothing from outside PTS. Like the hyphenator and
 // bidi, the shaper is a service around the engine: the InDesign plugin
 // shapes with InDesign's own.
 //

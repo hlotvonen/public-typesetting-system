@@ -1,0 +1,631 @@
+// !$*UTF8*$!
+ {
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 46;
+	objects = {
+
+ /* Begin PBXBuildFile section */
+		8856767E1611BB0900E8AA0F /* PtsParagraphComposer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 885676781611BB0900E8AA0F /* PtsParagraphComposer.cpp */; };
+		A1E300000000000000000003 /* PtsText.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000002 /* PtsText.cpp */; };
+		A1E300000000000000000007 /* PtsLineBreaker.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000006 /* PtsLineBreaker.cpp */; };
+		A1E30000000000000000000B /* PtsLineFitter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000000A /* PtsLineFitter.cpp */; };
+		A1E30000000000000000000F /* PtsLog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000000E /* PtsLog.cpp */; };
+		A1E300000000000000000013 /* PtsSolver.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000012 /* PtsSolver.cpp */; };
+		A1E3000000000000000000F2 /* PtsUnicode.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F1 /* PtsUnicode.cpp */; };
+		A1E3000000000000000000F6 /* PtsArabic.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F5 /* PtsArabic.cpp */; };
+		A1E3000000000000000000FA /* PtsShaper.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F9 /* PtsShaper.cpp */; };
+		A1E3000000000000000000FE /* PtsWaxLog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000FD /* PtsWaxLog.cpp */; };
+		A1E300000000000000000102 /* PtsFast.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000101 /* PtsFast.cpp */; };
+		A1E300000000000000000041 /* PtsStackView.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000040 /* PtsStackView.cpp */; };
+		A1E300000000000000000045 /* PtsStyleDialog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000044 /* PtsStyleDialog.cpp */; };
+		A1E300000000000000000048 /* PtsActionComponent.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000047 /* PtsActionComponent.cpp */; };
+		A1E30000000000000000004B /* PtsEditBox.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000004A /* PtsEditBox.cpp */; };
+		A1E30000000000000000003D /* PtsStackEditor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000003C /* PtsStackEditor.cpp */; };
+		A1E300000000000000000031 /* PtsModifiersAttr.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000030 /* PtsModifiersAttr.cpp */; };
+		A1E300000000000000000035 /* PtsDocResponder.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000034 /* PtsDocResponder.cpp */; };
+		A1E300000000000000000039 /* PtsPanel.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000038 /* PtsPanel.cpp */; };
+		A1E300000000000000000029 /* PtsJson.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000028 /* PtsJson.cpp */; };
+		A1E30000000000000000002D /* PtsReplay.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000002C /* PtsReplay.cpp */; };
+		A1E300000000000000000023 /* PtsScript.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000022 /* PtsScript.cpp */; };
+		A1E300000000000000000017 /* PtsEngine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000016 /* PtsEngine.cpp */; };
+		A1E30000000000000000001B /* PtsModifierUse.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000001A /* PtsModifierUse.cpp */; };
+		A1E30000000000000000001F /* PtsParagraphSettings.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000001E /* PtsParagraphSettings.cpp */; };
+		8856767F1611BB0900E8AA0F /* PtsServiceProvider.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 885676791611BB0900E8AA0F /* PtsServiceProvider.cpp */; };
+		885676801611BB0900E8AA0F /* PtsParagraphComposer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 885676781611BB0900E8AA0F /* PtsParagraphComposer.cpp */; };
+		A1E300000000000000000004 /* PtsText.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000002 /* PtsText.cpp */; };
+		A1E300000000000000000008 /* PtsLineBreaker.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000006 /* PtsLineBreaker.cpp */; };
+		A1E30000000000000000000C /* PtsLineFitter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000000A /* PtsLineFitter.cpp */; };
+		A1E300000000000000000010 /* PtsLog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000000E /* PtsLog.cpp */; };
+		A1E300000000000000000014 /* PtsSolver.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000012 /* PtsSolver.cpp */; };
+		A1E3000000000000000000F3 /* PtsUnicode.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F1 /* PtsUnicode.cpp */; };
+		A1E3000000000000000000F7 /* PtsArabic.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F5 /* PtsArabic.cpp */; };
+		A1E3000000000000000000FB /* PtsShaper.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F9 /* PtsShaper.cpp */; };
+		A1E3000000000000000000FF /* PtsWaxLog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000FD /* PtsWaxLog.cpp */; };
+		A1E300000000000000000103 /* PtsFast.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000101 /* PtsFast.cpp */; };
+		A1E300000000000000000042 /* PtsStackView.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000040 /* PtsStackView.cpp */; };
+		A1E300000000000000000046 /* PtsStyleDialog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000044 /* PtsStyleDialog.cpp */; };
+		A1E300000000000000000049 /* PtsActionComponent.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000047 /* PtsActionComponent.cpp */; };
+		A1E30000000000000000004C /* PtsEditBox.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000004A /* PtsEditBox.cpp */; };
+		A1E30000000000000000003E /* PtsStackEditor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000003C /* PtsStackEditor.cpp */; };
+		A1E300000000000000000032 /* PtsModifiersAttr.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000030 /* PtsModifiersAttr.cpp */; };
+		A1E300000000000000000036 /* PtsDocResponder.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000034 /* PtsDocResponder.cpp */; };
+		A1E30000000000000000003A /* PtsPanel.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000038 /* PtsPanel.cpp */; };
+		A1E30000000000000000002A /* PtsJson.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000028 /* PtsJson.cpp */; };
+		A1E30000000000000000002E /* PtsReplay.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000002C /* PtsReplay.cpp */; };
+		A1E300000000000000000024 /* PtsScript.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000022 /* PtsScript.cpp */; };
+		A1E300000000000000000018 /* PtsEngine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000016 /* PtsEngine.cpp */; };
+		A1E30000000000000000001C /* PtsModifierUse.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000001A /* PtsModifierUse.cpp */; };
+		A1E300000000000000000020 /* PtsParagraphSettings.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000001E /* PtsParagraphSettings.cpp */; };
+		885676811611BB0900E8AA0F /* PtsServiceProvider.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 885676791611BB0900E8AA0F /* PtsServiceProvider.cpp */; };
+		885676891611BB2700E8AA0F /* PtsID.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 885676821611BB2700E8AA0F /* PtsID.cpp */; };
+		8856768A1611BB2700E8AA0F /* PtsNoStrip.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 885676841611BB2700E8AA0F /* PtsNoStrip.cpp */; };
+		8856768B1611BB2700E8AA0F /* PtsID.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 885676821611BB2700E8AA0F /* PtsID.cpp */; };
+		8856768C1611BB2700E8AA0F /* PtsNoStrip.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 885676841611BB2700E8AA0F /* PtsNoStrip.cpp */; };
+		885676901611BB4400E8AA0F /* Pts.fr in Sources */ = {isa = PBXBuildFile; fileRef = 8856768D1611BB4400E8AA0F /* Pts.fr */; };
+		885676911611BB4400E8AA0F /* Pts.fr in Sources */ = {isa = PBXBuildFile; fileRef = 8856768D1611BB4400E8AA0F /* Pts.fr */; };
+		885676D51611BDCA00E8AA0F /* InDesignModelAndUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 885676D41611BDCA00E8AA0F /* InDesignModelAndUI.framework */; };
+		887892861611CF0C009F04E8 /* InDesignModelAndUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 887892831611CEE1009F04E8 /* InDesignModelAndUI.framework */; };
+		F9570DDB15C9345500C95573 /* SDKPlugInEntrypoint.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4B05F2B1088410B400D809E1 /* SDKPlugInEntrypoint.cpp */; };
+		F9570DF015C9345800C95573 /* SDKPlugInEntrypoint.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4B05F2B1088410B400D809E1 /* SDKPlugInEntrypoint.cpp */; };
+		F9570E1215C9350900C95573 /* libPublicPlugIn.a in Frameworks */ = {isa = PBXBuildFile; fileRef = F9570E1015C9350200C95573 /* libPublicPlugIn.a */; };
+		F9570E1415C9350E00C95573 /* libPublicPlugIn.a in Frameworks */ = {isa = PBXBuildFile; fileRef = F9570E0E15C9350200C95573 /* libPublicPlugIn.a */; };
+ /* End PBXBuildFile section */
+
+ /* Begin PBXBuildRule section */
+		F9570DE315C9345500C95573 /* PBXBuildRule */ = {
+			isa = PBXBuildRule;
+			compilerSpec = com.apple.compilers.proxy.script;
+			filePatterns = "*.fr";
+ 			runOncePerArchitecture = 0;
+			fileType = pattern.proxy;
+			isEditable = 1;
+			outputFiles = (
+				"$(REZ_COLLECTOR_DIR)/$(INPUT_FILE_NAME).rsrc",
+			);
+			script = "$ID_SDK_ROOT/devtools/bin/odfrc-cmd -d DEBUG $ODFRC_ADDITIONAL_FLAGS -o \"$REZ_COLLECTOR_DIR/$INPUT_FILE_NAME.rsrc\" \"$INPUT_FILE_PATH\"";
+		};
+		F9570DF815C9345800C95573 /* PBXBuildRule */ = {
+			isa = PBXBuildRule;
+			compilerSpec = com.apple.compilers.proxy.script;
+			filePatterns = "*.fr";
+ 			runOncePerArchitecture = 0;
+			fileType = pattern.proxy;
+			isEditable = 1;
+			outputFiles = (
+				"$(REZ_COLLECTOR_DIR)/$(INPUT_FILE_NAME).rsrc",
+			);
+			script = "$ID_SDK_ROOT/devtools/bin/odfrc-cmd -d RELEASE $ODFRC_ADDITIONAL_FLAGS -o \"$REZ_COLLECTOR_DIR/$INPUT_FILE_NAME.rsrc\" \"$INPUT_FILE_PATH\"";
+		};
+ /* End PBXBuildRule section */
+
+ /* Begin PBXFileReference section */
+		2AE73C6C094F86B400AA5929 /* _shared_build_settings/common_debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = text.xcconfig; path = ../../sdk/build/mac/prj/_shared_build_settings/common_debug.xcconfig; sourceTree = "<group>"; };
+		2AE73C6D094F86B400AA5929 /* _shared_build_settings/common_release.xcconfig */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = text.xcconfig; path = ../../sdk/build/mac/prj/_shared_build_settings/common_release.xcconfig; sourceTree = "<group>"; };
+		3227F84A175DF33800A71E17 /* Pts_enUS.fr */ = {isa = PBXFileReference; lastKnownFileType = text; name = Pts_enUS.fr; path = ../../source/Pts_enUS.fr; sourceTree = "<group>"; };
+		4B05F2B1088410B400D809E1 /* SDKPlugInEntrypoint.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = SDKPlugInEntrypoint.cpp; path = ../../sdk/source/sdksamples/common/SDKPlugInEntrypoint.cpp; sourceTree = SOURCE_ROOT; };
+		7735559F120251D900E6FC19 /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = Info.plist; sourceTree = SOURCE_ROOT; };
+		7FE5845A08AD6DB8007DB654 /* PTS.xcconfig */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = text.xcconfig; path = PTS.xcconfig; sourceTree = SOURCE_ROOT; };
+		885676781611BB0900E8AA0F /* PtsParagraphComposer.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsParagraphComposer.cpp; path = ../../source/PtsParagraphComposer.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000001 /* PtsText.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsText.h; path = ../../source/PtsText.h; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000002 /* PtsText.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsText.cpp; path = ../../source/PtsText.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000005 /* PtsLineBreaker.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsLineBreaker.h; path = ../../source/PtsLineBreaker.h; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000006 /* PtsLineBreaker.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsLineBreaker.cpp; path = ../../source/PtsLineBreaker.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000009 /* PtsLineFitter.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsLineFitter.h; path = ../../source/PtsLineFitter.h; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000000A /* PtsLineFitter.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsLineFitter.cpp; path = ../../source/PtsLineFitter.cpp; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000000D /* PtsLog.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsLog.h; path = ../../source/PtsLog.h; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000000E /* PtsLog.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsLog.cpp; path = ../../source/PtsLog.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000011 /* PtsSolver.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsSolver.h; path = ../../source/PtsSolver.h; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000012 /* PtsSolver.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsSolver.cpp; path = ../../source/PtsSolver.cpp; sourceTree = SOURCE_ROOT; };
+		A1E3000000000000000000F0 /* PtsUnicode.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsUnicode.h; path = ../../source/PtsUnicode.h; sourceTree = SOURCE_ROOT; };
+		A1E3000000000000000000F1 /* PtsUnicode.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsUnicode.cpp; path = ../../source/PtsUnicode.cpp; sourceTree = SOURCE_ROOT; };
+		A1E3000000000000000000F4 /* PtsArabic.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsArabic.h; path = ../../source/PtsArabic.h; sourceTree = SOURCE_ROOT; };
+		A1E3000000000000000000F5 /* PtsArabic.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsArabic.cpp; path = ../../source/PtsArabic.cpp; sourceTree = SOURCE_ROOT; };
+		A1E3000000000000000000F8 /* PtsShaper.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsShaper.h; path = ../../source/PtsShaper.h; sourceTree = SOURCE_ROOT; };
+		A1E3000000000000000000F9 /* PtsShaper.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsShaper.cpp; path = ../../source/PtsShaper.cpp; sourceTree = SOURCE_ROOT; };
+		A1E3000000000000000000FC /* PtsWaxLog.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsWaxLog.h; path = ../../source/PtsWaxLog.h; sourceTree = SOURCE_ROOT; };
+		A1E3000000000000000000FD /* PtsWaxLog.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsWaxLog.cpp; path = ../../source/PtsWaxLog.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000100 /* PtsFast.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsFast.h; path = ../../source/PtsFast.h; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000101 /* PtsFast.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsFast.cpp; path = ../../source/PtsFast.cpp; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000003F /* PtsStackView.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsStackView.h; path = ../../source/PtsStackView.h; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000040 /* PtsStackView.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsStackView.cpp; path = ../../source/PtsStackView.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000044 /* PtsStyleDialog.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsStyleDialog.cpp; path = ../../source/PtsStyleDialog.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000047 /* PtsActionComponent.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsActionComponent.cpp; path = ../../source/PtsActionComponent.cpp; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000004A /* PtsEditBox.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsEditBox.cpp; path = ../../source/PtsEditBox.cpp; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000003B /* PtsStackEditor.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsStackEditor.h; path = ../../source/PtsStackEditor.h; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000003C /* PtsStackEditor.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsStackEditor.cpp; path = ../../source/PtsStackEditor.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000030 /* PtsModifiersAttr.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsModifiersAttr.cpp; path = ../../source/PtsModifiersAttr.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000034 /* PtsDocResponder.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsDocResponder.cpp; path = ../../source/PtsDocResponder.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000038 /* PtsPanel.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsPanel.cpp; path = ../../source/PtsPanel.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000027 /* PtsJson.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsJson.h; path = ../../source/PtsJson.h; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000028 /* PtsJson.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsJson.cpp; path = ../../source/PtsJson.cpp; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000002B /* PtsReplay.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsReplay.h; path = ../../source/PtsReplay.h; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000002C /* PtsReplay.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsReplay.cpp; path = ../../source/PtsReplay.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000021 /* PtsScript.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsScript.h; path = ../../source/PtsScript.h; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000022 /* PtsScript.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsScript.cpp; path = ../../source/PtsScript.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000015 /* PtsEngine.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsEngine.h; path = ../../source/PtsEngine.h; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000016 /* PtsEngine.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsEngine.cpp; path = ../../source/PtsEngine.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000019 /* PtsModifierUse.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsModifierUse.h; path = ../../source/PtsModifierUse.h; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000001A /* PtsModifierUse.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsModifierUse.cpp; path = ../../source/PtsModifierUse.cpp; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000001D /* PtsParagraphSettings.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsParagraphSettings.h; path = ../../source/PtsParagraphSettings.h; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000001E /* PtsParagraphSettings.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsParagraphSettings.cpp; path = ../../source/PtsParagraphSettings.cpp; sourceTree = SOURCE_ROOT; };
+		885676791611BB0900E8AA0F /* PtsServiceProvider.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsServiceProvider.cpp; path = ../../source/PtsServiceProvider.cpp; sourceTree = SOURCE_ROOT; };
+		885676821611BB2700E8AA0F /* PtsID.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsID.cpp; path = ../../source/PtsID.cpp; sourceTree = SOURCE_ROOT; };
+		885676831611BB2700E8AA0F /* PtsID.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsID.h; path = ../../source/PtsID.h; sourceTree = SOURCE_ROOT; };
+		885676841611BB2700E8AA0F /* PtsNoStrip.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsNoStrip.cpp; path = ../../source/PtsNoStrip.cpp; sourceTree = SOURCE_ROOT; };
+		8856768D1611BB4400E8AA0F /* Pts.fr */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; name = Pts.fr; path = ../../source/Pts.fr; sourceTree = SOURCE_ROOT; };
+		885676D41611BDCA00E8AA0F /* InDesignModelAndUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = InDesignModelAndUI.framework; path = ../../sdk/build/mac/release_cocoa64/packagefolder/contents/macos/InDesignModelAndUI.framework; sourceTree = SOURCE_ROOT; };
+		885676DC1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; path = ../../sdk/build/mac/prj/_shared_build_settings/cocoa_ui_debug.xcconfig; sourceTree = "<group>"; };
+		885676DD1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_release.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; path = ../../sdk/build/mac/prj/_shared_build_settings/cocoa_ui_release.xcconfig; sourceTree = "<group>"; };
+		885676DE1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_x64_debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; path = ../../sdk/build/mac/prj/_shared_build_settings/cocoa_ui_x64_debug.xcconfig; sourceTree = "<group>"; };
+		885676DF1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_x64_release.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; path = ../../sdk/build/mac/prj/_shared_build_settings/cocoa_ui_x64_release.xcconfig; sourceTree = "<group>"; };
+		887892831611CEE1009F04E8 /* InDesignModelAndUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = InDesignModelAndUI.framework; path = ../../sdk/build/mac/debug_cocoa64/packagefolder/contents/macos/InDesignModelAndUI.framework; sourceTree = SOURCE_ROOT; };
+		F9570E0E15C9350200C95573 /* libPublicPlugIn.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libPublicPlugIn.a; path = ../../sdk/build/mac/debug_cocoa64/packagefolder/contents/macos/libs/libPublicPlugIn.a; sourceTree = SOURCE_ROOT; };
+		F9570E1015C9350200C95573 /* libPublicPlugIn.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libPublicPlugIn.a; path = ../../sdk/build/mac/release_cocoa64/packagefolder/contents/macos/libs/libPublicPlugIn.a; sourceTree = SOURCE_ROOT; };
+ /* End PBXFileReference section */
+
+ /* Begin PBXFrameworksBuildPhase section */
+		F9570DDF15C9345500C95573 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F9570E1415C9350E00C95573 /* libPublicPlugIn.a in Frameworks */,
+				887892861611CF0C009F04E8 /* InDesignModelAndUI.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F9570DF415C9345800C95573 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F9570E1215C9350900C95573 /* libPublicPlugIn.a in Frameworks */,
+				885676D51611BDCA00E8AA0F /* InDesignModelAndUI.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+ /* End PBXFrameworksBuildPhase section */
+
+ /* Begin PBXGroup section */
+		4B05F28C088410AB00D809E1 = {
+			isa = PBXGroup;
+			children = (
+				4B05F2A6088410AB00D809E1 /* Source */,
+				4B05F2B2088410B400D809E1 /* Resources */,
+				7F52248408AFCE1F00139994 /* xcconfig */,
+				F9570E0415C9350200C95573 /* InDesign Libraries */,
+				7735559F120251D900E6FC19 /* Info.plist */,
+			);
+			sourceTree = "<group>";
+		};
+		4B05F2A6088410AB00D809E1 /* Source */ = {
+			isa = PBXGroup;
+			children = (
+				885676781611BB0900E8AA0F /* PtsParagraphComposer.cpp */,
+				A1E300000000000000000001 /* PtsText.h */,
+				A1E300000000000000000002 /* PtsText.cpp */,
+				A1E300000000000000000005 /* PtsLineBreaker.h */,
+				A1E300000000000000000006 /* PtsLineBreaker.cpp */,
+				A1E300000000000000000009 /* PtsLineFitter.h */,
+				A1E30000000000000000000A /* PtsLineFitter.cpp */,
+				A1E30000000000000000000D /* PtsLog.h */,
+				A1E30000000000000000000E /* PtsLog.cpp */,
+				A1E300000000000000000011 /* PtsSolver.h */,
+				A1E300000000000000000012 /* PtsSolver.cpp */,
+				A1E3000000000000000000F0 /* PtsUnicode.h */,
+				A1E3000000000000000000F1 /* PtsUnicode.cpp */,
+				A1E3000000000000000000F4 /* PtsArabic.h */,
+				A1E3000000000000000000F5 /* PtsArabic.cpp */,
+				A1E3000000000000000000F8 /* PtsShaper.h */,
+				A1E3000000000000000000F9 /* PtsShaper.cpp */,
+				A1E3000000000000000000FC /* PtsWaxLog.h */,
+				A1E3000000000000000000FD /* PtsWaxLog.cpp */,
+				A1E300000000000000000100 /* PtsFast.h */,
+				A1E300000000000000000101 /* PtsFast.cpp */,
+				A1E30000000000000000003F /* PtsStackView.h */,
+				A1E300000000000000000040 /* PtsStackView.cpp */,
+				A1E300000000000000000044 /* PtsStyleDialog.cpp */,
+				A1E300000000000000000047 /* PtsActionComponent.cpp */,
+				A1E30000000000000000004A /* PtsEditBox.cpp */,
+				A1E30000000000000000003B /* PtsStackEditor.h */,
+				A1E30000000000000000003C /* PtsStackEditor.cpp */,
+				A1E300000000000000000030 /* PtsModifiersAttr.cpp */,
+				A1E300000000000000000034 /* PtsDocResponder.cpp */,
+				A1E300000000000000000038 /* PtsPanel.cpp */,
+				A1E300000000000000000027 /* PtsJson.h */,
+				A1E300000000000000000028 /* PtsJson.cpp */,
+				A1E30000000000000000002B /* PtsReplay.h */,
+				A1E30000000000000000002C /* PtsReplay.cpp */,
+				A1E300000000000000000021 /* PtsScript.h */,
+				A1E300000000000000000022 /* PtsScript.cpp */,
+				A1E300000000000000000015 /* PtsEngine.h */,
+				A1E300000000000000000016 /* PtsEngine.cpp */,
+				A1E300000000000000000019 /* PtsModifierUse.h */,
+				A1E30000000000000000001A /* PtsModifierUse.cpp */,
+				A1E30000000000000000001D /* PtsParagraphSettings.h */,
+				A1E30000000000000000001E /* PtsParagraphSettings.cpp */,
+				885676791611BB0900E8AA0F /* PtsServiceProvider.cpp */,
+				4B05F2AD088410B200D809E1 /* Plugin */,
+			);
+			name = Source;
+			sourceTree = "<group>";
+		};
+		4B05F2AD088410B200D809E1 /* Plugin */ = {
+			isa = PBXGroup;
+			children = (
+				885676821611BB2700E8AA0F /* PtsID.cpp */,
+				885676831611BB2700E8AA0F /* PtsID.h */,
+				885676841611BB2700E8AA0F /* PtsNoStrip.cpp */,
+				4B05F2B1088410B400D809E1 /* SDKPlugInEntrypoint.cpp */,
+			);
+			name = Plugin;
+			sourceTree = "<group>";
+		};
+		4B05F2B2088410B400D809E1 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				3227F84A175DF33800A71E17 /* Pts_enUS.fr */,
+				8856768D1611BB4400E8AA0F /* Pts.fr */,
+			);
+			name = Resources;
+			sourceTree = "<group>";
+		};
+		7F52248408AFCE1F00139994 /* xcconfig */ = {
+			isa = PBXGroup;
+			children = (
+				885676DC1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_debug.xcconfig */,
+				885676DD1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_release.xcconfig */,
+				885676DE1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_x64_debug.xcconfig */,
+				885676DF1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_x64_release.xcconfig */,
+				2AE73C6C094F86B400AA5929 /* _shared_build_settings/common_debug.xcconfig */,
+				2AE73C6D094F86B400AA5929 /* _shared_build_settings/common_release.xcconfig */,
+				7FE5845A08AD6DB8007DB654 /* PTS.xcconfig */,
+			);
+			name = xcconfig;
+			sourceTree = "<group>";
+		};
+		F9570E0415C9350200C95573 /* InDesign Libraries */ = {
+			isa = PBXGroup;
+			children = (
+				F9570E0B15C9350200C95573 /* For Cocoa64 */,
+			);
+			name = "InDesign Libraries";
+			sourceTree = "<group>";
+		};
+		F9570E0B15C9350200C95573 /* For Cocoa64 */ = {
+			isa = PBXGroup;
+			children = (
+				885676D41611BDCA00E8AA0F /* InDesignModelAndUI.framework */,
+				F9570E1015C9350200C95573 /* libPublicPlugIn.a */,
+				F9570E0C15C9350200C95573 /* Debug */,
+			);
+			name = "For Cocoa64";
+			sourceTree = "<group>";
+		};
+		F9570E0C15C9350200C95573 /* Debug */ = {
+			isa = PBXGroup;
+			children = (
+				887892831611CEE1009F04E8 /* InDesignModelAndUI.framework */,
+				F9570E0E15C9350200C95573 /* libPublicPlugIn.a */,
+			);
+			name = Debug;
+			sourceTree = "<group>";
+		};
+ /* End PBXGroup section */
+
+ /* Begin PBXNativeTarget section */
+		F9570DD315C9345500C95573 /* Debug_Cocoa64 */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F9570DE415C9345500C95573 /* Build configuration list for PBXNativeTarget "Debug_Cocoa64" */;
+			buildPhases = (
+				A1E300000000000000000025 /* Build QuickJS, copy modifier files */,
+				F9570DD415C9345500C95573 /* Sources */,
+				F9570DDF15C9345500C95573 /* Frameworks */,
+				F9570DE115C9345500C95573 /* Resources */,
+				F9570DE215C9345500C95573 /* ShellScript */,
+			);
+			buildRules = (
+				F9570DE315C9345500C95573 /* PBXBuildRule */,
+			);
+			dependencies = (
+			);
+			name = Debug_Cocoa64;
+			productName = Debug;
+			productType = "com.apple.product-type.framework";
+		};
+		F9570DE815C9345800C95573 /* Release_Cocoa64 */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F9570DF915C9345800C95573 /* Build configuration list for PBXNativeTarget "Release_Cocoa64" */;
+			buildPhases = (
+				A1E300000000000000000026 /* Build QuickJS, copy modifier files */,
+				F9570DE915C9345800C95573 /* Sources */,
+				F9570DF415C9345800C95573 /* Frameworks */,
+				F9570DF615C9345800C95573 /* Resources */,
+				F9570DF715C9345800C95573 /* ShellScript */,
+			);
+			buildRules = (
+				F9570DF815C9345800C95573 /* PBXBuildRule */,
+			);
+			dependencies = (
+			);
+			name = Release_Cocoa64;
+			productName = Release;
+			productType = "com.apple.product-type.framework";
+		};
+ /* End PBXNativeTarget section */
+
+ /* Begin PBXProject section */
+		4B05F28E088410AB00D809E1 /* Project object */ = {
+			isa = PBXProject;
+			buildConfigurationList = 4B05F28F088410AB00D809E1 /* Build configuration list for PBXProject "PTS" */;
+			compatibilityVersion = "Xcode 3.2";
+			developmentRegion = English;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				English,
+				Japanese,
+				French,
+				German,
+			);
+			mainGroup = 4B05F28C088410AB00D809E1;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F9570DD315C9345500C95573 /* Debug_Cocoa64 */,
+				F9570DE815C9345800C95573 /* Release_Cocoa64 */,
+			);
+		};
+ /* End PBXProject section */
+
+ /* Begin PBXResourcesBuildPhase section */
+		F9570DE115C9345500C95573 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F9570DF615C9345800C95573 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+ /* End PBXResourcesBuildPhase section */
+
+ /* Begin PBXShellScriptBuildPhase section */
+		A1E300000000000000000025 /* Build QuickJS, copy modifier files */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Build QuickJS, copy modifier files";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$PROJECT_DIR/prebuild.sh\"";
+		};
+		A1E300000000000000000026 /* Build QuickJS, copy modifier files */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Build QuickJS, copy modifier files";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$PROJECT_DIR/prebuild.sh\"";
+		};
+		F9570DE215C9345500C95573 /* ShellScript */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				$REZ_COLLECTOR_DIR/frFilePath,
+			);
+			outputPaths = (
+				$REZ_COLLECTOR_DIR/resourcesCopied.txt,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$ID_SDK_ROOT/build/mac/packagescripts/copyResources.sh\"";
+		};
+		F9570DF715C9345800C95573 /* ShellScript */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				$REZ_COLLECTOR_DIR/frFilePath,
+			);
+			outputPaths = (
+				$REZ_COLLECTOR_DIR/resourcesCopied.txt,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$ID_SDK_ROOT/build/mac/packagescripts/copyResources.sh\"";
+		};
+ /* End PBXShellScriptBuildPhase section */
+
+ /* Begin PBXSourcesBuildPhase section */
+		F9570DD415C9345500C95573 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F9570DDB15C9345500C95573 /* SDKPlugInEntrypoint.cpp in Sources */,
+				8856767E1611BB0900E8AA0F /* PtsParagraphComposer.cpp in Sources */,
+				A1E300000000000000000003 /* PtsText.cpp in Sources */,
+				A1E300000000000000000007 /* PtsLineBreaker.cpp in Sources */,
+				A1E30000000000000000000B /* PtsLineFitter.cpp in Sources */,
+				A1E30000000000000000000F /* PtsLog.cpp in Sources */,
+				A1E300000000000000000013 /* PtsSolver.cpp in Sources */,
+				A1E3000000000000000000F2 /* PtsUnicode.cpp in Sources */,
+				A1E3000000000000000000F6 /* PtsArabic.cpp in Sources */,
+				A1E3000000000000000000FA /* PtsShaper.cpp in Sources */,
+				A1E3000000000000000000FE /* PtsWaxLog.cpp in Sources */,
+				A1E300000000000000000102 /* PtsFast.cpp in Sources */,
+				A1E300000000000000000041 /* PtsStackView.cpp in Sources */,
+				A1E300000000000000000045 /* PtsStyleDialog.cpp in Sources */,
+				A1E300000000000000000048 /* PtsActionComponent.cpp in Sources */,
+				A1E30000000000000000004B /* PtsEditBox.cpp in Sources */,
+				A1E30000000000000000003D /* PtsStackEditor.cpp in Sources */,
+				A1E300000000000000000031 /* PtsModifiersAttr.cpp in Sources */,
+				A1E300000000000000000035 /* PtsDocResponder.cpp in Sources */,
+				A1E300000000000000000039 /* PtsPanel.cpp in Sources */,
+				A1E300000000000000000029 /* PtsJson.cpp in Sources */,
+				A1E30000000000000000002D /* PtsReplay.cpp in Sources */,
+				A1E300000000000000000023 /* PtsScript.cpp in Sources */,
+				A1E300000000000000000017 /* PtsEngine.cpp in Sources */,
+				A1E30000000000000000001B /* PtsModifierUse.cpp in Sources */,
+				A1E30000000000000000001F /* PtsParagraphSettings.cpp in Sources */,
+				8856767F1611BB0900E8AA0F /* PtsServiceProvider.cpp in Sources */,
+				885676891611BB2700E8AA0F /* PtsID.cpp in Sources */,
+				8856768A1611BB2700E8AA0F /* PtsNoStrip.cpp in Sources */,
+				885676901611BB4400E8AA0F /* Pts.fr in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F9570DE915C9345800C95573 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F9570DF015C9345800C95573 /* SDKPlugInEntrypoint.cpp in Sources */,
+				885676801611BB0900E8AA0F /* PtsParagraphComposer.cpp in Sources */,
+				A1E300000000000000000004 /* PtsText.cpp in Sources */,
+				A1E300000000000000000008 /* PtsLineBreaker.cpp in Sources */,
+				A1E30000000000000000000C /* PtsLineFitter.cpp in Sources */,
+				A1E300000000000000000010 /* PtsLog.cpp in Sources */,
+				A1E300000000000000000014 /* PtsSolver.cpp in Sources */,
+				A1E3000000000000000000F3 /* PtsUnicode.cpp in Sources */,
+				A1E3000000000000000000F7 /* PtsArabic.cpp in Sources */,
+				A1E3000000000000000000FB /* PtsShaper.cpp in Sources */,
+				A1E3000000000000000000FF /* PtsWaxLog.cpp in Sources */,
+				A1E300000000000000000103 /* PtsFast.cpp in Sources */,
+				A1E300000000000000000042 /* PtsStackView.cpp in Sources */,
+				A1E300000000000000000046 /* PtsStyleDialog.cpp in Sources */,
+				A1E300000000000000000049 /* PtsActionComponent.cpp in Sources */,
+				A1E30000000000000000004C /* PtsEditBox.cpp in Sources */,
+				A1E30000000000000000003E /* PtsStackEditor.cpp in Sources */,
+				A1E300000000000000000032 /* PtsModifiersAttr.cpp in Sources */,
+				A1E300000000000000000036 /* PtsDocResponder.cpp in Sources */,
+				A1E30000000000000000003A /* PtsPanel.cpp in Sources */,
+				A1E30000000000000000002A /* PtsJson.cpp in Sources */,
+				A1E30000000000000000002E /* PtsReplay.cpp in Sources */,
+				A1E300000000000000000024 /* PtsScript.cpp in Sources */,
+				A1E300000000000000000018 /* PtsEngine.cpp in Sources */,
+				A1E30000000000000000001C /* PtsModifierUse.cpp in Sources */,
+				A1E300000000000000000020 /* PtsParagraphSettings.cpp in Sources */,
+				885676811611BB0900E8AA0F /* PtsServiceProvider.cpp in Sources */,
+				8856768B1611BB2700E8AA0F /* PtsID.cpp in Sources */,
+				8856768C1611BB2700E8AA0F /* PtsNoStrip.cpp in Sources */,
+				885676911611BB4400E8AA0F /* Pts.fr in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+ /* End PBXSourcesBuildPhase section */
+
+ /* Begin XCBuildConfiguration section */
+		4B05F290088410AB00D809E1 /* Default */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7FE5845A08AD6DB8007DB654 /* PTS.xcconfig */;
+			buildSettings = {
+                CODE_SIGN_IDENTITY=""; 
+				HEADER_SEARCH_PATHS = (
+					"$(HEADER_SEARCH_PATHS)",
+					$ID_SDK_ROOT/source/public/interfaces/tables,
+					$ID_SDK_ROOT/source/public/components/widgetbin/includes,
+					$ID_SDK_ROOT/source/public/interfaces/workgroup,
+					$ID_SDK_ROOT/source/public/interfaces/interactive,
+					$ID_SDK_ROOT/source/public/interfaces/interactive/ui,
+					$ID_SDK_ROOT/source/public/interfaces/colormgmt,
+					$ID_SDK_ROOT/source/public/interfaces/incopy,
+					$ID_SDK_ROOT/source/public/interfaces/cjk,
+					$ID_SDK_ROOT/source/public/facades/graphics,
+					$ID_SDK_ROOT/source/public/facades/text,
+					$ID_SDK_ROOT/source/public/facades/layout,
+					$ID_SDK_ROOT/source/public/components/publiclib/plugins,
+					$ID_SDK_ROOT/source/public/components/publiclib/files,
+					$ID_SDK_ROOT/source/public/components/publiclib/objectmodel,
+					$ID_SDK_ROOT/source/sdksamples/common,
+					$ID_SDK_ROOT/external/afl/includes,
+					$ID_SDK_ROOT/external/WRServices/Public/Includes,
+					$ID_SDK_ROOT/external/Harfbuzz/include,
+					"$(PROJECT_DIR)/../quickjs/include",
+				);
+				INFOPLIST_FILE = "$(PROJECT_DIR)/Info.plist";
+				INFOPLIST_PREPROCESS = YES;
+				PLC_OUTPUT_TYPE = InDa;
+				PRODUCT_NAME = PTS;
+			};
+			name = Default;
+		};
+		F9570DE515C9345500C95573 /* Default */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 885676DE1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_x64_debug.xcconfig */;
+			buildSettings = {
+                CODE_SIGN_IDENTITY=""; 
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"$(ID_SDK_ROOT)/build/mac/debug_cocoa64/packagefolder/contents/macos\"",
+				);
+				OTHER_LDFLAGS = "$(inherited) \"$(PROJECT_DIR)/../quickjs/libquickjs.a\" -licucore";
+				WARNING_CFLAGS = "$(inherited) -Wno-enum-float-conversion";
+			};
+			name = Default;
+		};
+		F9570DFA15C9345800C95573 /* Default */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 885676DF1611BEAE00E8AA0F /* _shared_build_settings/cocoa_ui_x64_release.xcconfig */;
+			buildSettings = {
+                CODE_SIGN_IDENTITY=""; 
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"$(ID_SDK_ROOT)/build/mac/release_cocoa64/packagefolder/contents/macos\"",
+				);
+				OTHER_LDFLAGS = "$(inherited) \"$(PROJECT_DIR)/../quickjs/libquickjs.a\" -licucore";
+				WARNING_CFLAGS = "$(inherited) -Wno-enum-float-conversion";
+			};
+			name = Default;
+		};
+ /* End XCBuildConfiguration section */
+
+ /* Begin XCConfigurationList section */
+		4B05F28F088410AB00D809E1 /* Build configuration list for PBXProject "PTS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4B05F290088410AB00D809E1 /* Default */,
+			);
+			defaultConfigurationIsVisible = 1;
+			defaultConfigurationName = Default;
+		};
+		F9570DE415C9345500C95573 /* Build configuration list for PBXNativeTarget "Debug_Cocoa64" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F9570DE515C9345500C95573 /* Default */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Default;
+		};
+		F9570DF915C9345800C95573 /* Build configuration list for PBXNativeTarget "Release_Cocoa64" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F9570DFA15C9345800C95573 /* Default */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Default;
+		};
+ /* End XCConfigurationList section */
+	};
+	rootObject = 4B05F28E088410AB00D809E1 /* Project object */;
+ }
+ 

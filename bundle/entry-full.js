@@ -1,4 +1,4 @@
-// What untext.mjs exports: entry.js's, and the shaper and bidi made with the
+// What pts.mjs exports: entry.js's, and the shaper and bidi made with the
 // harfbuzzjs and bidi-js bundled with it, ready to pass to compose().
 
 import * as hb from "harfbuzzjs";

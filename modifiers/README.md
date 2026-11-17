@@ -1,6 +1,8 @@
-# Untext — a custom (and customisable) paragraph composer for InDesign
+# Public Typesetting System — a custom (and customisable) paragraph composer for InDesign
 
-Untext is an InDesign plugin (+ a text engine in JS) that adds a new custom (and customisable) paragraph composer, making possible all kinds of crazy unconventional text alignment methods that would not be possible with basic InDesign paragraph options. Paragraphs can have "modifiers" that change how the text is aligned; i.e. how inter-word spaces are stretched, how they break and how they're (un)aligned. A basic example: a modifier can make every second line of text ragged left, and every other ragged right. Modifiers can be stacked on top of each other, for example, you can additionally have a modifier that always moves short (1-3 charachers long) words to the next line. 
+By Heikki Lotvonen.
+
+The Public Typesetting System (PTS) is an InDesign plugin (+ a text engine in JS) that adds a new custom (and customisable) paragraph composer, making possible all kinds of crazy unconventional text alignment methods that would not be possible with basic InDesign paragraph options. Paragraphs can have "modifiers" that change how the text is aligned; i.e. how inter-word spaces are stretched, how they break and how they're (un)aligned. A basic example: a modifier can make every second line of text ragged left, and every other ragged right. Modifiers can be stacked on top of each other, for example, you can additionally have a modifier that always moves short (1-3 charachers long) words to the next line. 
 
 In practise, a modifier is one javascript file that works for both InDesign and the browser. This is a guide for writing the modifiers. 
 
@@ -9,7 +11,7 @@ In practise, a modifier is one javascript file that works for both InDesign and 
 Save this as `last-right.js`:
 
 ```js
-import { applyLimits, isWordSpace } from "untext/util.js";
+import { applyLimits, isWordSpace } from "public-typesetting-system/util.js";
 
 // Justified, with each paragraph's last line flush right.
 export default {
@@ -36,7 +38,7 @@ export default {
 - `pins` holds the line's start at the left edge and its end at the right edge, so the spaces stretch to fill it: justified. Not on the last line, which gets no pins.
 - `align` places a line no pin holds: 0 is flush left, 0.5 centered, 1 flush right. Here that's the last line.
 
-**In InDesign:** put the file in `~/Library/Application Support/Untext/modifiers/`: **Open Modifiers Folder**, in the Untext panel's menu, opens it in the Finder. Untext makes that folder the first time InDesign starts with it. Restart InDesign, or choose **Reload Modifiers** from the Untext panel's menu, and "Last line right" is in the Add menu of the Untext panel (Window › Untext) and of Paragraph Style Options › Untext. After you change the file, Reload Modifiers again: text using it is set again with the change.
+**In InDesign:** put the file in `~/Library/Application Support/PTS/modifiers/`: **Open Modifiers Folder**, in the PTS panel's menu, opens it in the Finder. PTS makes that folder the first time InDesign starts with it. Restart InDesign, or choose **Reload Modifiers** from the PTS panel's menu, and "Last line right" is in the Add menu of the PTS panel (Window › PTS) and of Paragraph Style Options › PTS. After you change the file, Reload Modifiers again: text using it is set again with the change.
 
 **In the demo:** choose the file with **Your modifier files**, in the Modifier stack panel. It joins the stack, switched off; turn it on. Choosing the file again after a change loads it again.
 
@@ -44,15 +46,15 @@ export default {
 
 - Its default export is the modifier: an object with an `id`, and a `name` for menus (the id if left out), `params` and hooks. Every key but `id` is optional.
 - The `id` is how documents and paragraph styles refer to it, so keep it once you use it. It must not be one already taken: the built-in modifiers' ids (below), or another of your files'. Files load in file name order, and the first with an id keeps it.
-- It may import the built-in modules as `untext/<file>` and your other files in the same folder as `./<file>`, and nothing else: no packages, no URLs, no subfolders. In the demo, choose the files it imports along with it.
+- It may import the built-in modules as `public-typesetting-system/<file>` and your other files in the same folder as `./<file>`, and nothing else: no packages, no URLs, no subfolders. In the demo, choose the files it imports along with it.
 - A file with no default export isn't a modifier; it's for the others to import (shared helpers, a name, a table).
-- A file that can't load, whose default export isn't an object with an `id`, whose id is taken, or that has a hook Untext for InDesign doesn't call yet (`paragraphStart`, `fitsLine`) is left out, and the rest load. The demo says why under the file input; InDesign writes it to its log (below).
+- A file that can't load, whose default export isn't an object with an `id`, whose id is taken, or that has a hook PTS for InDesign doesn't call yet (`paragraphStart`, `fitsLine`) is left out, and the rest load. The demo says why under the file input; InDesign writes it to its log (below).
 
 The built-in ids: `center`, `justify`, `semi-justify`, `soft-justify`, `fuzzyD`, `swiss-rag`, `tex-justify`, `sentence-justify`, `alternate-justify`, `alternate-rag`, `short-last-right`; `space-axis`, `letter-axis`, `mesostic`; `continue-x`, `run-in`; `short-words`, `avoid-runts`, `supported-rag`; `cascade`, `pattern-size`; `tail-shift`; `direction`.
 
 ## Settings
 
-`params` declares the modifier's settings. The Untext panel, Paragraph Style Options and the demo make a field for each, and every hook gets their values as its last argument, with the defaults filled in.
+`params` declares the modifier's settings. The PTS panel, Paragraph Style Options and the demo make a field for each, and every hook gets their values as its last argument, with the defaults filled in.
 
 ```js
 params: {
@@ -74,16 +76,16 @@ In InDesign, a number outside `min` and `max` isn't taken, and a setting left at
 
 ## How a line is set
 
-Untext tries lines of different lengths for each line of a paragraph and keeps the best ones (one at a time, or the best set of breaks for the whole paragraph, as the paragraph's composer setting says). The modifiers describe each line, in their order in the stack:
+PTS tries lines of different lengths for each line of a paragraph and keeps the best ones (one at a time, or the best set of breaks for the whole paragraph, as the paragraph's composer setting says). The modifiers describe each line, in their order in the stack:
 
 1. **Glue:** how far each space may shrink and stretch. Asked once for each space in the paragraph, not for each line, so a space is the same on every line it's on. Without glue, every space stays at its desired width: ragged.
 2. **Rag:** for a ragged line, how much room it may or should leave at its end.
 3. **Align:** where the line sits if nothing holds it in place.
 4. **Pins:** points of the line held at an x, such as its start at the left edge and its end at the right. The spaces between two pins shrink or stretch to fit.
 
-Untext then works out the positions, and how bad the line is: its **cost** goes up the further its spaces stretch or shrink, and with ragged space left over. Pins that can't be met, with the spaces only able to go so far, are dropped, and the line costs a lot more. That's how semi-justify works: it pins both ends, and a line that can't be justified within the Justification settings stays ragged.
+PTS then works out the positions, and how bad the line is: its **cost** goes up the further its spaces stretch or shrink, and with ragged space left over. Pins that can't be met, with the spaces only able to go so far, are dropped, and the line costs a lot more. That's how semi-justify works: it pins both ends, and a line that can't be justified within the Justification settings stays ragged.
 
-Modifiers don't move glyphs themselves. Because they only describe the line, several of them combine: one sets how spaces stretch, another where lines sit, a third where they may break. And because they describe it in a form Untext can add up (a space's glue, a line's natural width and stretch, pins at an edge or on a space or letter), it works out what most lines cost from the paragraph's totals, without building them: only the lines kept are built.
+Modifiers don't move glyphs themselves. Because they only describe the line, several of them combine: one sets how spaces stretch, another where lines sit, a third where they may break. And because they describe it in a form PTS can add up (a space's glue, a line's natural width and stretch, pins at an edge or on a space or letter), it works out what most lines cost from the paragraph's totals, without building them: only the lines kept are built.
 
 ## Hooks
 
@@ -108,14 +110,14 @@ Each hook is called with what it's about, then `ctx` (below), then `params`. Imp
 
 When several modifiers have the same hook, each is called in stack order: `glue` hooks work on the same space, one after another; `rag` settings each override the one before's; `lineSpan` and `styleRuns` each get the one before's result; `lineEnd` and `paragraphEnd` results are merged.
 
-`glue`, `rag`, `align` and `pins` see only what Untext can work out without building the line: a space, or the line's widths and stretch. `lineEnd`, `placeLine`, `paragraphEnd` and `fitsLine` get the built line, with its items and expansions. A stack with `lineEnd` or `fitsLine` has every line it tries built, which is several times slower; so has a line with `lineStart` text.
+`glue`, `rag`, `align` and `pins` see only what PTS can work out without building the line: a space, or the line's widths and stretch. `lineEnd`, `placeLine`, `paragraphEnd` and `fitsLine` get the built line, with its items and expansions. A stack with `lineEnd` or `fitsLine` has every line it tries built, which is several times slower; so has a line with `lineStart` text.
 
 ### A space, for `glue`
 
 | Field | |
 | --- | --- |
 | `kind` | `"space"` (a run of word spaces), `"letter"` (letter spacing, between two letters), `"glyph"` (a glyph's own width, by glyph scaling or a width axis), `"kashida"` (Arabic's lengthened join, drawn as the font's tatweel, repeated; it stretches before word spaces) or `"indent"` (after `lineStart` text). `glue` may set a word space's kind to `"sentence"`, or another name of your own, for later modifiers to tell apart |
-| `char` | Where the space is in `ctx.text`: a word space's first space, a glyph's own character, letter spacing's or a kashida's letter after it. So `ctx.text.slice(0, space.char)` is the text before it. -1 when it's at Untext's own text (a hyphen) |
+| `char` | Where the space is in `ctx.text`: a word space's first space, a glyph's own character, letter spacing's or a kashida's letter after it. So `ctx.text.slice(0, space.char)` is the text before it. -1 when it's at PTS's own text (a hyphen) |
 | `natural` | Its width before it shrinks or stretches |
 | `shrink`, `stretch` | How much narrower or wider it may get, in points. 0 at first. `stretch` may be `Infinity`: such spaces take all the stretch their line needs, before any other, the lowest `priority` first |
 | `limits` | `{ shrink, stretch }`: what the Justification settings allow. `applyLimits(space)` copies them. A kashida's stretch is 0 unless the paragraph's settings turn kashida on; `glue` may give it one, as the Kashida modifier does |
@@ -155,7 +157,7 @@ The fields of a line tried, and:
 
 | Field | |
 | --- | --- |
-| `items` | The glyphs and spaces on the line, in order: `{ char, width, isSpace, x }`. `char` is the index in `ctx.text`, -1 for a hyphen or `lineStart` text Untext added. `x` is set once the line is worked out (in `lineEnd`, `placeLine` and `paragraphEnd`). `placeLine` may set `baselineShift`: points to draw the item up (positive) or down, as InDesign's Baseline Shift. It moves only where the item is drawn: the line keeps its breaks, positions and height, so a big shift can reach into the next line |
+| `items` | The glyphs and spaces on the line, in order: `{ char, width, isSpace, x }`. `char` is the index in `ctx.text`, -1 for a hyphen or `lineStart` text PTS added. `x` is set once the line is worked out (in `lineEnd`, `placeLine` and `paragraphEnd`). `placeLine` may set `baselineShift`: points to draw the item up (positive) or down, as InDesign's Baseline Shift. It moves only where the item is drawn: the line keeps its breaks, positions and height, so a big shift can reach into the next line |
 | `expansions` | Its spaces as `glue` left them, each with `after` and `count`: it follows `items[after]` and holds the `count` items after that (a word space's spaces, a glyph) |
 | `pins`, `cost`, `penalty`, `fitness` | Once worked out: the pins kept, how bad the line is, its break's penalty, and TeX's fitness class (0 tight, 1 decent, 2 loose, 3 very loose) |
 | `meta` | Notes for later hooks, such as `paragraphEnd`. The demo shows them over the line |
@@ -227,7 +229,7 @@ In the demo, a right-to-left paragraph (Arabic, Hebrew) reaches your hooks mirro
 
 Text in both directions in one paragraph (numbers or an English name in Arabic, an Arabic quote in English) reaches your hooks in logical order too, as if all of it ran the paragraph's way. The engine solves such a line in the order it reads on the page: a run in the other direction is turned around where it lies. So justification, alignment and pins come out as you set them, a pin on a word space or letter inside such a run included. Positions you read after the solve (`lineEnd`, `placeLine`, `paragraphEnd`) are where the items are on the page, so a run in the other direction reads right to left in them; those lines get `line.meta.reordered`. InDesign hands right-to-left paragraphs to its own composer, so there your hooks don't see them yet.
 
-`lineState` and `state` are how a modifier remembers something: there's no access to other lines, which aren't final while a line is tried, and no globals (below). Keep them plain data (numbers, strings, lists and objects of those); Untext saves them as JSON.
+`lineState` and `state` are how a modifier remembers something: there's no access to other lines, which aren't final while a line is tried, and no globals (below). Keep them plain data (numbers, strings, lists and objects of those); PTS saves them as JSON.
 
 ```js
 // Every other paragraph's lines flush right.
@@ -249,7 +251,7 @@ Name the keys after your modifier: every modifier's results are merged into the 
 
 ## util.js
 
-`import { applyLimits, isWordSpace } from "untext/util.js";`
+`import { applyLimits, isWordSpace } from "public-typesetting-system/util.js";`
 
 | Export | |
 | --- | --- |
@@ -268,7 +270,7 @@ Name the keys after your modifier: every modifier's results are merged into the 
 A built-in modifier is an object like yours, so you can import it and change part of it:
 
 ```js
-import semiJustify from "untext/semi-justify.js";
+import semiJustify from "public-typesetting-system/semi-justify.js";
 
 // Semi-justify, with the ragged lines centered.
 export default { ...semiJustify, id: "semi-center", name: "Semi justify, centered", align: () => 0.5 };
@@ -278,7 +280,7 @@ Or use it beside yours in the stack: put Justify first and your modifier after i
 
 ## Rules
 
-- **Same input, same output.** Untext calls hooks many times, in any order, for lines it may not keep, and again when the text is set again. No randomness, no clocks, no counters or caches kept between calls in the file. What carries over goes through `lineState` and `state`. A paragraph whose text, settings, start and `state` are as before may not be set again: its lines, and what its hooks returned, are kept from last time. In a frame without text wrap, one that only moved up or down is moved, unless a hook read or set `line.baseline`: so don't work out a line's position from anything else, such as `ctx.frame` and `ctx.lineIndex`. Likewise one that only got another index, after a paragraph was added or removed before it, keeps its lines, unless a hook read `ctx.paragraphIndex` or `line.paragraph`.
+- **Same input, same output.** PTS calls hooks many times, in any order, for lines it may not keep, and again when the text is set again. No randomness, no clocks, no counters or caches kept between calls in the file. What carries over goes through `lineState` and `state`. A paragraph whose text, settings, start and `state` are as before may not be set again: its lines, and what its hooks returned, are kept from last time. In a frame without text wrap, one that only moved up or down is moved, unless a hook read or set `line.baseline`: so don't work out a line's position from anything else, such as `ctx.frame` and `ctx.lineIndex`. Likewise one that only got another index, after a paragraph was added or removed before it, keeps its lines, unless a hook read `ctx.paragraphIndex` or `line.paragraph`.
 - **No browser or system.** Hooks run in plain JavaScript: no DOM, no `fetch`, no files, no timers.
 - **Change only what the hook is for.** `glue` may change its space's `natural`, `shrink`, `stretch`, `limits`, `more`, `priority`, `overstretch` and `kind`; `placeLine` may write `line.meta` and items' `baselineShift`; `lineSpan` and `styleRuns` return new spans and runs. The other hooks only read what they're given and return something. Lines tried share their items with each other and with later sets of the text, so an item changed in `lineEnd` changes them all.
 - **Be quick.** `rag`, `align`, `pins` and `breakPenalty` run for every line tried, a few thousand in a long paragraph, each time the text is set again (in InDesign, as you drag a frame); `glue` for every space. Searching the whole paragraph's text on every call is too slow. A line a pin holds doesn't use `align`, so it's asked for only when read. A `paragraphEnd` result that changes makes InDesign set the paragraphs after it again, so return only what later paragraphs need (`{}` when they need nothing).
@@ -289,10 +291,10 @@ Or use it beside yours in the stack: put Justify first and your modifier after i
 In InDesign, turn the log on:
 
 ```
-touch ~/Library/Logs/Untext.log
+touch ~/Library/Logs/PTS.log
 ```
 
-It says which of your files loaded ("Loaded the user's modifier …"), which were left out and why ("A user's modifier file is left out, …"), and any hook that threw, with its error. `rm ~/Library/Logs/Untext.log` turns it off.
+It says which of your files loaded ("Loaded the user's modifier …"), which were left out and why ("A user's modifier file is left out, …"), and any hook that threw, with its error. `rm ~/Library/Logs/PTS.log` turns it off.
 
 The demo shows problems loading a file under the file input, and a hook's error in place of the text (and in the browser's console). Its Overlays draw each line's pins, slack (ragged space left over) and `meta` over the text, which shows what your hooks did; it's the quickest place to try a modifier.
 
@@ -300,7 +302,7 @@ A document using a modifier that isn't on this computer sets its paragraphs with
 
 ## In InDesign and in the demo
 
-The same file runs in both. Untext for InDesign gives hooks a little less, for now:
+The same file runs in both. PTS for InDesign gives hooks a little less, for now:
 
 - Items have only `char`, `width`, `isSpace` and `x`. The demo's also have the glyph, font, size, ascent and descent.
 - An anchored object (a graphic in the text) is an item too: its character in `ctx.text` is U+FFFC, `"\uFFFC"`, and its width is the object's. It never has letter spacing or glyph scaling. In the demo its item has `kind: "box"`, and its `ascent` is the object's height.
@@ -310,4 +312,4 @@ The same file runs in both. Untext for InDesign gives hooks a little less, for n
 - `paragraphStart` and `fitsLine` aren't called; a file with them is left out.
 - `styleRuns` changes the size text is set and drawn at, not its own attributes: the Character panel still shows its size.
 - A move of `firstBaseline` up, onto lines already used, is ignored.
-- A `baselineShift` on `lineStart` text is left out: that text moves with the line's first character. A hyphen Untext added moves with the character before it.
+- A `baselineShift` on `lineStart` text is left out: that text moves with the line's first character. A hyphen PTS added moves with the character before it.

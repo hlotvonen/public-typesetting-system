@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds Untext for release as a disk image, build/release/Untext-<version>.dmg:
+# Builds PTS for release as a disk image, build/release/PTS-<version>.dmg:
 # the release build signed with a Developer ID Application certificate, beside a
 # link to InDesign's Plug-Ins folder to drag it onto, the image signed,
 # notarized by Apple and stapled. See README.md, "Release".
@@ -7,15 +7,15 @@
 #   ./release.sh            build, sign, notarize, staple
 #   ./release.sh --no-notarize   stop after signing (to check the image quickly)
 #
-# UNTEXT_SIGN_IDENTITY overrides the certificate (default: the keychain's one
-# "Developer ID Application"), UNTEXT_NOTARY_PROFILE the notarytool keychain
-# profile (default: untext-notary, made with `xcrun notarytool store-credentials`).
+# PTS_SIGN_IDENTITY overrides the certificate (default: the keychain's one
+# "Developer ID Application"), PTS_NOTARY_PROFILE the notarytool keychain
+# profile (default: pts-notary, made with `xcrun notarytool store-credentials`).
 
 set -eu
 
 here="$(cd "$(dirname "$0")" && pwd)"
-identity="${UNTEXT_SIGN_IDENTITY:-Developer ID Application}"
-profile="${UNTEXT_NOTARY_PROFILE:-untext-notary}"
+identity="${PTS_SIGN_IDENTITY:-Developer ID Application}"
+profile="${PTS_NOTARY_PROFILE:-pts-notary}"
 indesign="Adobe InDesign 2026"
 notarize=yes
 [ "${1:-}" = "--no-notarize" ] && notarize=no
@@ -23,42 +23,43 @@ notarize=yes
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 
 echo "== Building"
-(cd "$here/build/mac" && xcodebuild -project Untext.xcodeproj -target Release_Cocoa64 build -quiet)
+(cd "$here/build/mac" && xcodebuild -project PTS.xcodeproj -target Release_Cocoa64 build -quiet)
 
-plugin="$here/build/mac/release_cocoa64/Untext.InDesignPlugin"
+plugin="$here/build/mac/release_cocoa64/PTS.InDesignPlugin"
 version=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$plugin/Versions/A/Resources/Info.plist")
 out="$here/build/release"
-stage="$out/Untext $version"
-dmg="$out/Untext-$version.dmg"
+stage="$out/Public Typesetting System $version"
+dmg="$out/PTS-$version.dmg"
 
 echo "== Signing the plug-in ($version)"
 rm -rf "$stage" "$dmg"
 mkdir -p "$stage"
-ditto "$plugin" "$stage/Untext.InDesignPlugin"
-codesign --force --sign "$identity" --options runtime --timestamp "$stage/Untext.InDesignPlugin"
-codesign --verify --strict --deep --verbose=2 "$stage/Untext.InDesignPlugin"
+ditto "$plugin" "$stage/PTS.InDesignPlugin"
+codesign --force --sign "$identity" --options runtime --timestamp "$stage/PTS.InDesignPlugin"
+codesign --verify --strict --deep --verbose=2 "$stage/PTS.InDesignPlugin"
 
 ln -s "/Applications/$indesign/Plug-Ins" "$stage/$indesign Plug-Ins"
 cat > "$stage/Read me.txt" <<EOF
-Untext $version for $indesign
+Public Typesetting System $version for $indesign
+by Heikki Lotvonen
 
-To install: quit InDesign, drag Untext.InDesignPlugin onto "$indesign Plug-Ins"
+To install: quit InDesign, drag PTS.InDesignPlugin onto "$indesign Plug-Ins"
 (Finder asks for an administrator password), and start InDesign.
 
-To uninstall: quit InDesign and delete Untext.InDesignPlugin from
+To uninstall: quit InDesign and delete PTS.InDesignPlugin from
 /Applications/$indesign/Plug-Ins.
 
-Untext is free software under the MIT licence, in "Licence.txt".
+The Public Typesetting System is free software under the MIT licence, in "Licence.txt".
 EOF
 {
 	cat "$here/../LICENSE"
 	printf '\n\n----------------------------------------------------------------\n'
-	printf 'Untext includes QuickJS, under this licence:\n\n'
+	printf 'The Public Typesetting System includes QuickJS, under this licence:\n\n'
 	cat "$here/third_party/quickjs/LICENSE"
 } > "$stage/Licence.txt"
 
 echo "== Making the disk image"
-hdiutil create -quiet -volname "Untext $version" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"
+hdiutil create -quiet -volname "Public Typesetting System $version" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"
 codesign --force --sign "$identity" --timestamp "$dmg"
 
 if [ "$notarize" = no ]; then

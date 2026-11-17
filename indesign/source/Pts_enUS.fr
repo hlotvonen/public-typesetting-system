@@ -1,0 +1,31 @@
+//========================================================================================
+//
+//  English string table for the PTS plug-in.
+//
+//========================================================================================
+
+#ifdef __ODFRC__
+
+resource StringTable (kSDKDefStringsResourceID + index_enUS)
+{
+	k_enUS,									// Locale Id
+	kEuropeanMacToWinEncodingConverter,		// Character encoding converter
+	{
+		kPtsCompanyKey,				kPtsCompanyValue,
+
+		// ----- Composer strings
+		kPtsSingleLineComposerNameStringKey,	"Public Single-line Composer",
+		kPtsParagraphComposerNameStringKey,		"Public Paragraph Composer",
+
+		// ----- Panel and attribute strings
+		kPtsModifiersAttrNameKey,	"PTS modifiers",
+		kPtsPanelTitleKey,			"PTS",
+		kPtsAddKey,					"Add",
+		kPtsReloadModifiersKey,		"Reload Modifiers",
+		kPtsOpenModifierFolderKey,	"Open Modifiers Folder",
+	}
+};
+
+#endif // __ODFRC__
+
+// End, Pts_enUS.fr.

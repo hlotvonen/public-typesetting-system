@@ -1,0 +1,700 @@
+//========================================================================================
+//
+//  Resource definitions for the PTS plug-in.
+//
+//========================================================================================
+
+#include "VCPlugInHeaders.h"
+
+// General includes:
+#include "MenuDef.fh"
+#include "ActionDef.fh"
+#include "ActionDefs.h"
+#include "AdobeMenuPositions.h"
+#include "LocaleIndex.h"
+#include "PMLocaleIds.h"
+#include "StringTable.fh"
+#include "ObjectModelTypes.fh"
+#include "ShuksanID.h"
+#include "ActionID.h"
+#include "CommandID.h"
+#include "WorkspaceID.h"
+#include "WidgetID.h"
+#include "BuildNumber.h"
+#include "TextID.h"
+#include "TextAttrID.h"
+#include "TextAttrImplID.h"
+#include "DocumentID.h"
+#include "widgetid.h"
+#include "PanelList.fh"
+#include "Widgets.fh"
+#include "EveInfo.fh"
+#include "InterfaceColorDefines.h"
+#include "IControlViewDefs.h"
+#include "SysControlIds.h"
+#include "IDList.fh"
+#include "IDListPair.fh"
+#include "TextStylePanelID.h"
+#include "TextPanelID.h"
+
+#include "PlugInModel_UIAttributes.h"
+
+// Project includes:
+#include "PtsID.h"
+
+#ifdef __ODFRC__
+
+/*  Plugin version definition.
+*/
+resource PluginVersion (kSDKDefPluginVersionResourceID)
+{
+	kTargetVersion,
+	kPtsPluginID,
+	kSDKDefPlugInMajorVersionNumber, kSDKDefPlugInMinorVersionNumber,
+	kSDKDefHostMajorVersionNumber, kSDKDefHostMinorVersionNumber,
+	kPtsCurrentMajorFormatNumber, kPtsCurrentMinorFormatNumber,
+	{ kInDesignProduct, kInCopyProduct },
+	{ kWildFS },
+	kModelPlugIn,	// InDesign lists only model plug-ins' composers in its composer menus. The panel goes with it for now; not for InDesign Server, which has no UI
+	kPtsVersion
+};
+
+/*  The ExtraPluginInfo resource adds extra information to the Missing Plug-in dialog
+	that is popped when a document containing this plug-in's data is opened when
+	this plug-in is not present.
+*/
+resource ExtraPluginInfo(1)
+{
+	kPtsCompanyValue,				// Company name
+	kPtsMissingPluginURLValue,		// URL
+	kPtsMissingPluginAlertValue,		// Missing plug-in alert text
+};
+
+/*  Boss class definition.
+*/
+resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
+{{{
+	/** Provides the Public Single-line Composer, as a paragraph composer service.
+	*/
+	Class
+	{
+		kPtsSingleLineComposerBoss,
+		kInvalidClass,
+		{
+			/** Registers this class as a kTextEngineService.
+				@see PtsServiceProvider
+			*/
+			IID_IK2SERVICEPROVIDER, kPtsSingleLineServiceProviderImpl,
+			/** Implements the composer.
+				@see PtsComposer
+			*/
+			IID_IPARAGRAPHCOMPOSER, kPtsSingleLineComposerImpl,
+		}
+	},
+
+	/** Provides the Public Paragraph Composer, as a paragraph composer service.
+	*/
+	Class
+	{
+		kPtsParagraphComposerBoss,
+		kInvalidClass,
+		{
+			/** Registers this class as a kTextEngineService.
+				@see PtsServiceProvider
+			*/
+			IID_IK2SERVICEPROVIDER, kPtsParagraphServiceProviderImpl,
+			/** Implements the composer.
+				@see PtsComposer
+			*/
+			IID_IPARAGRAPHCOMPOSER, kPtsParagraphComposerImpl,
+		}
+	},
+
+	/** The PTS modifiers paragraph attribute: a paragraph's modifier stack, as JSON.
+		@see PtsModifiersAttrReport
+	*/
+	Class
+	{
+		kPtsModifiersAttrBoss,
+		kAttrBossReferencingBoss,
+		{
+			IID_IATTRREPORT, kPtsModifiersAttrReportImpl,
+			/** The stack, as JSON text; empty if not set. API-provided. */
+			IID_ITEXTATTRWIDESTRING, kTextAttrWideStringImpl,
+		}
+	},
+
+	/** Gives a new document the modifiers attribute's default.
+		@see PtsDocResponder
+	*/
+	Class
+	{
+		kPtsNewDocResponderBoss,
+		kInvalidClass,
+		{
+			IID_IRESPONDER, kPtsDocResponderImpl,
+			IID_IK2SERVICEPROVIDER, kAfterNewDocSignalRespServiceImpl,
+		}
+	},
+
+	/** Gives an opened document the modifiers attribute's default.
+		@see PtsDocResponder
+	*/
+	Class
+	{
+		kPtsOpenDocResponderBoss,
+		kInvalidClass,
+		{
+			IID_IRESPONDER, kPtsDocResponderImpl,
+			IID_IK2SERVICEPROVIDER, kAfterOpenDocSignalRespServiceImpl,
+		}
+	},
+
+	/** The PTS panel.
+		@see PtsPanelObserver
+	*/
+	Class
+	{
+		kPtsPanelWidgetBoss,
+		kPalettePanelWidgetBoss,
+		{
+			IID_IPANELMENUDATA, kCPanelMenuDataImpl,
+			IID_IOBSERVER, kPtsPanelObserverImpl,
+		}
+	},
+
+	/** The PTS panel of Paragraph Style Options, made as the dialog's own
+		panels are (kTextStyleParaGeneralPanelBoss): by InDesign's text panel
+		creator, from the panel's ITextPanelData.
+		@see PtsStyleDialog.cpp
+	*/
+	Class
+	{
+		kPtsStyleDialogPanelBoss,
+		kPrimaryResourcePanelWidgetBoss,
+		{
+			IID_IPANELCREATOR, kTextPanelSelectableCreatorImpl,
+			IID_ITEXTPANELDATA, kPtsStyleDialogPanelDataImpl,
+			IID_IK2SERVICEPROVIDER, kDialogPanelServiceImpl,
+			IID_IDIALOGCONTROLLER, kPtsStyleDialogControllerImpl,
+			IID_IUTXSTYLEDIALOGOBSERVER, kPtsStyleDialogObserverImpl,
+		}
+	},
+
+	/** Starts the watcher that puts the PTS panel in Paragraph Style Options.
+		@see PtsStyleDialog.cpp
+	*/
+	Class
+	{
+		kPtsStartupBoss,
+		kInvalidClass,
+		{
+			IID_ISTARTUPSHUTDOWN, kPtsStartupImpl,
+			IID_IK2SERVICEPROVIDER, kCStartupShutdownProviderImpl,
+		}
+	},
+
+	/** A param's field: a text edit box whose Up and Down arrow keys step
+		a number param, by its step, or 10 with Shift.
+		@see PtsEditBox.cpp
+	*/
+	Class
+	{
+		kPtsEditBoxWidgetBoss,
+		kTextEditBoxWidgetBoss,
+		{
+			IID_IEVENTHANDLER, kPtsEditBoxEventHandlerImpl,
+		}
+	},
+
+	/** A row's modifier name: a static text that, clicked, shows the
+		modifier's params, as the row's Edit button does.
+		@see PtsEditBox.cpp
+	*/
+	Class
+	{
+		kPtsNameWidgetBoss,
+		kStaticTextWidgetBoss,
+		{
+			IID_IEVENTHANDLER, kPtsNameEventHandlerImpl,
+		}
+	},
+
+	/** The PTS panel menu's actions: Reload Modifiers, Open Modifiers Folder.
+		@see PtsActionComponent.cpp
+	*/
+	Class
+	{
+		kPtsActionComponentBoss,
+		kBaseActionComponentBoss,
+		{
+			IID_IACTIONCOMPONENT, kPtsActionComponentImpl,
+		}
+	},
+
+	/** Writes the stack the style dialog's panel left, after the dialog.
+		@see PtsStyleDialog.cpp
+	*/
+	AddIn
+	{
+		kSessionBoss,
+		kInvalidClass,
+		{
+			IID_IUTXSTYLEWRITER, kPtsStyleWriterImpl,
+			IID_IUTXSTYLEDIALOGWATCHER, kPtsStyleDialogWatcherImpl,
+		}
+	},
+}}};
+
+/*  The PTS panel's menu: Reload Modifiers, Open Modifiers Folder.
+*/
+resource ActionDef (kSDKDefActionResourceID)
+{
+	{
+		kPtsActionComponentBoss,		// ClassID of boss class that implements the ActionID.
+		kPtsReloadModifiersActionID,	// ActionID.
+		kPtsReloadModifiersKey,			// Menu string.
+		kOtherActionArea,				// Area name (see ActionDefs.h).
+		kNormalAction,					// Type of action (see ActionDefs.h).
+		kDisableIfLowMem,				// Enabling type (see ActionDefs.h).
+		kInvalidInterfaceID,			// Selection InterfaceID this action cares about or kInvalidInterfaceID.
+		kSDKDefVisibleInKBSCEditorFlag,	// Can be given a shortcut.
+
+		kPtsActionComponentBoss,
+		kPtsOpenModifierFolderActionID,
+		kPtsOpenModifierFolderKey,
+		kOtherActionArea,
+		kNormalAction,
+		kDisableIfLowMem,
+		kInvalidInterfaceID,
+		kSDKDefVisibleInKBSCEditorFlag,
+	}
+};
+
+resource MenuDef (kSDKDefMenuResourceID)
+{
+	{
+		kPtsReloadModifiersActionID,	// ActionID.
+		kPtsPanelPopupMenuNameKey,		// Menu path: the PTS panel's menu.
+		1.0,							// Menu position.
+		kSDKDefIsNotDynamicMenuFlag,
+
+		kPtsOpenModifierFolderActionID,
+		kPtsPanelPopupMenuNameKey,
+		2.0,
+		kSDKDefIsNotDynamicMenuFlag,
+	}
+};
+
+/*  Implementation definition.
+*/
+resource FactoryList (kSDKDefFactoryListResourceID)
+{
+	kImplementationIDSpace,
+	{
+#include "PtsFactoryList.h"
+	}
+};
+
+/*  String LocaleIndex.
+*/
+resource LocaleIndex (kSDKDefStringsResourceID)
+{
+	kStringTableRsrcType,
+	{
+		kWildFS, k_enUS, kSDKDefStringsResourceID + index_enUS
+
+		kWildFS, k_Wild, kSDKDefStringsResourceID + index_enUS
+	}
+};
+
+resource LocaleIndex (kSDKDefStringsNoTransResourceID)
+{
+	kStringTableRsrcType,
+	{
+		kWildFS, k_Wild, kSDKDefStringsNoTransResourceID + index_enUS
+	}
+};
+
+resource StringTable (kSDKDefStringsNoTransResourceID + index_enUS)
+{
+	k_enUS,									// Locale Id
+	kEuropeanMacToWinEncodingConverter,		// Character encoding converter
+	{
+		// No-Translate strings go here:
+		kPtsPanelPopupMenuNameKey,	kPtsPanelPopupMenuNameKey,	// internal menu name
+	}
+};
+
+/*  The PTS panel.
+*/
+resource LocaleIndex (kSDKDefPanelResourceID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kSDKDefPanelResourceID + index_enUS
+	}
+};
+
+type PtsPanelWidget(kViewRsrcType) : PalettePanelWidget(ClassID = kPtsPanelWidgetBoss)
+{
+	CPanelMenuData;
+	WidgetEveInfo;
+};
+
+resource PanelList (kSDKDefPanelResourceID)
+{
+	{
+		kSDKDefPanelResourceID,		// Resource ID for this panel
+		kPtsPluginID,				// ID of plug-in that owns this panel
+		kNotResizable,
+		kPtsPanelWidgetActionID,	// Action ID to show/hide the panel
+		kPtsPanelTitleKey,			// Shows up in the Window menu
+		"",							// No alternate menu path
+		0.0,						// Alternate menu position
+		0,0,						// No icon
+		c_Panel
+	}
+};
+
+// Every widget has its frame: InDesign doesn't lay out a panel's widgets
+// itself, as it does a dialog's. A child's frame is in its parent's.
+resource PtsPanelWidget(kSDKDefPanelResourceID + index_enUS)
+{
+	__FILE__, __LINE__,
+	kPtsPanelWidgetID,				// WidgetID
+	kPMRsrcID_None,					// RsrcID
+	kBindNone,						// Binding
+	Frame(0,0,310,400),				// Frame: left, top, right, bottom
+	kTrue, kTrue,					// Visible, Enabled
+	kFalse,							// Erase background
+	kInterfacePaletteFill,			// Erase to color
+	kFalse,							// Draw dropshadow
+	kPtsPanelTitleKey,				// Panel name
+	{
+		EVEStaticTextWidget
+		(
+			kPtsStyleNameWidgetID, kSysStaticTextPMRsrcId, kBindNone,
+			Frame(5,5,305,21),
+			kTrue, kTrue,
+			kAlignLeft, kEllipsizeEnd, kTrue,
+			"",
+			0,
+			kEVERegularSpaceAfter,
+		),
+
+		// The stack's rows, made at runtime: one per modifier, up to kPtsMaxRows.
+		EVEGenericPanelWidget
+		(
+			kPtsRowsWidgetID, 0, 0, kBindNone,
+			Frame(5,24,305,200),
+			kTrue, kTrue,
+			kEVERegularSpaceAfter,
+			{
+			}
+		),
+
+		EVEDropDownListWidget
+		(
+			kPtsAddListWidgetID, kSysDropDownPMRsrcId, kBindNone,
+			Frame(5,204,220,224),
+			kTrue, kTrue,
+			{{
+			}},
+			kEVERegularSpaceAfter,
+		),
+
+		EVEButtonWidget
+		(
+			kPtsAddButtonWidgetID, kSysButtonPMRsrcId, kBindNone,
+			Frame(225,204,305,226),
+			kTrue, kTrue,
+			kPtsAddKey,
+			kEVERegularSpaceAfter,
+		),
+
+		EVEStaticTextWidget
+		(
+			kPtsSettingsTitleWidgetID, kSysStaticTextPMRsrcId, kBindNone,
+			Frame(5,232,305,248),
+			kTrue, kTrue,
+			kAlignLeft, kEllipsizeEnd, kTrue,
+			"",
+			0,
+			kEVERegularSpaceAfter,
+		),
+
+		// The selected modifier's params, made at runtime: up to kPtsMaxParams.
+		EVEGenericPanelWidget
+		(
+			kPtsParamsWidgetID, 0, 0, kBindNone,
+			Frame(5,252,305,372),
+			kTrue, kTrue,
+			kEVERegularSpaceAfter,
+			{
+			}
+		),
+
+		EVEStaticTextWidget
+		(
+			kPtsMessageWidgetID, kSysStaticTextPMRsrcId, kBindNone,
+			Frame(5,376,305,392),
+			kTrue, kTrue,
+			kAlignLeft, kEllipsizeEnd, kTrue,
+			"",
+			0,
+			kEVERegularSpaceAfter,
+		),
+
+	}
+
+	kPtsPanelPopupMenuNameKey		// Popup menu name (internal)
+
+	kEVEArrangeChildrenInColumn | kEVELargeMargin,
+};
+
+/*  Views the panel makes at runtime, for its rows and params; each gets its
+	widget ID, frame and text then.
+*/
+resource LocaleIndex (kPtsRowCheckRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kPtsRowCheckRsrcID + index_enUS
+	}
+};
+
+resource CheckBoxWidget (kPtsRowCheckRsrcID + index_enUS)
+{
+	kInvalidWidgetID, kSysCheckBoxPMRsrcId, kBindNone,
+	Frame(0,0,170,18),
+	kTrue, kTrue,
+	kAlignLeft,
+	""
+};
+
+resource LocaleIndex (kPtsSmallButtonRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kPtsSmallButtonRsrcID + index_enUS
+	}
+};
+
+resource ButtonWidget (kPtsSmallButtonRsrcID + index_enUS)
+{
+	kInvalidWidgetID, kSysButtonPMRsrcId, kBindNone,
+	Frame(0,0,26,20),
+	kTrue, kTrue,
+	""
+};
+
+resource LocaleIndex (kPtsLabelRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kPtsLabelRsrcID + index_enUS
+	}
+};
+
+resource StaticTextWidget (kPtsLabelRsrcID + index_enUS)
+{
+	kInvalidWidgetID, kSysStaticTextPMRsrcId, kBindNone,
+	Frame(0,0,150,16),
+	kTrue, kTrue,
+	kAlignLeft, kEllipsizeEnd, kTrue,
+	"",
+	0
+};
+
+resource LocaleIndex (kPtsEditRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kPtsEditRsrcID + index_enUS
+	}
+};
+
+resource LocaleIndex (kPtsNameRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kPtsNameRsrcID + index_enUS
+	}
+};
+
+type PtsNameWidget (kViewRsrcType) : StaticTextWidget (ClassID = kPtsNameWidgetBoss)
+{
+};
+
+resource PtsNameWidget (kPtsNameRsrcID + index_enUS)
+{
+	kInvalidWidgetID, kSysStaticTextPMRsrcId, kBindNone,
+	Frame(0,0,150,16),
+	kTrue, kTrue,
+	kAlignLeft, kEllipsizeEnd, kTrue,
+	"",
+	0
+};
+
+type PtsEditBoxWidget (kViewRsrcType) : TextEditBoxWidget (ClassID = kPtsEditBoxWidgetBoss)
+{
+};
+
+resource PtsEditBoxWidget (kPtsEditRsrcID + index_enUS)
+{
+	kInvalidWidgetID, kSysEditBoxPMRsrcId, kBindNone,
+	Frame(0,0,140,20),
+	kTrue, kTrue,
+	0,						// widget id of nudge button
+	0, 0,					// small/large nudge amount
+	0,						// max num chars (0 = no limit)
+	kFalse,					// is read only
+	kTrue,					// should notify each key stroke: edits apply as they are typed
+	kFalse,					// range checking enabled
+	kTrue,					// blank entry allowed
+	0, 0,					// upper/lower bounds
+	""						// initial text
+};
+
+resource LocaleIndex (kPtsDropDownRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kPtsDropDownRsrcID + index_enUS
+	}
+};
+
+resource DropDownListWidget (kPtsDropDownRsrcID + index_enUS)
+{
+	kInvalidWidgetID, kSysDropDownPMRsrcId, kBindNone,
+	Frame(0,0,140,20),
+	kTrue, kTrue,
+	{{
+	}}
+};
+
+/*  The PTS panel of Paragraph Style Options: the IDList names the dialog's
+	service, the IDListPair the view that goes in it. The dialog's service ID
+	is kTextStyleParaDialogBoss's ClassID (TextStylePanelID.h), as
+	ISelectableDialogSwitcher::GetDialogServiceID gives it, in InDesign 21.6.
+	The dialog doesn't make the panel from these, though; PtsStyleDialogWatcher
+	adds it.
+*/
+resource IDList (kPtsStyleDialogIDListRsrcID)
+{
+	{
+		kTextStyleParaDialogBoss,
+	}
+};
+
+resource IDListPair (kPtsStyleDialogIDListRsrcID)
+{
+	{
+		kTextStyleParaDialogBoss,		// Paragraph Style Options
+		kPtsStyleDialogPanelRsrcID,		// the panel's view
+		kPtsPluginID,
+	}
+};
+
+type PtsStyleDialogPanelWidget(kViewRsrcType) : PrimaryResourcePanelWidget(ClassID = kPtsStyleDialogPanelBoss)
+{
+	WidgetEveInfo;
+};
+
+resource LocaleIndex (kPtsStyleDialogPanelRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kPtsStyleDialogPanelRsrcID + index_enUS
+	}
+};
+
+// Every widget has its frame, as in the PTS panel: the dialog doesn't lay
+// out a panel added to it at runtime (PtsStyleDialogWatcher).
+resource PtsStyleDialogPanelWidget(kPtsStyleDialogPanelRsrcID + index_enUS)
+{
+	__FILE__, __LINE__,
+	kPtsStyleDialogPanelWidgetID,	// WidgetID
+	kPMRsrcID_None,					// RsrcID
+	kBindNone,						// Binding
+	Frame(0,0,310,400),				// Frame: left, top, right, bottom
+	kTrue, kTrue,					// Visible, Enabled
+	kPtsPanelTitleKey,				// Panel name, in the dialog's list
+	{
+		StaticTextWidget
+		(
+			kPtsStyleNameWidgetID, kSysStaticTextPMRsrcId, kBindNone,
+			Frame(5,5,305,21),
+			kTrue, kTrue,
+			kAlignLeft, kEllipsizeEnd, kTrue,
+			"",
+			0
+		),
+
+		GenericPanelWidget
+		(
+			kPtsRowsWidgetID, 0, 0, kBindNone,
+			Frame(5,24,305,200),
+			kTrue, kTrue,
+			"",
+			{
+			}
+		),
+
+		DropDownListWidget
+		(
+			kPtsAddListWidgetID, kSysDropDownPMRsrcId, kBindNone,
+			Frame(5,204,220,224),
+			kTrue, kTrue,
+			{{
+			}}
+		),
+
+		ButtonWidget
+		(
+			kPtsAddButtonWidgetID, kSysButtonPMRsrcId, kBindNone,
+			Frame(225,204,305,226),
+			kTrue, kTrue,
+			kPtsAddKey
+		),
+
+		StaticTextWidget
+		(
+			kPtsSettingsTitleWidgetID, kSysStaticTextPMRsrcId, kBindNone,
+			Frame(5,232,305,248),
+			kTrue, kTrue,
+			kAlignLeft, kEllipsizeEnd, kTrue,
+			"",
+			0
+		),
+
+		GenericPanelWidget
+		(
+			kPtsParamsWidgetID, 0, 0, kBindNone,
+			Frame(5,252,305,372),
+			kTrue, kTrue,
+			"",
+			{
+			}
+		),
+
+		StaticTextWidget
+		(
+			kPtsMessageWidgetID, kSysStaticTextPMRsrcId, kBindNone,
+			Frame(5,376,305,392),
+			kTrue, kTrue,
+			kAlignLeft, kEllipsizeEnd, kTrue,
+			"",
+			0
+		),
+	}
+
+	kEVEArrangeChildrenInColumn | kEVENoMargin,
+};
+
+#endif // __ODFRC__
+
+#include "Pts_enUS.fr"
+
+// End, Pts.fr.

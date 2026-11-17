@@ -14,7 +14,7 @@ const load = (files) => loadModifierFiles(files, { taken, builtIn, toURL });
 
 test("a user's modifier loads, importing a built-in module and a file chosen with it", async () => {
   const { modifiers, problems } = await load([
-    { name: "mine.js", text: `import { applyLimits } from "untext/util.js";
+    { name: "mine.js", text: `import { applyLimits } from "public-typesetting-system/util.js";
 import { half } from "./helper.js";
 export default { id: "mine", name: "Mine", glue(line) { for (const e of line.expansions) applyLimits(e); }, half };` },
     { name: "helper.js", text: "export const half = (x) => x / 2;" },

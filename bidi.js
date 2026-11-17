@@ -21,7 +21,7 @@
 //   import bidiFactory from "bidi-js";
 //   const bidi = bidiOf(bidiFactory());
 //
-// so this file imports nothing from outside Untext. Without options.bidi
+// so this file imports nothing from outside PTS. Without options.bidi
 // each paragraph is set in one direction, which is all text in one script
 // needs: a page that sets only Latin needn't load bidi-js at all.
 

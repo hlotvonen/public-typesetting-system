@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the release build of Untext into InDesign's Plug-Ins folder,
+# Installs the release build of PTS into InDesign's Plug-Ins folder,
 # replacing any copy there. Asks for an administrator password in a macOS
 # dialog, so it works without a terminal sudo prompt (and with Privileges,
 # while it has given you admin rights). Restart InDesign afterwards.
@@ -7,7 +7,7 @@
 set -e
 
 here="$(cd "$(dirname "$0")" && pwd)"
-plugin="$here/build/mac/release_cocoa64/Untext.InDesignPlugin"
+plugin="$here/build/mac/release_cocoa64/PTS.InDesignPlugin"
 plugins="/Applications/Adobe InDesign 2026/Plug-Ins"
 
 if [ ! -d "$plugin" ]; then
@@ -19,7 +19,7 @@ fi
 on run argv
 	set sourcePath to item 1 of argv
 	set targetFolder to item 2 of argv
-	do shell script "rm -rf " & quoted form of (targetFolder & "/Untext.InDesignPlugin") & " && cp -R " & quoted form of sourcePath & " " & quoted form of targetFolder with administrator privileges
+	do shell script "rm -rf " & quoted form of (targetFolder & "/PTS.InDesignPlugin") & " && cp -R " & quoted form of sourcePath & " " & quoted form of targetFolder with administrator privileges
 end run
 EOF
 

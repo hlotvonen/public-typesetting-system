@@ -1,0 +1,22 @@
+// Project-level build settings for the PTS plug-in.
+//
+// The SDK's shared settings assume the project sits in the SDK's own build/mac/prj
+// folder and work out paths relative to it. This file includes them through the
+// indesign/sdk symlink and points those paths back into the SDK. To move to a new
+// SDK, repoint the symlink: ln -sfn ../../plugin_sdk_<version> indesign/sdk
+
+#include "../../sdk/build/mac/prj/_shared_build_settings/plugin.sdk.xcconfig"
+
+ID_SDK_ROOT = $(PROJECT_DIR)/../../sdk
+ID_PRJ_DIR = $(ID_SDK_ROOT)/build/mac/prj
+ID_DVA = $(ID_SDK_ROOT)/dvaUtils
+DVA_ROOT = $(ID_SDK_ROOT)/external/dva
+DVA_SHARED = $(ID_SDK_ROOT)/external/dva/shared
+
+// Built plug-ins go to indesign/build/mac/debug_cocoa64 and release_cocoa64.
+BUILT_PRODUCTS_DIR = $(PROJECT_DIR)/$(ID_BUILDFOLDER_SUBPATH)
+
+// The plug-in's own identity, in its Info.plist (Info.plist here, not the SDK sample's).
+PRODUCT_BUNDLE_IDENTIFIER = com.heikkilotvonen.pts.indesign
+PTS_VERSION = 0.1.0
+PTS_COPYRIGHT = Copyright 2026 Heikki Lotvonen

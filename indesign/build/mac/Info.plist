@@ -7,20 +7,20 @@
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleName</key>
-	<string>Untext</string>
+	<string>PTS</string>
 	<key>CFBundlePackageType</key>
 	<string>$(ID_PLUGIN_SDK_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>$(UNTEXT_VERSION)</string>
+	<string>$(PTS_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>$(UNTEXT_VERSION)</string>
+	<string>$(PTS_VERSION)</string>
 	<key>CFBundleGetInfoString</key>
-	<string>Untext $(UNTEXT_VERSION), $(UNTEXT_COPYRIGHT)</string>
+	<string>PTS $(PTS_VERSION), $(PTS_COPYRIGHT)</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleSignature</key>
 	<string>$(ID_CREATOR)</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>$(UNTEXT_COPYRIGHT)</string>
+	<string>$(PTS_COPYRIGHT)</string>
 </dict>
 </plist>
