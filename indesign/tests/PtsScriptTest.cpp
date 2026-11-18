@@ -130,9 +130,9 @@ int main(int argc, char** argv)
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 24 && ids[0] == "left" && ids[1] == "right" && ids[2] == "center" && ids[3] == "justify" && ids[4] == "semi-justify" &&
-		   ids[5] == "soft-justify" && ids[6] == "fuzzyD" && ids[7] == "swiss-rag" && ids[12] == "short-last-right" && ids[13] == "kashida" &&
-		   ids[14] == "direction" && ids[20] == "avoid-runts" && ids[23] == "tail-shift" &&
+		Ok(ids.size() == 25 && ids[0] == "left" && ids[1] == "right" && ids[2] == "center" && ids[3] == "justify" && ids[4] == "semi-justify" &&
+		   ids[5] == "soft-justify" && ids[6] == "fuzzyD" && ids[7] == "swiss-rag" && ids[12] == "short-last-right" && ids[13] == "center-verse" && ids[14] == "kashida" &&
+		   ids[15] == "direction" && ids[21] == "avoid-runts" && ids[24] == "tail-shift" &&
 		   std::find(ids.begin(), ids.end(), "run-in") == ids.end(), "ids, without the web's run-in");
 	});
 

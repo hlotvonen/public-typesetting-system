@@ -12,8 +12,8 @@
 
 // Interface includes:
 #include "ISelectionManager.h"
-#include "ISelectionMessages.h"
 #include "IStyleInfo.h"
+#include "ISelectionMessages.h"
 #include "ITextAttributeSuite.h"
 #include "ITextAttrWideString.h"
 #include "ITextAttrClassID.h"
@@ -110,12 +110,6 @@ private:
 		return suite != nil && suite->CanQueryAttributes() ? suite.forget() : nil;
 	}
 
-	/** The selection's paragraph style, if it has one only. */
-	UID StyleOf(ITextAttributeSuite* suite) const
-	{
-		return suite->CountParagraphStyles() == 1 ? suite->GetNthParagraphStyle(0) : kInvalidUID;
-	}
-
 	/** Shows the selection's stack. The rows are made again only if it isn't
 		the one shown: an edit applied comes back here, and the control being
 		edited stays as it is. */
@@ -124,9 +118,8 @@ private:
 		InterfacePtr<ITextAttributeSuite> suite(this->QuerySuite());
 		if (suite == nil)
 		{
-			fView.SetText(kPtsStyleNameWidgetID, "Select text to see its modifiers");
 			fView.SetText(kPtsMessageWidgetID, "");
-			fView.SetText(kPtsComposerWidgetID, "");
+			fView.SetText(kPtsStatusWidgetID, "Select text to see its modifiers.");
 			this->Show(std::string(), {});
 			fView.EnableEditing(kFalse);
 			return;
@@ -151,20 +144,20 @@ private:
 			message = "Can't be read: " + error;
 		}
 
-		// Whether the paragraphs have their style's stack, or override it.
-		std::string status = "Several paragraph styles";
-		const UID styleUID = this->StyleOf(suite);
+		// Whose modifiers the paragraphs have: their style's, or their own, overriding it.
+		std::string status = "The selection has several paragraph styles.";
+		const UID styleUID = suite->CountParagraphStyles() == 1 ? suite->GetNthParagraphStyle(0) : kInvalidUID;
 		InterfacePtr<IStyleInfo> styleInfo(fCurrentSelection->GetDataBase(), styleUID, UseDefaultIID());
 		if (styleUID != kInvalidUID && styleInfo != nil)
 		{
-			std::string from;
-			const std::string styleStack = PtsStackOfStyle(fCurrentSelection->GetDataBase(), styleUID, &from);
+			const std::string style = "\xE2\x80\x9C" + styleInfo->GetName().GetUTF8String() + "\xE2\x80\x9D";
+			const std::string styleStack = PtsStackOfStyle(fCurrentSelection->GetDataBase(), styleUID);
 			const bool overridden = suite->CountAttributes(kPtsModifiersAttrBoss) > 1 ||
 									PtsNormalStack(styleStack) != PtsNormalStack(json);
-			status = styleInfo->GetName().GetUTF8String() +
-					 (overridden ? ": overridden" : json.empty() ? ": not set, InDesign's alignment" : ": the style's");
+			status = overridden ? "Overrides the modifiers of paragraph style " + style + "."
+				   : json.empty() ? "Paragraph style " + style + " has no modifiers: InDesign's alignment applies."
+								  : "Uses the modifiers of paragraph style " + style + ".";
 		}
-		fView.SetText(kPtsStyleNameWidgetID, status);
 		fView.SetText(kPtsMessageWidgetID, message);
 		// Modifiers do nothing unless the paragraphs are set with a Public composer.
 		std::vector<ClassID> composers;
@@ -176,7 +169,8 @@ private:
 		}
 		const bool16 hasModifiers = suite->CountAttributes(kPtsModifiersAttrBoss) > 1 ||
 									std::any_of(stack.begin(), stack.end(), [](const PtsModifierUse& use) { return use.enabled; });
-		fView.SetText(kPtsComposerWidgetID, PtsComposerWarning(hasModifiers, composers));
+		const std::string warning = PtsComposerWarning(hasModifiers, composers);
+		fView.SetText(kPtsStatusWidgetID, warning.empty() ? status : status + "\n" + warning);
 		this->Show(PtsNormalStack(json), stack);
 	}
 

@@ -9,12 +9,15 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <set>
 
 // Interface includes:
 #include "IBooleanControlData.h"
 #include "IControlView.h"
-#include "ICounterControlData.h"
 #include "IDropDownListController.h"
+#include "IEventHandler.h"
+#include "IIdleTask.h"
+#include "IKeyFocusHandler.h"
 #include "IObserver.h"
 #include "IPanelControlData.h"
 #include "IStringListControlData.h"
@@ -25,7 +28,10 @@
 #include "ITextAttributes.h"
 #include "ITextAttrWideString.h"
 #include "ITextControlData.h"
+#include "ITreeViewController.h"
+#include "ITreeViewMgr.h"
 #include "ITriStateControlData.h"
+#include "IWidgetParent.h"
 
 // General includes:
 #include "CoreResTypes.h"
@@ -41,16 +47,12 @@
 #include "PtsID.h"
 #include "PtsLog.h"
 #include "PtsParagraphSettings.h"
+#include "PtsRowsTree.h"
 #include "PtsStackView.h"
 
 namespace
 {
-	/** Row heights, and the parts of a row: its checkbox (on), buttons to
-		see its params (shown only if it has some), move it up and down, and
-		remove it, and its name, which a click on sees its params too. */
-	const PMReal kRowHeight(22.0);
 	const PMReal kParamHeight(24.0);
-	enum RowControl { kRowCheck, kRowEdit, kRowUp, kRowDown, kRowRemove, kRowName };
 	/** The parts of a param: its label, and a control for each type, of
 		which one is shown: a length's and a type size's are InDesign's
 		measure fields, in the document's units. */
@@ -86,11 +88,6 @@ namespace
 		text.SetUTF8String(utf8);
 		text.SetTranslatable(kFalse);
 		return text;
-	}
-
-	WidgetID RowWidgetID(int row, int control)
-	{
-		return WidgetID(kPtsRowWidgetBase + row * kPtsRowControls + control);
 	}
 
 	WidgetID ParamWidgetID(int param, int part)
@@ -136,24 +133,77 @@ namespace
 			text->SetString(Untranslated(utf8), kTrue, kFalse);
 		}
 	}
+
+	/** The views there are, and those whose rows are to be shown once InDesign is idle. */
+	std::set<PtsStackView*>& LiveViews()
+	{
+		static std::set<PtsStackView*> views;
+		return views;
+	}
+
+	std::set<PtsStackView*>& PendingViews()
+	{
+		static std::set<PtsStackView*> views;
+		return views;
+	}
+
+	NodeID RowNode(int row)
+	{
+		return NodeID(PtsRowNodeID::Create(row));
+	}
+
+	/** Takes the keyboard focus from a row's control, which a click gives
+		it, to the rows' tree view, before the tree deletes a node's widget:
+		focus left on a deleted widget crashed InDesign at the next click on
+		another control, in DVHostedWidgetView::KeyfocusChangeCallback.
+		@return what the focus was on: "none", "elsewhere", "moved" or "not moved". */
+	const char* TakeRowFocus(IControlView* tree)
+	{
+		InterfacePtr<IEventHandler> treeHandler(tree, UseDefaultIID());
+		InterfacePtr<IKeyFocusHandler> focus(treeHandler != nil ? QueryKeyFocusHandler(treeHandler) : nil);
+		IEventHandler* target = focus != nil ? focus->GetCurrentTargetEventHandler() : nil; // not AddRef'd
+		if (target == nil)
+		{
+			return "none";
+		}
+		if (target == treeHandler.get())
+		{
+			return "elsewhere";
+		}
+		InterfacePtr<IWidgetParent> parent(target, UseDefaultIID());
+		InterfacePtr<IPtsRowsData> rows(parent != nil ? static_cast<IPtsRowsData*>(parent->QueryParentFor(IID_IPTSROWSDATA)) : nil);
+		InterfacePtr<IControlView> rowsView(rows, UseDefaultIID());
+		if (rowsView == nil || rowsView.get() != tree)
+		{
+			return "elsewhere";
+		}
+		if (focus->SetCurrentTargetEventHandler(treeHandler, kFalse) || focus->SetCurrentTargetEventHandler(nil, kFalse))
+		{
+			return "moved";
+		}
+		return "not moved";
+	}
 }
 
 PtsStackView::PtsStackView(IPMUnknown* panel, IObserver* observer, const PMIID& observerIID)
 : fPanel(panel), fObserver(observer), fObserverIID(observerIID)
 {
 	PtsLog("Stack view %p: made, panel %p, observer %p\n", this, fPanel, fObserver);
+	LiveViews().insert(this);
 }
 
 PtsStackView::~PtsStackView()
 {
 	PtsLog("Stack view %p: deleted\n", this);
+	LiveViews().erase(this);
+	PendingViews().erase(this);
 }
 
 void PtsStackView::Attach()
 {
 	fEditor.SetInfos(PtsModifierInfos());
 	this->FillAddList();
-	this->MakeRowsAndParams();
+	this->MakeParams();
 	this->Attach(this->Find(kPtsAddButtonWidgetID), IID_IBOOLEANCONTROLDATA);
 	int found = 0;
 	for (const std::pair<WidgetID, PMIID>& control : fAttached)
@@ -232,9 +282,13 @@ PtsStackView::Result PtsStackView::Update(const ClassID& change, ISubject* subje
 	{
 		result = this->Chose(id, view);
 	}
-	else if (protocol == IID_ICOUNTERCONTROLDATA && change == kCounterChangeStateMessage)
+	else if (protocol == IID_IPTSROWACTION && change == kPtsRowActionMessage && data != nil)
 	{
-		result = this->Scrolled(view);
+		result = this->RowAction(*static_cast<PtsRowAction*>(data));
+	}
+	else if (protocol == IID_ITREEVIEWCONTROLLER && (change == kListSelectionChangedMessage || change == kListSelectionChangedByUserMessage))
+	{
+		result = fRefreshing ? kHandled : this->SelectionChanged(view);
 	}
 	// Selection and other messages to the panel's observer aren't from a control.
 	if (view != nil)
@@ -246,28 +300,21 @@ PtsStackView::Result PtsStackView::Update(const ClassID& change, ISubject* subje
 	return result;
 }
 
-/** A control's name in the log: the Add button, a row's or a param's part, or its widget ID. */
+/** A control's name in the log: the Add button, the rows, a param's part, or its widget ID. */
 std::string PtsStackView::Describe(const WidgetID& id) const
 {
-	static const char* const kRowNames[] = {"checkbox", "Edit", "up", "down", "remove", "name"};
 	static const char* const kParamNames[] = {"label", "field", "checkbox", "menu", "length field", "size field"};
 	char text[64];
-	int control = 0;
-	const int row = this->RowOf(id, &control);
 	const int n = static_cast<int>(id.Get()) - static_cast<int>(kPtsParamWidgetBase);
 	if (id == kPtsAddButtonWidgetID)
 	{
 		return "Add";
 	}
-	if (id == kPtsRowsScrollWidgetID)
+	if (id == kPtsRowsWidgetID)
 	{
-		return "scroll bar";
+		return "rows";
 	}
-	if (row >= 0)
-	{
-		std::snprintf(text, sizeof text, "row %d %s", row, control <= kRowName ? kRowNames[control] : "?");
-	}
-	else if (n >= 0 && n < kParamParts * kPtsMaxParams)
+	if (n >= 0 && n < kParamParts * kPtsMaxParams)
 	{
 		std::snprintf(text, sizeof text, "param %d %s", n / kParamParts, kParamNames[n % kParamParts]);
 	}
@@ -340,44 +387,26 @@ IControlView* PtsStackView::Make(const WidgetID& containerID, RsrcID rsrcID, con
 	return view;
 }
 
-/** Makes every row's and param's controls, hidden, once: the panel keeps
-	them while it lives, and showing a stack shows and labels them. Controls
-	are never removed while the panel is open, as one can be in the middle of
-	its own click: a dialog's keyboard focus then goes to a deleted widget.
-	The list of controls to observe is made every time, as the panel's
-	controls may have been made by an earlier view of it. */
-void PtsStackView::MakeRowsAndParams()
+/** Makes every param's controls, hidden, once: the panel keeps them while
+	it lives, and showing a stack shows and labels them. Controls are never
+	removed while the panel is open, as one can be in the middle of its own
+	click: a dialog's keyboard focus then goes to a deleted widget. The list
+	of controls to observe is made every time, as the panel's controls may
+	have been made by an earlier view of it; the rows' tree view is
+	observed for its selection and its rows' clicks. */
+void PtsStackView::MakeParams()
 {
-	InterfacePtr<IPanelControlData> rows(this->Find(kPtsRowsWidgetID), UseDefaultIID());
 	InterfacePtr<IPanelControlData> params(this->Find(kPtsParamsWidgetID), UseDefaultIID());
-	if (rows == nil || params == nil)
+	fAttached.clear();
+	fAttached.push_back(std::make_pair(kPtsRowsWidgetID, PMIID(IID_ITREEVIEWCONTROLLER)));
+	fAttached.push_back(std::make_pair(kPtsRowsWidgetID, PMIID(IID_IPTSROWACTION)));
+	if (params == nil)
 	{
-		PtsLog("Stack view %p: no %s container\n", this, rows == nil ? "rows" : "params");
+		PtsLog("Stack view %p: no params container\n", this);
 		return;
 	}
-	const int before = rows->Length() + params->Length();
+	const int before = params->Length();
 	int made = 0;
-	fAttached.clear();
-	for (int row = 0; row < kPtsVisibleRows; row++)
-	{
-		const PMReal y = row * kRowHeight;
-		this->Make(kPtsRowsWidgetID, kPtsRowCheckRsrcID, RowWidgetID(row, kRowCheck), PMRect(0, y + 2, 18, y + 20),
-				   IID_ITRISTATECONTROLDATA, made);
-		this->Make(kPtsRowsWidgetID, kPtsNameRsrcID, RowWidgetID(row, kRowName), PMRect(20, y + 3, 154, y + 19),
-				   IID_IBOOLEANCONTROLDATA, made);
-		// Room at the right for the scroll bar.
-		const struct { int control; int x0; int x1; const char* label; } buttons[] = {
-			{kRowEdit, 156, 198, "Edit"}, {kRowUp, 201, 227, "\xE2\x86\x91"},
-			{kRowDown, 229, 255, "\xE2\x86\x93"}, {kRowRemove, 257, 283, "\xC3\x97"}};
-		for (const auto& button : buttons)
-		{
-			IControlView* view = this->Make(kPtsRowsWidgetID, kPtsSmallButtonRsrcID, RowWidgetID(row, button.control),
-											PMRect(button.x0, y, button.x1, y + 20), IID_IBOOLEANCONTROLDATA, made);
-			SetLabel(view, button.label);
-		}
-	}
-	this->Make(kPtsRowsWidgetID, kPtsScrollBarRsrcID, kPtsRowsScrollWidgetID,
-			   PMRect(287, 0, 300, kPtsVisibleRows * kRowHeight), IID_ICOUNTERCONTROLDATA, made);
 	for (int p = 0; p < kPtsMaxParams; p++)
 	{
 		const PMReal y = p * kParamHeight;
@@ -415,66 +444,96 @@ void PtsStackView::FillAddList()
 
 // ----- Showing the stack
 
-/** Shows the editor's rows, from fFirst, and the selected row's params, in the controls there are. */
+/** Shows the selected row's params now, and the rows once InDesign is idle. */
 void PtsStackView::Rebuild()
 {
-	this->RebuildScroll();
-	for (int slot = 0; slot < kPtsVisibleRows; slot++)
-	{
-		const int row = fFirst + slot;
-		const bool shown = row < fEditor.Count();
-		const PtsModifierInfo* info = shown ? fEditor.InfoOf(row) : nullptr;
-		if (shown)
-		{
-			// The row whose params are shown is marked with a triangle.
-			SetLabel(this->Find(RowWidgetID(slot, kRowName)), (row == fEditor.GetSelected() ? "\xE2\x96\xB8 " : "") + fEditor.NameOf(row));
-			SetChecked(this->Find(RowWidgetID(slot, kRowCheck)), fEditor.GetStack()[row].enabled);
-		}
-		for (int control = kRowCheck; control <= kRowName; control++)
-		{
-			// Edit only for a modifier with params to edit.
-			ShowView(this->Find(RowWidgetID(slot, control)), shown && (control != kRowEdit || (info != nullptr && !info->params.empty())));
-		}
-	}
 	this->RebuildParams();
+	PendingViews().insert(this);
+	InterfacePtr<IIdleTask> refresher(GetExecutionContextSession(), IID_IPTSROWSREFRESHER);
+	if (refresher != nil)
+	{
+		refresher->InstallTask(0);
+	}
+	else
+	{
+		PtsLog("Stack view %p: no rows refresher\n", this);
+	}
 }
 
-/** Keeps fFirst within the stack, and shows the scroll bar, at fFirst, only if the stack is longer than the rows. */
-void PtsStackView::RebuildScroll()
+void PtsStackView::RefreshPending()
 {
-	const int last = std::max(0, fEditor.Count() - static_cast<int>(kPtsVisibleRows));
-	fFirst = std::max(0, std::min(fFirst, last));
-	IControlView* bar = this->Find(kPtsRowsScrollWidgetID);
-	InterfacePtr<ICounterControlData> counter(bar, UseDefaultIID());
-	if (counter != nil)
+	std::set<PtsStackView*> pending;
+	pending.swap(PendingViews());
+	for (PtsStackView* view : pending)
 	{
-		counter->SetMinimum(0);
-		counter->SetMaximum(last);
-		counter->SetPageSize(kPtsVisibleRows);
-		counter->SetIncrementMultiple(kPtsVisibleRows - 1);
-		if (counter->GetValue() != fFirst)
+		if (LiveViews().count(view) > 0)
 		{
-			counter->SetValue(fFirst, kTrue, kFalse);
+			view->RefreshRows();
 		}
 	}
-	ShowView(bar, last > 0);
 }
 
-/** Scrolls as little as shows a row. */
-void PtsStackView::Reveal(int row)
+/** Shows the editor's rows in the tree view, as few of its node widgets
+	deleted and made as can be: a node is a row by its index, so the nodes
+	past the stack's end go, those up to it are shown again, and the tree
+	keeps where it is scrolled to. A row's control the keyboard focus is
+	on gives it up first (TakeRowFocus). Then selects the row whose params are
+	shown, and scrolls to fReveal. */
+void PtsStackView::RefreshRows()
 {
-	if (row < 0)
+	IControlView* tree = this->Find(kPtsRowsWidgetID);
+	InterfacePtr<IPtsRowsData> data(tree, UseDefaultIID());
+	InterfacePtr<ITreeViewMgr> manager(tree, UseDefaultIID());
+	InterfacePtr<ITreeViewController> controller(tree, UseDefaultIID());
+	if (data == nil || manager == nil || controller == nil)
 	{
+		PtsLog("Stack view %p: no rows tree view\n", this);
 		return;
 	}
-	if (row < fFirst)
+	std::vector<PtsRowShown> rows(fEditor.Count());
+	for (int row = 0; row < fEditor.Count(); row++)
 	{
-		fFirst = row;
+		rows[row].name = fEditor.NameOf(row);
+		rows[row].enabled = fEditor.GetStack()[row].enabled;
 	}
-	else if (row >= fFirst + kPtsVisibleRows)
+	const int before = static_cast<int>(data->Get().size());
+	const int after = static_cast<int>(rows.size());
+	fRefreshing = true;
+	const char* focus = TakeRowFocus(tree);
+	if (before == 0 || after == 0)
 	{
-		fFirst = row - kPtsVisibleRows + 1;
+		data->Set(rows);
+		manager->ChangeRoot(kTrue);
 	}
+	else
+	{
+		for (int row = before - 1; row >= after; row--)
+		{
+			manager->BeforeNodeDeleted(RowNode(row));
+		}
+		data->Set(rows);
+		for (int row = before; row < after; row++)
+		{
+			manager->NodeAdded(RowNode(row));
+		}
+		for (int row = 0; row < std::min(before, after); row++)
+		{
+			manager->NodeChanged(RowNode(row));
+		}
+	}
+	const int selected = fEditor.GetSelected();
+	controller->DeselectAll(kFalse, kTrue);
+	if (selected >= 0 && selected < after)
+	{
+		controller->Select(RowNode(selected), kFalse, kTrue);
+	}
+	if (fReveal >= 0 && fReveal < after)
+	{
+		manager->ScrollToNode(RowNode(fReveal), ITreeViewMgr::eScrollIntoView);
+	}
+	fReveal = -1;
+	fRefreshing = false;
+	PtsLog("Stack view %p: rows shown, %d before, %d now, row %d selected; keyboard focus %s\n", this, before, after, selected, focus);
 }
 
 /** The selected row's params: a label and a control each. */
@@ -557,18 +616,6 @@ void PtsStackView::RebuildParams()
 
 // ----- Changes
 
-/** @return the stack's row a row's widget shows, scrolled, and which of its controls it is, or -1. */
-int PtsStackView::RowOf(const WidgetID& id, int* control) const
-{
-	const int n = static_cast<int>(id.Get()) - static_cast<int>(kPtsRowWidgetBase);
-	if (n < 0 || n >= kPtsVisibleRows * kPtsRowControls)
-	{
-		return -1;
-	}
-	*control = n % kPtsRowControls;
-	return fFirst + n / kPtsRowControls;
-}
-
 /** @return which part of its param a param's control is, or -1. */
 int PtsStackView::PartOf(const WidgetID& id) const
 {
@@ -600,58 +647,86 @@ PtsStackView::Result PtsStackView::Clicked(const WidgetID& id)
 			return kHandled;
 		}
 		fEditor.Add(fEditor.GetInfos()[chosen].id);
-		this->Reveal(fEditor.Count() - 1);
+		fReveal = fEditor.Count() - 1;
 		this->Rebuild();
 		return kChanged;
 	}
-	int control = 0;
-	const int row = this->RowOf(id, &control);
-	if (row < 0)
+	return kNotHandled;
+}
+
+/** A click on a row's checkbox or button. A row's widget isn't deleted
+	here, as the click is still being handled: the rows are shown once
+	InDesign is idle (Rebuild). */
+PtsStackView::Result PtsStackView::RowAction(const PtsRowAction& action)
+{
+	const int row = action.row;
+	if (row < 0 || row >= fEditor.Count())
 	{
-		return kNotHandled;
+		return kHandled; // a row since removed
 	}
-	if (row >= fEditor.Count())
+	if (action.control == kPtsRowCheckWidgetID)
 	{
-		return kHandled; // a hidden row's
+		fEditor.SetEnabled(row, action.on);
 	}
-	switch (control)
+	else if (action.control == kPtsRowUpWidgetID && row > 0)
 	{
-	case kRowName:
-	case kRowEdit:
-		fEditor.Select(row);
-		this->Rebuild();
-		return kHandled; // choosing which params to see isn't an edit
-	case kRowUp:
 		fEditor.Move(row, -1);
-		this->Reveal(std::max(row - 1, 0));
-		break;
-	case kRowDown:
+		fReveal = row - 1;
+	}
+	else if (action.control == kPtsRowDownWidgetID && row + 1 < fEditor.Count())
+	{
 		fEditor.Move(row, +1);
-		this->Reveal(std::min(row + 1, fEditor.Count() - 1));
-		break;
-	case kRowRemove:
+		fReveal = row + 1;
+	}
+	else if (action.control == kPtsRowRemoveWidgetID)
+	{
 		fEditor.Remove(row);
-		break;
-	default:
+	}
+	else
+	{
 		return kHandled;
 	}
+	PtsLog("Stack view %p: row %d, control 0x%X\n", this, row, static_cast<unsigned>(action.control.Get()));
 	this->Rebuild();
 	return kChanged;
 }
 
+/** A row selected in the tree view: its params are shown. Not an edit. A
+	click that leaves none selected selects the row shown again. */
+PtsStackView::Result PtsStackView::SelectionChanged(IControlView* tree)
+{
+	InterfacePtr<ITreeViewController> controller(tree, UseDefaultIID());
+	if (tree == nil || tree->GetWidgetID() != kPtsRowsWidgetID || controller == nil)
+	{
+		return kNotHandled;
+	}
+	NodeIDList selected;
+	controller->GetSelectedItems(selected);
+	int row = -1;
+	if (!selected.empty())
+	{
+		TreeNodePtr<PtsRowNodeID> node(selected[0]);
+		row = node != nil ? node->Row() : -1;
+	}
+	if (row < 0 || row >= fEditor.Count())
+	{
+		this->Rebuild();
+		return kHandled;
+	}
+	if (row != fEditor.GetSelected())
+	{
+		fEditor.Select(row);
+		this->RebuildParams();
+	}
+	return kHandled;
+}
+
 PtsStackView::Result PtsStackView::Toggled(const WidgetID& id, bool on)
 {
-	int control = 0;
-	const int row = this->RowOf(id, &control);
-	if (row >= 0 && control == kRowCheck && row < fEditor.Count())
-	{
-		fEditor.SetEnabled(row, on);
-		return kChanged;
-	}
 	const PtsParamInfo* param = this->ParamInfoOf(this->ParamOf(id));
 	if (param == nullptr)
 	{
-		return row >= 0 ? kHandled : kNotHandled;
+		return kNotHandled;
 	}
 	std::string error;
 	fEditor.SetParam(fEditor.GetSelected(), param->key, on ? "true" : "false", error);
@@ -758,19 +833,6 @@ PtsStackView::Result PtsStackView::Chose(const WidgetID& id, IControlView* view)
 	return kChanged;
 }
 
-/** The scroll bar: the rows show the stack from its value. Not an edit. */
-PtsStackView::Result PtsStackView::Scrolled(IControlView* view)
-{
-	InterfacePtr<ICounterControlData> counter(view, UseDefaultIID());
-	if (view == nil || view->GetWidgetID() != kPtsRowsScrollWidgetID || counter == nil)
-	{
-		return kNotHandled;
-	}
-	fFirst = counter->GetValue();
-	this->Rebuild();
-	return kHandled;
-}
-
 std::string PtsStackOfStyle(IDataBase* db, UID styleUID, std::string* from)
 {
 	// Based On can't loop, but a damaged document's might: stop after many.
@@ -835,7 +897,7 @@ bool16 PtsIsPublicComposer(const ClassID& composer)
 	return composer == kPtsParagraphComposerBoss || composer == kPtsSingleLineComposerBoss;
 }
 
-std::string PtsComposerWarning(bool16 hasModifiers, const std::vector<ClassID>& composers)
+std::string PtsComposerWarning(bool16 hasModifiers, const std::vector<ClassID>& composers, bool16 style)
 {
 	if (!hasModifiers)
 	{
@@ -847,8 +909,8 @@ std::string PtsComposerWarning(bool16 hasModifiers, const std::vector<ClassID>& 
 		return std::string();
 	}
 	// Justification is where the composer is chosen, in a style and in the Paragraph panel's menu.
-	return public_ > 0 ? "\xE2\x9A\xA0 Some paragraphs' composer isn't Public."
-					   : "\xE2\x9A\xA0 Not a Public composer: modifiers do nothing.";
+	const std::string whose = style ? "the style's" : public_ > 0 ? "some paragraphs'" : "the paragraph's";
+	return "\xE2\x9A\xA0 Change " + whose + " composer to Public Paragraph Composer for modifiers to apply.";
 }
 
 std::string PtsNormalStack(const std::string& json)

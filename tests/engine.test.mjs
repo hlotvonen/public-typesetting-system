@@ -9,6 +9,7 @@ import { naturalCenters } from "../modifiers/util.js";
 import supportedRag from "../modifiers/supported-rag.js";
 import softJustify from "../modifiers/soft-justify.js";
 import swissRag from "../modifiers/swiss-rag.js";
+import centerVerse from "../modifiers/center-verse.js";
 
 const font = { ascender: 0.8, descender: -0.2, upem: 1000 };
 
@@ -863,4 +864,48 @@ test("optical margin alignment: an added hyphen hangs; a lead at the start doesn
   const withLead = compose({ paragraphs: [{ text, style: { font, fontSize: 10, leading: 12, opticalMargin: 10, modifiers: [{ id: "marked", enabled: true, params: {} }] } }] },
     createFrame(0, 0, 200, 1000), { checkFast: true, shape: shapeWith(), modifiers: { ...registry, marked } }).lines;
   near(withLead[0].span.x0, 0);
+});
+
+test("center verse: a paragraph's lines, between forced line breaks, centered on a width", () => {
+  // Letters 10 wide, spaces 5: lines 40, 110 and 60 wide, on a measure of 200.
+  const text = "aaaa\u2028aaaaa aaaa a\u2028aaaaaa  ";
+  const ctx = {
+    text, frame: { x: 0, y: 0, width: 220, height: 1000 },
+    style: { indents: { left: 10, right: 10, firstLine: 0 } },
+    measure: (t) => [...t].reduce((sum, c) => sum + (c === " " ? 5 : 10), 0),
+  };
+  const span = { x0: 10, x1: 210 };
+  const x0 = (width, given = ctx) => centerVerse.lineSpan(span, [], given, { width }).x0;
+  near(x0(120), 10 + 40);
+  // Not so far in that the longest line runs over.
+  near(x0(0), 10 + 90);
+  // A width as wide as the measure, or wider: flush left.
+  near(x0(200), 10);
+  near(x0(400), 10);
+  // A line as wide as the measure: flush left.
+  near(x0(120, { ...ctx, text: "a".repeat(30) }), 10);
+});
+
+test("a forced line break ends its line, and only there", () => {
+  // The space before the break trails its line; no line starts with the break.
+  const text = "aaa \u2028bbb ccc ddd\u2028\u2028eee";
+  for (const composer of ["single-line", "paragraph"]) {
+    const lines = setLines(text, { composer, width: 200 });
+    assert.deepEqual(lines.map((l) => lineText(text, l).replace(/\u2028/g, "")), ["aaa", "bbb ccc ddd", "", "eee"], composer);
+    assert.deepEqual(lines.map((l) => l.break), ["line-end", "line-end", "line-end", "end"], composer);
+    // Nothing is measured for it: right aligned, the line ends at the span's end.
+    const right = setLines(text, { composer, width: 200, modifiers: ["right"] });
+    near(right[0].items[2].x + right[0].items[2].width, 200);
+  }
+  // A line too long still breaks before the forced one.
+  const long = setLines("aaa bbb ccc\u2028ddd", { width: 70 });
+  assert.deepEqual(long.map((l) => lineText("aaa bbb ccc\u2028ddd", l).replace(/\u2028/g, "")), ["aaa bbb", "ccc", "ddd"]);
+});
+
+test("center verse: paragraphs of different lines, one edge", () => {
+  const text = "aaaa\u2028aa\naaaaaaaa\u2028a\n\naaaaa";
+  for (const composer of ["single-line", "paragraph"]) {
+    const lines = setLines(text, { composer, width: 200, modifiers: [{ id: "center-verse", params: { width: 100 } }] });
+    assert.deepEqual(lines.filter((l) => l.items.length).map((l) => l.items[0].x), [50, 50, 50, 50, 50], composer);
+  }
 });

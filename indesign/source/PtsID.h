@@ -40,14 +40,20 @@ DECLARE_PMID(kClassIDSpace, kPtsStyleDialogPanelBoss, kPtsPrefix + 6)
 DECLARE_PMID(kClassIDSpace, kPtsStartupBoss, kPtsPrefix + 7)
 DECLARE_PMID(kClassIDSpace, kPtsActionComponentBoss, kPtsPrefix + 8)
 DECLARE_PMID(kClassIDSpace, kPtsEditBoxWidgetBoss, kPtsPrefix + 9)
-DECLARE_PMID(kClassIDSpace, kPtsNameWidgetBoss, kPtsPrefix + 10)
 DECLARE_PMID(kClassIDSpace, kPtsLengthEditBoxWidgetBoss, kPtsPrefix + 11)
 DECLARE_PMID(kClassIDSpace, kPtsSizeEditBoxWidgetBoss, kPtsPrefix + 12)
+DECLARE_PMID(kClassIDSpace, kPtsRowsTreeWidgetBoss, kPtsPrefix + 13)
+DECLARE_PMID(kClassIDSpace, kPtsRowCheckWidgetBoss, kPtsPrefix + 14)
+DECLARE_PMID(kClassIDSpace, kPtsRowButtonWidgetBoss, kPtsPrefix + 15)
 
 // InterfaceIDs:
 DECLARE_PMID(kInterfaceIDSpace, IID_IPTSSTYLEDIALOGOBSERVER, kPtsPrefix + 0)
 DECLARE_PMID(kInterfaceIDSpace, IID_IPTSSTYLEWRITER, kPtsPrefix + 1)
 DECLARE_PMID(kInterfaceIDSpace, IID_IPTSSTYLEDIALOGWATCHER, kPtsPrefix + 2)
+DECLARE_PMID(kInterfaceIDSpace, IID_IPTSROWSDATA, kPtsPrefix + 3)
+// Not an interface: the protocol a tree view of rows tells a row's click on (PtsRowsTree.h).
+DECLARE_PMID(kInterfaceIDSpace, IID_IPTSROWACTION, kPtsPrefix + 4)
+DECLARE_PMID(kInterfaceIDSpace, IID_IPTSROWSREFRESHER, kPtsPrefix + 5)
 
 // ImplementationIDs:
 DECLARE_PMID(kImplementationIDSpace, kPtsSingleLineServiceProviderImpl,	kPtsPrefix + 0)
@@ -65,11 +71,17 @@ DECLARE_PMID(kImplementationIDSpace, kPtsStyleDialogWatcherImpl,			kPtsPrefix + 
 DECLARE_PMID(kImplementationIDSpace, kPtsStartupImpl,						kPtsPrefix + 12)
 DECLARE_PMID(kImplementationIDSpace, kPtsActionComponentImpl,				kPtsPrefix + 13)
 DECLARE_PMID(kImplementationIDSpace, kPtsEditBoxEventHandlerImpl,			kPtsPrefix + 14)
-DECLARE_PMID(kImplementationIDSpace, kPtsNameEventHandlerImpl,				kPtsPrefix + 15)
+DECLARE_PMID(kImplementationIDSpace, kPtsRowsDataImpl,					kPtsPrefix + 16)
+DECLARE_PMID(kImplementationIDSpace, kPtsRowsTreeAdapterImpl,				kPtsPrefix + 17)
+DECLARE_PMID(kImplementationIDSpace, kPtsRowsTreeWidgetMgrImpl,			kPtsPrefix + 18)
+DECLARE_PMID(kImplementationIDSpace, kPtsRowControlObserverImpl,			kPtsPrefix + 19)
+DECLARE_PMID(kImplementationIDSpace, kPtsRowsRefresherImpl,				kPtsPrefix + 20)
 
 // Messages: an arrow key in a param's field, sent to its observers with a
-// PtsNudge (PtsStackView.h).
+// PtsNudge (PtsStackView.h); a click on a row's control, sent to the rows'
+// tree view's observers with a PtsRowAction (PtsRowsTree.h).
 DECLARE_PMID(kMessageIDSpace, kPtsNudgeMessage, kPtsPrefix + 0)
+DECLARE_PMID(kMessageIDSpace, kPtsRowActionMessage, kPtsPrefix + 1)
 
 // ActionIDs:
 DECLARE_PMID(kActionIDSpace, kPtsPanelWidgetActionID,		kPtsPrefix + 0)
@@ -78,7 +90,6 @@ DECLARE_PMID(kActionIDSpace, kPtsOpenModifierFolderActionID,	kPtsPrefix + 2)
 
 // WidgetIDs:
 DECLARE_PMID(kWidgetIDSpace, kPtsPanelWidgetID,				kPtsPrefix + 0)
-DECLARE_PMID(kWidgetIDSpace, kPtsStyleNameWidgetID,			kPtsPrefix + 1)
 DECLARE_PMID(kWidgetIDSpace, kPtsStackWidgetID,				kPtsPrefix + 2)
 DECLARE_PMID(kWidgetIDSpace, kPtsMessageWidgetID,			kPtsPrefix + 3)
 DECLARE_PMID(kWidgetIDSpace, kPtsButtonsWidgetID,			kPtsPrefix + 4)
@@ -92,30 +103,30 @@ DECLARE_PMID(kWidgetIDSpace, kPtsSettingsTitleWidgetID,		kPtsPrefix + 11)
 DECLARE_PMID(kWidgetIDSpace, kPtsParamsWidgetID,			kPtsPrefix + 12)
 DECLARE_PMID(kWidgetIDSpace, kPtsRevertWidgetID,			kPtsPrefix + 13)
 DECLARE_PMID(kWidgetIDSpace, kPtsStyleDialogPanelWidgetID,	kPtsPrefix + 14)
-DECLARE_PMID(kWidgetIDSpace, kPtsRowsScrollWidgetID,		kPtsPrefix + 15)
-DECLARE_PMID(kWidgetIDSpace, kPtsComposerWidgetID,			kPtsPrefix + 16)
+DECLARE_PMID(kWidgetIDSpace, kPtsStatusWidgetID,			kPtsPrefix + 16)
+// A row's node widget in the rows' tree view (kPtsRowsWidgetID), and its controls.
+DECLARE_PMID(kWidgetIDSpace, kPtsRowNodeWidgetID,			kPtsPrefix + 17)
+DECLARE_PMID(kWidgetIDSpace, kPtsRowCheckWidgetID,			kPtsPrefix + 18)
+DECLARE_PMID(kWidgetIDSpace, kPtsRowNameWidgetID,			kPtsPrefix + 19)
+DECLARE_PMID(kWidgetIDSpace, kPtsRowUpWidgetID,				kPtsPrefix + 20)
+DECLARE_PMID(kWidgetIDSpace, kPtsRowDownWidgetID,			kPtsPrefix + 21)
+DECLARE_PMID(kWidgetIDSpace, kPtsRowRemoveWidgetID,			kPtsPrefix + 22)
 
-// The panel's rows and params get widget IDs from these, at runtime: row r's
-// k-th control is kPtsRowWidgetBase + r * kPtsRowControls + k, param p's
-// label kPtsParamWidgetBase + 6 * p, and its controls, one shown at a time,
+// The panel's params get widget IDs from this, at runtime: param p's label
+// kPtsParamWidgetBase + 6 * p, and its controls, one shown at a time,
 // + 1 (a text field), + 2 (a checkbox), + 3 (a menu), + 4 (a length's
 // measure field) and + 5 (a type size's).
-#define kPtsRowWidgetBase		(kPtsPrefix + 64)
-#define kPtsRowControls			6
-// kPtsVisibleRows rows show a stack of any length, kPtsRowsScrollWidgetID
-// scrolling them when it is longer.
-#define kPtsVisibleRows			8
 #define kPtsParamWidgetBase		(kPtsPrefix + 160)
 #define kPtsMaxParams			5
 
 // Views the panel makes at runtime, each with its LocaleIndex.
 #define kPtsRowCheckRsrcID		(kSDKDefPanelResourceID + 101)
-#define kPtsSmallButtonRsrcID	(kSDKDefPanelResourceID + 102)
 #define kPtsLabelRsrcID			(kSDKDefPanelResourceID + 103)
 #define kPtsEditRsrcID			(kSDKDefPanelResourceID + 104)
 #define kPtsDropDownRsrcID		(kSDKDefPanelResourceID + 105)
-#define kPtsNameRsrcID			(kSDKDefPanelResourceID + 106)
-#define kPtsScrollBarRsrcID		(kSDKDefPanelResourceID + 107)
+#define kPtsRowNodeRsrcID		(kSDKDefPanelResourceID + 107)
+// A row's height, in the rows' tree view.
+#define kPtsRowHeight			22
 #define kPtsLengthRsrcID		(kSDKDefPanelResourceID + 108)
 #define kPtsSizeRsrcID			(kSDKDefPanelResourceID + 109)
 

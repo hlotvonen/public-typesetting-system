@@ -316,19 +316,50 @@ public:
 				message = "From " + from + ", its Based On: an edit sets them in this style.";
 			}
 		}
-		fView.SetText(kPtsStyleNameWidgetID, name.empty() ? "Paragraph style" : "Paragraph style: " + name);
 		fView.SetText(kPtsMessageWidgetID, message);
+		fStatus = name.empty() ? "Modifiers of the new paragraph style." : "Modifiers of paragraph style \xE2\x80\x9C" + name + "\xE2\x80\x9D.";
 		this->ShowComposerWarning(stack, fStyle != kInvalidUID ? PtsComposerOfStyle(fWorkspace.GetDataBase(), fStyle) : kInvalidClass);
 		fView.Show(stack);
 		fView.EnableEditing(kTrue);
 	}
 
-	/** Warns if the style has modifiers but isn't set with a Public composer. */
+	/** Reads the style's composer again, and shows the warning again if it
+		changed: the Justification panel changes it in the dialog's
+		attributes, which tell no one. The watcher calls it while the dialog
+		is open. */
+	void RecheckComposer()
+	{
+		if (fWorkspace.GetDataBase() == nil)
+		{
+			return; // not begun
+		}
+		ClassID composer = kInvalidClass;
+		InterfacePtr<ITextAttributes> working(this->QueryDialog<ITextAttributes>(IID_ITEXTATTRIBUTES));
+		InterfacePtr<IStyleInfo> info(this->QueryDialog<IStyleInfo>(IID_ISTYLEINFO));
+		if (working != nil && info != nil)
+		{
+			InterfacePtr<const ITextAttrClassID> own(static_cast<const ITextAttrClassID*>(
+				working->QueryByClassID(kTextAttrComposerBoss, IID_ITEXTATTRCLASSID)));
+			composer = own != nil ? own->GetClassData() : PtsComposerOfStyle(fWorkspace.GetDataBase(), info->GetBasedOn());
+		}
+		else if (fStyle != kInvalidUID)
+		{
+			composer = PtsComposerOfStyle(fWorkspace.GetDataBase(), fStyle);
+		}
+		if (composer != fComposer)
+		{
+			PtsLog("Paragraph Style Options: the composer is now 0x%X\n", static_cast<unsigned>(composer.Get()));
+			this->ShowComposerWarning(fView.GetStack(), composer);
+		}
+	}
+
+	/** Shows whose modifiers these are (fStatus), and warns if the style has modifiers but isn't set with a Public composer. */
 	void ShowComposerWarning(const std::vector<PtsModifierUse>& stack, const ClassID& composer)
 	{
 		fComposer = composer;
 		const bool16 hasModifiers = std::any_of(stack.begin(), stack.end(), [](const PtsModifierUse& use) { return use.enabled; });
-		fView.SetText(kPtsComposerWidgetID, PtsComposerWarning(hasModifiers, {composer}));
+		const std::string warning = PtsComposerWarning(hasModifiers, {composer}, kTrue);
+		fView.SetText(kPtsStatusWidgetID, warning.empty() ? fStatus : fStatus + "\n" + warning);
 	}
 
 	/** After OK: has the style checked for the edited stack, once the dialog is done. */
@@ -499,11 +530,11 @@ private:
 		PtsLog("Paragraph Style Options: \"%s\" (%s), %d attributes, modifiers %s\n", name.c_str(),
 			   fStyle != kInvalidUID ? "found" : "a new style", static_cast<int>(working->CountBosses()),
 			   json.empty() ? "not set" : json.c_str());
-		fView.SetText(kPtsStyleNameWidgetID, name.empty() ? "Paragraph style" : "Paragraph style: " + name);
 		fView.SetText(kPtsMessageWidgetID, message);
 		// The composer as the dialog has it, the Justification panel's choice too; else its Based On style's.
 		InterfacePtr<const ITextAttrClassID> composer(static_cast<const ITextAttrClassID*>(
 			working->QueryByClassID(kTextAttrComposerBoss, IID_ITEXTATTRCLASSID)));
+		fStatus = name.empty() ? "Modifiers of the new paragraph style." : "Modifiers of paragraph style \xE2\x80\x9C" + name + "\xE2\x80\x9D.";
 		this->ShowComposerWarning(stack, composer != nil ? composer->GetClassData()
 														 : PtsComposerOfStyle(fWorkspace.GetDataBase(), info->GetBasedOn()));
 		fView.Show(stack);
@@ -563,6 +594,8 @@ private:
 	bool fEdited = false;
 	/** The style's composer, as last read; kInvalidClass if none sets it. */
 	ClassID fComposer = kInvalidClass;
+	/** Which style's modifiers the panel shows, above the composer warning. */
+	std::string fStatus;
 	/** OK was clicked, with the edit kept. */
 	bool fCommitted = false;
 	/** The stack the style had itself, as JSON, put back without OK. */
@@ -685,6 +718,11 @@ public:
 		if (!fListed)
 		{
 			this->List(switcher, panel, name, added);
+		}
+		InterfacePtr<IObserver> observer(switcher->GetDialogPanel(kPtsStyleDialogPanelWidgetID), IID_IPTSSTYLEDIALOGOBSERVER);
+		if (observer != nil)
+		{
+			static_cast<PtsStyleDialogObserver*>(observer.get())->RecheckComposer();
 		}
 		return kInterval;
 	}

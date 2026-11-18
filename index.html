@@ -85,6 +85,7 @@ It is a way I have of driving off the spleen and regulating the circulation. Whe
 This is my substitute for pistol and ball.
 
 There now is your insular city of the Manhattoes, belted round by wharves as Indian isles by coral reefs; commerce surrounds it with her surf.</textarea>
+    <p class="hint">Return starts a paragraph; Shift-Return types a forced line break, which ends the line inside it.</p>
     <div class="field"><span>Sample text</span><div id="samples"></div></div>
     <button type="button" id="insertObject">Insert anchored object</button>
     <label class="field"><span>Object width (pt)</span><input type="number" id="objectWidth" value="40" min="0" step="1"></label>
@@ -625,6 +626,8 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 
   // Tab in the text box types a tab, as in InDesign, unless Esc was pressed
   // just before: then it moves on, so the keyboard can still leave the box.
+  // Shift-Return types a forced line break (U+2028), as in InDesign: the
+  // line ends there and the paragraph goes on.
   let escaped = false;
   $("text").addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
@@ -633,10 +636,13 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     }
     const leave = escaped;
     escaped = false;
-    if (event.key !== "Tab" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || leave) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    const typed = event.key === "Tab" && !event.shiftKey && !leave ? "\t"
+      : event.key === "Enter" && event.shiftKey ? "\u2028" : null;
+    if (typed === null) return;
     event.preventDefault();
     const text = $("text");
-    text.setRangeText("\t", text.selectionStart, text.selectionEnd, "end");
+    text.setRangeText(typed, text.selectionStart, text.selectionEnd, "end");
     scheduleUpdate();
   });
 

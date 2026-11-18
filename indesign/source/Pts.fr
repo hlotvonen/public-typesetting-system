@@ -32,6 +32,7 @@
 #include "InterfaceColorDefines.h"
 #include "IControlViewDefs.h"
 #include "SysControlIds.h"
+#include "TreeViewDefs.h"
 #include "IDList.fh"
 #include "IDListPair.fh"
 #include "TextStylePanelID.h"
@@ -234,16 +235,44 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		}
 	},
 
-	/** A row's modifier name: a static text that, clicked, shows the
-		modifier's params, as the row's Edit button does.
-		@see PtsEditBox.cpp
+	/** The panels' modifier rows: a tree view, which scrolls, with a node
+		for each row (kPtsRowNodeRsrcID). Its observers (PtsStackView) are
+		told a row's selection, which shows its params, and a click on a
+		row's control (kPtsRowActionMessage).
+		@see PtsRowsTree.cpp
 	*/
 	Class
 	{
-		kPtsNameWidgetBoss,
-		kStaticTextWidgetBoss,
+		kPtsRowsTreeWidgetBoss,
+		kTreeViewWidgetBoss,
 		{
-			IID_IEVENTHANDLER, kPtsNameEventHandlerImpl,
+			IID_ITREEVIEWWIDGETMGR, kPtsRowsTreeWidgetMgrImpl,
+			IID_ITREEVIEWHIERARCHYADAPTER, kPtsRowsTreeAdapterImpl,
+			IID_IPTSROWSDATA, kPtsRowsDataImpl,
+		}
+	},
+
+	/** A row's checkbox, which observes itself and tells the rows' tree view.
+		@see PtsRowsTree.cpp
+	*/
+	Class
+	{
+		kPtsRowCheckWidgetBoss,
+		kCheckBoxWidgetBoss,
+		{
+			IID_IOBSERVER, kPtsRowControlObserverImpl,
+		}
+	},
+
+	/** A row's ↑, ↓ and × buttons, as its checkbox.
+		@see PtsRowsTree.cpp
+	*/
+	Class
+	{
+		kPtsRowButtonWidgetBoss,
+		kButtonWidgetBoss,
+		{
+			IID_IOBSERVER, kPtsRowControlObserverImpl,
 		}
 	},
 
@@ -259,8 +288,9 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		}
 	},
 
-	/** Writes the stack the style dialog's panel left, after the dialog.
-		@see PtsStyleDialog.cpp
+	/** Writes the stack the style dialog's panel left, after the dialog;
+		shows the panels' rows once InDesign is idle.
+		@see PtsStyleDialog.cpp, PtsRowsTree.cpp
 	*/
 	AddIn
 	{
@@ -269,6 +299,7 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		{
 			IID_IPTSSTYLEWRITER, kPtsStyleWriterImpl,
 			IID_IPTSSTYLEDIALOGWATCHER, kPtsStyleDialogWatcherImpl,
+			IID_IPTSROWSREFRESHER, kPtsRowsRefresherImpl,
 		}
 	},
 }}};
@@ -363,6 +394,16 @@ resource LocaleIndex (kSDKDefPanelResourceID)
 	}
 };
 
+// The rows' tree view, in the PTS panel (laid out by EVE) and in Paragraph Style Options.
+type PtsRowsTreeWidget (kViewRsrcType) : TreeViewWidget (ClassID = kPtsRowsTreeWidgetBoss)
+{
+};
+
+type PtsEVERowsTreeWidget (kViewRsrcType) : TreeViewWidget (ClassID = kPtsRowsTreeWidgetBoss)
+{
+	WidgetEveInfo;
+};
+
 type PtsPanelWidget(kViewRsrcType) : PalettePanelWidget(ClassID = kPtsPanelWidgetBoss)
 {
 	CPanelMenuData;
@@ -392,40 +433,51 @@ resource PtsPanelWidget(kSDKDefPanelResourceID + index_enUS)
 	kPtsPanelWidgetID,				// WidgetID
 	kPMRsrcID_None,					// RsrcID
 	kBindNone,						// Binding
-	Frame(0,0,310,420),				// Frame: left, top, right, bottom
+	Frame(0,0,310,427),				// Frame: left, top, right, bottom
 	kTrue, kTrue,					// Visible, Enabled
 	kFalse,							// Erase background
 	kInterfacePaletteFill,			// Erase to color
 	kFalse,							// Draw dropshadow
 	kPtsPanelTitleKey,				// Panel name
 	{
-		EVEStaticTextWidget
+		// Whose modifiers the text has, and a warning when its composer isn't
+		// a Public one, which modifiers need. Three lines.
+		EVEStaticMultiLineTextWidget
 		(
-			kPtsStyleNameWidgetID, kSysStaticTextPMRsrcId, kBindNone,
-			Frame(5,5,305,21),
+			kPtsStatusWidgetID, kPMRsrcID_None, kBindNone,
+			Frame(5,5,305,50),
 			kTrue, kTrue,
-			kAlignLeft, kEllipsizeEnd, kTrue,
+			kAlignLeft, kDontEllipsize, kTrue,
+			0,						// no scroll bar
+			kPaletteWindowFontId,
+			2,						// pixels between lines
+			0, 0,					// inset
 			"",
-			0,
 			kEVERegularSpaceAfter,
 		),
 
-		// The stack's rows, made at runtime: kPtsVisibleRows of them, and a scroll
-		// bar for a longer stack.
-		EVEGenericPanelWidget
+		// The stack's rows, a node each, made by the tree view as it scrolls.
+		PtsEVERowsTreeWidget
 		(
-			kPtsRowsWidgetID, 0, 0, kBindNone,
-			Frame(5,24,305,200),
+			kPtsRowsWidgetID, kPMRsrcID_None, kBindNone,
+			Frame(5,53,305,229),
 			kTrue, kTrue,
-			kEVERegularSpaceAfter,
+			kTrue, kInterfacePaletteFill,	// erased before it draws, to the panel's color
+			"",
+			kHideRootNode | kDrawEndLine,
+			kFalse, kTrue,					// no horizontal scroll bar, a vertical one
+			kPtsRowHeight, kPtsRowHeight,	// scrolled a row at a time
+			0, 0,
+			1, kFalse, kFalse,				// a row selected at a time: the one whose params are shown
 			{
-			}
+			},
+			kEVERegularSpaceAfter,
 		),
 
 		EVEDropDownListWidget
 		(
 			kPtsAddListWidgetID, kSysDropDownPMRsrcId, kBindNone,
-			Frame(5,204,220,224),
+			Frame(5,233,220,253),
 			kTrue, kTrue,
 			{{
 			}},
@@ -435,7 +487,7 @@ resource PtsPanelWidget(kSDKDefPanelResourceID + index_enUS)
 		EVEButtonWidget
 		(
 			kPtsAddButtonWidgetID, kSysButtonPMRsrcId, kBindNone,
-			Frame(225,204,305,226),
+			Frame(225,233,305,255),
 			kTrue, kTrue,
 			kPtsAddKey,
 			kEVERegularSpaceAfter,
@@ -444,7 +496,7 @@ resource PtsPanelWidget(kSDKDefPanelResourceID + index_enUS)
 		EVEStaticTextWidget
 		(
 			kPtsSettingsTitleWidgetID, kSysStaticTextPMRsrcId, kBindNone,
-			Frame(5,232,305,248),
+			Frame(5,261,305,277),
 			kTrue, kTrue,
 			kAlignLeft, kEllipsizeEnd, kTrue,
 			"",
@@ -456,7 +508,7 @@ resource PtsPanelWidget(kSDKDefPanelResourceID + index_enUS)
 		EVEGenericPanelWidget
 		(
 			kPtsParamsWidgetID, 0, 0, kBindNone,
-			Frame(5,252,305,372),
+			Frame(5,281,305,401),
 			kTrue, kTrue,
 			kEVERegularSpaceAfter,
 			{
@@ -466,7 +518,7 @@ resource PtsPanelWidget(kSDKDefPanelResourceID + index_enUS)
 		EVEStaticTextWidget
 		(
 			kPtsMessageWidgetID, kSysStaticTextPMRsrcId, kBindNone,
-			Frame(5,376,305,392),
+			Frame(5,405,305,421),
 			kTrue, kTrue,
 			kAlignLeft, kEllipsizeEnd, kTrue,
 			"",
@@ -474,17 +526,6 @@ resource PtsPanelWidget(kSDKDefPanelResourceID + index_enUS)
 			kEVERegularSpaceAfter,
 		),
 
-		// A warning when the text's composer isn't a Public one, which modifiers need.
-		EVEStaticTextWidget
-		(
-			kPtsComposerWidgetID, kSysStaticTextPMRsrcId, kBindNone,
-			Frame(5,396,305,412),
-			kTrue, kTrue,
-			kAlignLeft, kEllipsizeEnd, kTrue,
-			"",
-			0,
-			kEVERegularSpaceAfter,
-		),
 
 	}
 
@@ -493,8 +534,84 @@ resource PtsPanelWidget(kSDKDefPanelResourceID + index_enUS)
 	kEVEArrangeChildrenInColumn | kEVELargeMargin,
 };
 
-/*  Views the panel makes at runtime, for its rows and params; each gets its
-	widget ID, frame and text then.
+/*  A row's node widget in the rows' tree view: its checkbox, its name, which a
+	click on selects the row, and ↑, ↓ and ×, labelled at runtime. The
+	controls are bound to the node's sides, which the tree view sizes.
+*/
+type PtsRowNodeWidget (kViewRsrcType) : PrimaryResourcePanelWidget (ClassID = kTreeNodeWidgetBoss)
+{
+};
+
+type PtsRowCheckWidget (kViewRsrcType) : CheckBoxWidget (ClassID = kPtsRowCheckWidgetBoss)
+{
+};
+
+type PtsRowButtonWidget (kViewRsrcType) : ButtonWidget (ClassID = kPtsRowButtonWidgetBoss)
+{
+};
+
+resource LocaleIndex (kPtsRowNodeRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kPtsRowNodeRsrcID + index_enUS
+	}
+};
+
+resource PtsRowNodeWidget (kPtsRowNodeRsrcID + index_enUS)
+{
+	__FILE__, __LINE__,
+	kPtsRowNodeWidgetID, kPMRsrcID_None,
+	kBindLeft | kBindRight,
+	Frame(0,0,284,kPtsRowHeight),
+	kTrue, kTrue,
+	"",
+	{
+		PtsRowCheckWidget
+		(
+			kPtsRowCheckWidgetID, kSysCheckBoxPMRsrcId, kBindLeft,
+			Frame(3,2,21,20),
+			kTrue, kTrue,
+			kAlignLeft,
+			""
+		),
+		InfoStaticTextWidget
+		(
+			kPtsRowNameWidgetID, kPMRsrcID_None, kBindLeft | kBindRight,
+			Frame(24,3,192,19),
+			kTrue, kTrue,
+			kAlignLeft, kEllipsizeEnd, kTrue,
+			"",
+			0,
+			kPaletteWindowSystemScriptFontId,
+			kPaletteWindowSystemScriptHiliteFontId,
+		),
+		PtsRowButtonWidget
+		(
+			kPtsRowUpWidgetID, kSysButtonPMRsrcId, kBindRight,
+			Frame(196,1,222,21),
+			kTrue, kTrue,
+			""
+		),
+		PtsRowButtonWidget
+		(
+			kPtsRowDownWidgetID, kSysButtonPMRsrcId, kBindRight,
+			Frame(225,1,251,21),
+			kTrue, kTrue,
+			""
+		),
+		PtsRowButtonWidget
+		(
+			kPtsRowRemoveWidgetID, kSysButtonPMRsrcId, kBindRight,
+			Frame(254,1,280,21),
+			kTrue, kTrue,
+			""
+		),
+	}
+};
+
+/*  Views the panel makes at runtime, for its params; each gets its widget
+	ID, frame and text then.
 */
 resource LocaleIndex (kPtsRowCheckRsrcID)
 {
@@ -510,22 +627,6 @@ resource CheckBoxWidget (kPtsRowCheckRsrcID + index_enUS)
 	Frame(0,0,170,18),
 	kTrue, kTrue,
 	kAlignLeft,
-	""
-};
-
-resource LocaleIndex (kPtsSmallButtonRsrcID)
-{
-	kViewRsrcType,
-	{
-		kWildFS, k_Wild, kPtsSmallButtonRsrcID + index_enUS
-	}
-};
-
-resource ButtonWidget (kPtsSmallButtonRsrcID + index_enUS)
-{
-	kInvalidWidgetID, kSysButtonPMRsrcId, kBindNone,
-	Frame(0,0,26,20),
-	kTrue, kTrue,
 	""
 };
 
@@ -547,51 +648,12 @@ resource StaticTextWidget (kPtsLabelRsrcID + index_enUS)
 	0
 };
 
-resource LocaleIndex (kPtsScrollBarRsrcID)
-{
-	kViewRsrcType,
-	{
-		kWildFS, k_Wild, kPtsScrollBarRsrcID + index_enUS
-	}
-};
-
-resource ScrollBarWidget (kPtsScrollBarRsrcID + index_enUS)
-{
-	kInvalidWidgetID, kSysVScrollBarPMRsrcId, kBindNone,
-	Frame(0,0,13,176),
-	kTrue, kTrue,
-	0, 0, 0, 1, 1,			// min, max, value, increment, page increment: set when a stack is shown
-	0, 0, 0,				// no acceleration (threshold, max, increment)
-};
-
 resource LocaleIndex (kPtsEditRsrcID)
 {
 	kViewRsrcType,
 	{
 		kWildFS, k_Wild, kPtsEditRsrcID + index_enUS
 	}
-};
-
-resource LocaleIndex (kPtsNameRsrcID)
-{
-	kViewRsrcType,
-	{
-		kWildFS, k_Wild, kPtsNameRsrcID + index_enUS
-	}
-};
-
-type PtsNameWidget (kViewRsrcType) : StaticTextWidget (ClassID = kPtsNameWidgetBoss)
-{
-};
-
-resource PtsNameWidget (kPtsNameRsrcID + index_enUS)
-{
-	kInvalidWidgetID, kSysStaticTextPMRsrcId, kBindNone,
-	Frame(0,0,150,16),
-	kTrue, kTrue,
-	kAlignLeft, kEllipsizeEnd, kTrue,
-	"",
-	0
 };
 
 type PtsEditBoxWidget (kViewRsrcType) : TextEditBoxWidget (ClassID = kPtsEditBoxWidgetBoss)
@@ -734,26 +796,35 @@ resource PtsStyleDialogPanelWidget(kPtsStyleDialogPanelRsrcID + index_enUS)
 	kPtsStyleDialogPanelWidgetID,	// WidgetID
 	kPMRsrcID_None,					// RsrcID
 	kBindNone,						// Binding
-	Frame(0,0,310,420),				// Frame: left, top, right, bottom
+	Frame(0,0,310,427),				// Frame: left, top, right, bottom
 	kTrue, kTrue,					// Visible, Enabled
 	kPtsPanelTitleKey,				// Panel name, in the dialog's list
 	{
-		StaticTextWidget
+		StaticMultiLineTextWidget
 		(
-			kPtsStyleNameWidgetID, kSysStaticTextPMRsrcId, kBindNone,
-			Frame(5,5,305,21),
+			kPtsStatusWidgetID, kPMRsrcID_None, kBindNone,
+			Frame(5,5,305,50),
 			kTrue, kTrue,
-			kAlignLeft, kEllipsizeEnd, kTrue,
-			"",
-			0
+			kAlignLeft, kDontEllipsize, kTrue,
+			0,
+			kPaletteWindowFontId,
+			2,
+			0, 0,
+			""
 		),
 
-		GenericPanelWidget
+		PtsRowsTreeWidget
 		(
-			kPtsRowsWidgetID, 0, 0, kBindNone,
-			Frame(5,24,305,200),
+			kPtsRowsWidgetID, kPMRsrcID_None, kBindNone,
+			Frame(5,53,305,229),
 			kTrue, kTrue,
+			kTrue, kInterfacePaletteFill,
 			"",
+			kHideRootNode | kDrawEndLine,
+			kFalse, kTrue,
+			kPtsRowHeight, kPtsRowHeight,
+			0, 0,
+			1, kFalse, kFalse,
 			{
 			}
 		),
@@ -761,7 +832,7 @@ resource PtsStyleDialogPanelWidget(kPtsStyleDialogPanelRsrcID + index_enUS)
 		DropDownListWidget
 		(
 			kPtsAddListWidgetID, kSysDropDownPMRsrcId, kBindNone,
-			Frame(5,204,220,224),
+			Frame(5,233,220,253),
 			kTrue, kTrue,
 			{{
 			}}
@@ -770,7 +841,7 @@ resource PtsStyleDialogPanelWidget(kPtsStyleDialogPanelRsrcID + index_enUS)
 		ButtonWidget
 		(
 			kPtsAddButtonWidgetID, kSysButtonPMRsrcId, kBindNone,
-			Frame(225,204,305,226),
+			Frame(225,233,305,255),
 			kTrue, kTrue,
 			kPtsAddKey
 		),
@@ -778,7 +849,7 @@ resource PtsStyleDialogPanelWidget(kPtsStyleDialogPanelRsrcID + index_enUS)
 		StaticTextWidget
 		(
 			kPtsSettingsTitleWidgetID, kSysStaticTextPMRsrcId, kBindNone,
-			Frame(5,232,305,248),
+			Frame(5,261,305,277),
 			kTrue, kTrue,
 			kAlignLeft, kEllipsizeEnd, kTrue,
 			"",
@@ -788,7 +859,7 @@ resource PtsStyleDialogPanelWidget(kPtsStyleDialogPanelRsrcID + index_enUS)
 		GenericPanelWidget
 		(
 			kPtsParamsWidgetID, 0, 0, kBindNone,
-			Frame(5,252,305,372),
+			Frame(5,281,305,401),
 			kTrue, kTrue,
 			"",
 			{
@@ -798,22 +869,13 @@ resource PtsStyleDialogPanelWidget(kPtsStyleDialogPanelRsrcID + index_enUS)
 		StaticTextWidget
 		(
 			kPtsMessageWidgetID, kSysStaticTextPMRsrcId, kBindNone,
-			Frame(5,376,305,392),
+			Frame(5,405,305,421),
 			kTrue, kTrue,
 			kAlignLeft, kEllipsizeEnd, kTrue,
 			"",
 			0
 		),
 
-		StaticTextWidget
-		(
-			kPtsComposerWidgetID, kSysStaticTextPMRsrcId, kBindNone,
-			Frame(5,396,305,412),
-			kTrue, kTrue,
-			kAlignLeft, kEllipsizeEnd, kTrue,
-			"",
-			0
-		),
 	}
 
 	kEVEArrangeChildrenInColumn | kEVENoMargin,

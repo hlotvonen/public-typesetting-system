@@ -282,6 +282,8 @@ export function compose(story, frame, options) {
       candidates: breakCandidates(paragraph, items, runs, info.scripts, style, shapeText, hyphenate),
       kashidaAt: kashidaItems(info.text, items, shapeText),
     }));
+    // The candidates at forced line breaks, by their index in candidates.
+    const forced = candidates.flatMap((c, n) => (c.kind === "line-end" ? [n] : []));
     // The tatweel a kashida is drawn with, in an item's font and size.
     const tatweels = new Map();
     const tatweelOf = (item) => {
@@ -718,10 +720,12 @@ export function compose(story, frame, options) {
 
       const { limit } = style.hyphenation;
       const hyphenOk = !(limit > 0 && hyphens >= limit);
-      // The candidates after i, the same for every node at this break.
+      // The candidates after i, the same for every node at this break, up to
+      // the first forced line break, which the line may not run past.
       if (!evaluated.ends.has(hyphenOk)) {
         const after = items.length === 0 ? 0 : firstAfter(candidates, i);
-        evaluated.ends.set(hyphenOk, hyphenOk ? candidates.slice(after) : candidates.slice(after).filter((c) => c.kind !== "hyphen"));
+        const upTo = (forced.find((n) => n >= after) ?? candidates.length - 1) + 1;
+        evaluated.ends.set(hyphenOk, candidates.slice(after, upTo).filter((c) => hyphenOk || c.kind !== "hyphen"));
       }
       const ends = evaluated.ends.get(hyphenOk);
 
@@ -1754,14 +1758,14 @@ function shapeRuns(paragraph, info, runs, style, shape, given) {
     let space = null;
     for (let k = run.start; k < run.end; k++) {
       const c = paragraph.text[k];
-      if (c !== OBJECT_CHARACTER && c !== TAB && c !== RIGHT_INDENT_TAB) continue;
+      if (c !== OBJECT_CHARACTER && c !== TAB && c !== RIGHT_INDENT_TAB && c !== FORCED_LINE_BREAK) continue;
       shapeText(start, k);
       if (c === OBJECT_CHARACTER) {
         items.push(objectItem(paragraph, k, run, given[r].leading === "auto"));
       } else {
         space ??= shapeAt({ text: " ", style: runStyle, direction: "ltr", script: "Zyyy", language: style.language, context: { text: " ", start: 0 } },
           style, shape, run.font === style.font)[0];
-        items.push(tabItem(space, k, run, c === RIGHT_INDENT_TAB));
+        items.push(c === FORCED_LINE_BREAK ? forcedBreakItem(space, k, run) : tabItem(space, k, run, c === RIGHT_INDENT_TAB));
       }
       start = k + 1;
     }
@@ -1771,6 +1775,9 @@ function shapeRuns(paragraph, info, runs, style, shape, given) {
 }
 
 export const TAB = "\t";
+// A forced line break (InDesign's Shift-Return): the line ends there, and the
+// paragraph goes on on the next.
+export const FORCED_LINE_BREAK = "\u2028";
 // InDesign's right indent tab (Shift-Tab there): its text ends at the line's end.
 export const RIGHT_INDENT_TAB = "\u0008";
 
@@ -1783,6 +1790,15 @@ function tabItem(space, char, run, toEnd) {
     ...(space ?? { font: run.font, size: run.fontSize, ascent: run.font.ascender * run.fontSize, descent: -run.font.descender * run.fontSize }),
     kind: "tab", char, width, unit: width, isSpace: false, leading: run.leading, x: 0, script: "Zyyy",
     ...(toEnd ? { toEnd: true } : {}),
+  };
+}
+
+// A forced line break's item: a space's glyph, so nothing is drawn, 0 wide.
+// A space, so it trails its line: never spaced, scaled or measured.
+function forcedBreakItem(space, char, run) {
+  return {
+    ...(space ?? { font: run.font, size: run.fontSize, ascent: run.font.ascender * run.fontSize, descent: -run.font.descender * run.fontSize }),
+    kind: "line-end", char, width: 0, isSpace: true, leading: run.leading, x: 0, script: "Zyyy",
   };
 }
 
@@ -1825,7 +1841,8 @@ function usesGlyphExpansions({ glyphScaling: { min, desired, max }, widthAxis })
   return min !== 1 || desired !== 1 || max !== 1 || widthAxis !== null;
 }
 
-// Where lines may end, in order: after each space, after a tab, after a dash
+// Where lines may end, in order: after each space, after a forced line
+// break, after a tab, after a dash
 // between two words ("precisely—having", "well-known"), at each hyphenation point the
 // paragraph's settings allow, and at the paragraph end. Each candidate is
 // { end, kind, char, penalty, pre }: the line takes the items before end, then
@@ -1834,8 +1851,14 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
   const { text } = paragraph;
   const charAt = (end) => (end < items.length ? items[end].char : text.length);
   const candidates = [];
+  // After a forced line break, a break every line before it must take
+  // (lineFrom); none just before it, which would leave it to start the next
+  // line.
   items.forEach((item, index) => {
-    if (item.isSpace && index + 1 < items.length) {
+    if (index + 1 >= items.length) return;
+    if (item.kind === "line-end") {
+      candidates.push({ end: index + 1, kind: "line-end", char: charAt(index + 1), penalty: 0, pre: [] });
+    } else if (item.isSpace && items[index + 1].kind !== "line-end") {
       candidates.push({ end: index + 1, kind: "space", char: charAt(index + 1), penalty: 0, pre: [] });
     }
   });

@@ -90,7 +90,7 @@ An `IDList` naming the dialog's boss, its service and `kTextPanelSelectableCreat
 
 ### Don't delete the widget whose event is being handled
 
-Deleting a panel row's widget while InDesign handled its click crashed InDesign, in its keyboard focus code. PTS makes its rows once and shows or hides them.
+Deleting a panel row's widget while InDesign handled its click crashed InDesign, in its keyboard focus code. PTS made its rows once and showed or hid them, with a scroll bar of its own, which didn't show. The rows are now a tree view (`PtsRowsTree.cpp`), which makes and deletes a node's widget as it scrolls and as rows are added and removed; a row's control tells the tree view's observers of its click, and the panel changes the stack then, but shows the rows (`ITreeViewMgr::NodeAdded`, `BeforeNodeDeleted`, `NodeChanged`) from an idle task, once the click is handled (`PtsStackView::RefreshPending`). That alone still crashed (Nov 17, 2026): the × button kept the keyboard focus once its row's widget was deleted, and the next click on another control, a drop-down, crashed in `DVHostedWidgetView::KeyfocusChangeCallback`, telling the deleted button it lost the focus. So before the rows are shown, a row's control that has the focus gives it to the tree view (`IKeyFocusHandler::SetCurrentTargetEventHandler`). The params' controls are still made once and shown or hidden.
 
 ### A panel's controls outlive its observer
 

@@ -25,12 +25,13 @@ import tailShift from "./tail-shift.js";
 import shortLastRight from "./short-last-right.js";
 import direction from "./direction.js";
 import kashida from "./kashida.js";
+import centerVerse from "./center-verse.js";
 
 // Grouped by what they do: alignment and justification; what justifying may
 // stretch; an axis down the text; where lines start; where lines may break;
 // sizes; baseline shifts; the paragraph's direction.
 export default [
-  left, right, center, justify, semiJustify, softJustify, fuzzyD, swissRag, texJustify, sentenceJustify, alternateJustify, alternateRag, shortLastRight,
+  left, right, center, justify, semiJustify, softJustify, fuzzyD, swissRag, texJustify, sentenceJustify, alternateJustify, alternateRag, shortLastRight, centerVerse,
   kashida, direction,
   spaceAxis, letterAxis, mesostic,
   continueX, runIn,

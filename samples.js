@@ -19,8 +19,18 @@ export const ARABIC_WITH_NUMBERS = "اعتُمد بموجب قرار الجمع�
 const MIXED = "Article 1 of the Universal Declaration of Human Rights, adopted in 1948, begins in Arabic «يولد جميع الناس أحرارًا متساوين في الكرامة والحقوق» and in English “All human beings are born free and equal in dignity and rights.”\n"
   + ARABIC_WITH_NUMBERS;
 
+// Emily Dickinson, "Hope" is the thing with feathers (Poems, Second Series,
+// 1891): a paragraph a stanza, an empty one between them, its lines ended by
+// forced line breaks (U+2028), for Center verse.
+const VERSE = [
+  ["\u201cHope\u201d is the thing with feathers", "That perches in the soul,", "And sings the tune without the words,", "And never stops at all,"],
+  ["And sweetest in the gale is heard;", "And sore must be the storm", "That could abash the little bird", "That kept so many warm."],
+  ["I\u2019ve heard it in the chillest land,", "And on the strangest sea;", "Yet, never, in extremity,", "It asked a crumb of me."],
+].map((stanza) => stanza.join("\u2028")).join("\n\n");
+
 export const SAMPLES = {
   english: { label: "English", text: ENGLISH, font: "fonts/EBGaramond.ttf", direction: "ltr", language: "en" },
   arabic: { label: "Arabic", text: ARABIC, font: "fonts/NotoNaskhArabic-wght.ttf", direction: "rtl", language: "ar" },
   mixed: { label: "Mixed", text: MIXED, font: "fonts/EBGaramond.ttf", direction: "auto", language: "" },
+  verse: { label: "Verse", text: VERSE, font: "fonts/EBGaramond.ttf", direction: "ltr", language: "en" },
 };

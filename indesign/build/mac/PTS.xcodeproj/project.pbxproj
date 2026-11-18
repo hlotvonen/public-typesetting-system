@@ -19,6 +19,7 @@
 		A1E3000000000000000000FE /* PtsWaxLog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000FD /* PtsWaxLog.cpp */; };
 		A1E300000000000000000102 /* PtsFast.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000101 /* PtsFast.cpp */; };
 		A1E300000000000000000041 /* PtsStackView.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000040 /* PtsStackView.cpp */; };
+		A1E300000000000000000106 /* PtsRowsTree.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000105 /* PtsRowsTree.cpp */; };
 		A1E300000000000000000045 /* PtsStyleDialog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000044 /* PtsStyleDialog.cpp */; };
 		A1E300000000000000000048 /* PtsActionComponent.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000047 /* PtsActionComponent.cpp */; };
 		A1E30000000000000000004B /* PtsEditBox.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000004A /* PtsEditBox.cpp */; };
@@ -45,6 +46,7 @@
 		A1E3000000000000000000FF /* PtsWaxLog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000FD /* PtsWaxLog.cpp */; };
 		A1E300000000000000000103 /* PtsFast.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000101 /* PtsFast.cpp */; };
 		A1E300000000000000000042 /* PtsStackView.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000040 /* PtsStackView.cpp */; };
+		A1E300000000000000000107 /* PtsRowsTree.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000105 /* PtsRowsTree.cpp */; };
 		A1E300000000000000000046 /* PtsStyleDialog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000044 /* PtsStyleDialog.cpp */; };
 		A1E300000000000000000049 /* PtsActionComponent.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000047 /* PtsActionComponent.cpp */; };
 		A1E30000000000000000004C /* PtsEditBox.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000004A /* PtsEditBox.cpp */; };
@@ -130,6 +132,8 @@
 		A1E300000000000000000101 /* PtsFast.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsFast.cpp; path = ../../source/PtsFast.cpp; sourceTree = SOURCE_ROOT; };
 		A1E30000000000000000003F /* PtsStackView.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsStackView.h; path = ../../source/PtsStackView.h; sourceTree = SOURCE_ROOT; };
 		A1E300000000000000000040 /* PtsStackView.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsStackView.cpp; path = ../../source/PtsStackView.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000104 /* PtsRowsTree.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsRowsTree.h; path = ../../source/PtsRowsTree.h; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000105 /* PtsRowsTree.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsRowsTree.cpp; path = ../../source/PtsRowsTree.cpp; sourceTree = SOURCE_ROOT; };
 		A1E300000000000000000044 /* PtsStyleDialog.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsStyleDialog.cpp; path = ../../source/PtsStyleDialog.cpp; sourceTree = SOURCE_ROOT; };
 		A1E300000000000000000047 /* PtsActionComponent.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsActionComponent.cpp; path = ../../source/PtsActionComponent.cpp; sourceTree = SOURCE_ROOT; };
 		A1E30000000000000000004A /* PtsEditBox.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsEditBox.cpp; path = ../../source/PtsEditBox.cpp; sourceTree = SOURCE_ROOT; };
@@ -224,6 +228,8 @@
 				A1E300000000000000000101 /* PtsFast.cpp */,
 				A1E30000000000000000003F /* PtsStackView.h */,
 				A1E300000000000000000040 /* PtsStackView.cpp */,
+				A1E300000000000000000104 /* PtsRowsTree.h */,
+				A1E300000000000000000105 /* PtsRowsTree.cpp */,
 				A1E300000000000000000044 /* PtsStyleDialog.cpp */,
 				A1E300000000000000000047 /* PtsActionComponent.cpp */,
 				A1E30000000000000000004A /* PtsEditBox.cpp */,
@@ -475,6 +481,7 @@
 				A1E3000000000000000000FE /* PtsWaxLog.cpp in Sources */,
 				A1E300000000000000000102 /* PtsFast.cpp in Sources */,
 				A1E300000000000000000041 /* PtsStackView.cpp in Sources */,
+				A1E300000000000000000106 /* PtsRowsTree.cpp in Sources */,
 				A1E300000000000000000045 /* PtsStyleDialog.cpp in Sources */,
 				A1E300000000000000000048 /* PtsActionComponent.cpp in Sources */,
 				A1E30000000000000000004B /* PtsEditBox.cpp in Sources */,
@@ -512,6 +519,7 @@
 				A1E3000000000000000000FF /* PtsWaxLog.cpp in Sources */,
 				A1E300000000000000000103 /* PtsFast.cpp in Sources */,
 				A1E300000000000000000042 /* PtsStackView.cpp in Sources */,
+				A1E300000000000000000107 /* PtsRowsTree.cpp in Sources */,
 				A1E300000000000000000046 /* PtsStyleDialog.cpp in Sources */,
 				A1E300000000000000000049 /* PtsActionComponent.cpp in Sources */,
 				A1E30000000000000000004C /* PtsEditBox.cpp in Sources */,

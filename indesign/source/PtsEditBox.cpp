@@ -1,6 +1,6 @@
 //========================================================================================
 //
-//  A param's field: Up and Down arrow keys step a number. A row's name: a click edits it.
+//  A param's field: Up and Down arrow keys step a number.
 //
 //========================================================================================
 
@@ -12,7 +12,6 @@
 #include "ITextControlData.h"
 
 // General includes:
-#include "CEventHandler.h"
 #include "CIDEditBoxEventHandler.h"
 #include "keyboarddefs.h"
 
@@ -54,28 +53,5 @@ public:
 };
 
 CREATE_PMINTERFACE(PtsEditBoxEventHandler, kPtsEditBoxEventHandlerImpl)
-
-/** A row's modifier name in the PTS panel and Paragraph Style Options:
-	a click tells its observers (PtsStackView) as a button's would, and they
-	show the modifier's params, as for its Edit button.
-*/
-class PtsNameEventHandler : public CEventHandler
-{
-public:
-	PtsNameEventHandler(IPMUnknown* boss) : CEventHandler(boss) {}
-
-	virtual bool16 LButtonDn(IEvent* event)
-	{
-		InterfacePtr<ISubject> subject(this, UseDefaultIID());
-		if (subject == nil)
-		{
-			return kFalse;
-		}
-		subject->Change(kTrueStateMessage, IID_IBOOLEANCONTROLDATA);
-		return kTrue;
-	}
-};
-
-CREATE_PMINTERFACE(PtsNameEventHandler, kPtsNameEventHandlerImpl)
 
 // End, PtsEditBox.cpp.
