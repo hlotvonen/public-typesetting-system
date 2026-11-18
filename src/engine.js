@@ -38,7 +38,7 @@ import { findExpansions, solve } from "./solver.js";
 import { directionOf, isJoiningScript, isRtlScript, scriptRuns } from "./scripts.js";
 import { kashidaPoints } from "./arabic.js";
 import { fastLines } from "./fast.js";
-import { eachNaturalCenter } from "./modifiers/util.js";
+import { eachNaturalCenter } from "../modifiers/util.js";
 
 // Word spacing as fractions of the space width, like InDesign's Justification
 // settings. Only desired applies to every line; modifiers that justify read

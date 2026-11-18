@@ -13,8 +13,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import * as hb from "harfbuzzjs";
 import { build } from "../bundle/build.mjs";
-import * as engine from "../engine.js";
-import { shaperOf } from "../shaper.js";
+import * as engine from "../src/engine.js";
+import { shaperOf } from "../src/shaper.js";
 import modifierList from "../modifiers/index.js";
 
 const outdir = fs.mkdtempSync(path.join(os.tmpdir(), "pts-dist-"));
@@ -81,7 +81,7 @@ test("the package's modifiers are the ones its users' modifiers import as public
 test("the demo imports the harfbuzzjs and bidi-js installed here, at the package's peer versions", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(outdir, "package.json"), "utf8"));
   const devDependencies = JSON.parse(read("package.json")).devDependencies;
-  for (const file of ["demo-worker.js", "compare.html"]) {
+  for (const file of ["demo/demo-worker.js"]) {
     const urls = [...read(file).toString().matchAll(/https:\/\/cdn\.jsdelivr\.net\/npm\/([^@/"]+)@([^/"]+)\//g)];
     assert.ok(urls.length > 0, file);
     for (const [url, name, version] of urls) {

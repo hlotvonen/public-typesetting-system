@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DROPPED_PENALTY, RAG_ZONE, findExpansions, solve } from "../solver.js";
+import { DROPPED_PENALTY, RAG_ZONE, findExpansions, solve } from "../src/solver.js";
 
 // A line from a pattern: each letter is 10 wide, each space 5.
 function line(pattern, x0 = 0, x1 = 100) {

@@ -5,8 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as hb from "harfbuzzjs";
-import { compose, createFrame } from "../engine.js";
-import { shaperOf } from "../shaper.js";
+import { compose, createFrame } from "../src/engine.js";
+import { shaperOf } from "../src/shaper.js";
 
 const { loadFont, shape } = shaperOf(hb);
 

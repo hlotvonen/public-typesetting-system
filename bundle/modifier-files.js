@@ -3,7 +3,7 @@
 // they import gets a small module of its own that re-exports what the
 // bundle's copy exports: the files share the bundle's built-in modules.
 
-import { loadModifierFiles as load } from "../modifier-files.js";
+import { loadModifierFiles as load } from "../src/modifier-files.js";
 import modifiers from "../modifiers/index.js";
 // Every module in modifiers/, by file name ("util.js"): made by build.mjs.
 import { builtInModules } from "pts:built-in-modules";

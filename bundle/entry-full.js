@@ -3,8 +3,8 @@
 
 import * as hb from "harfbuzzjs";
 import bidiFactory from "bidi-js";
-import { shaperOf } from "../shaper.js";
-import { bidiOf } from "../bidi.js";
+import { shaperOf } from "../src/shaper.js";
+import { bidiOf } from "../src/bidi.js";
 
 export * from "./entry.js";
 export const { loadFont, shape } = shaperOf(hb);

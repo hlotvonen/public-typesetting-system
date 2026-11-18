@@ -239,13 +239,13 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 <output id="timing"></output>
 
 <script type="module">
-  import { ellipse, hyphenFactor, OBJECT_CHARACTER, paramDefaults, rectangle } from "./engine.js";
-  import { MARGIN } from "./render.js";
-  import { parseTabStops } from "./settings.js";
-  import { OVERLAYS } from "./overlays.js";
+  import { ellipse, hyphenFactor, OBJECT_CHARACTER, paramDefaults, rectangle } from "./src/engine.js";
+  import { MARGIN } from "./src/render.js";
+  import { parseTabStops } from "./demo/settings.js";
+  import { OVERLAYS } from "./demo/overlays.js";
   import modifiers from "./modifiers/index.js";
-  import { SAMPLES } from "./samples.js";
-  import { loadModifierFiles } from "./modifier-files.js";
+  import { SAMPLES } from "./demo/samples.js";
+  import { loadModifierFiles } from "./src/modifier-files.js";
 
   // The modifiers, for their names and settings here; the worker has its own.
   const registry = Object.fromEntries(modifiers.map((modifier) => [modifier.id, modifier]));
@@ -256,7 +256,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   // Composing and drawing happen in a worker (demo-worker.js), so the
   // controls stay responsive while it works. It draws on the canvas, handed
   // over to it, if the browser can; else it sends the page as SVG.
-  const worker = new Worker(new URL("./demo-worker.js", import.meta.url), { type: "module" });
+  const worker = new Worker(new URL("./demo/demo-worker.js", import.meta.url), { type: "module" });
   // A message sent before the worker has loaded its modules can be lost, so
   // messages wait for its ready, and go in the order sent.
   const ready = new Promise((resolve) => {

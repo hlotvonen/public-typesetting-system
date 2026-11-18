@@ -47,8 +47,9 @@ namespace
 	const char* const kHostModule = R"JS(
 import modifiers from "./index.js";
 
-// A modifier with inDesign: false is for the web only, and left out here.
-const byId = new Map(modifiers.filter((modifier) => modifier.inDesign !== false).map((modifier) => [modifier.id, modifier]));
+// Left out here: InDesign can't set two paragraphs' lines on one row.
+const WEB_ONLY = ["run-in-paragraphs"];
+const byId = new Map(modifiers.filter((modifier) => !WEB_ONLY.includes(modifier.id)).map((modifier) => [modifier.id, modifier]));
 
 // Users' modifier files, after the built-in ones: each a module whose
 // default export is a modifier. One with no default export is for others to
@@ -63,7 +64,6 @@ for (const path of globalThis.ptsUserFiles ?? []) {
     if (modifier === null || typeof modifier !== "object" || typeof modifier.id !== "string" || modifier.id === "") {
       throw new TypeError("its default export isn't a modifier with an id");
     }
-    if (modifier.inDesign === false) throw new Error(`"${modifier.id}" is for the web only (inDesign: false)`);
     if (byId.has(modifier.id)) throw new Error(`its id "${modifier.id}" is taken`);
     const toCome = (globalThis.ptsHooksToCome ?? []).filter((hook) => typeof modifier[hook] === "function");
     if (toCome.length > 0) {

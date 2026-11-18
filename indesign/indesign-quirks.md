@@ -1,6 +1,6 @@
 # InDesign quirks
 
-What InDesign 21.6 did that its SDK documentation doesn't say, or says otherwise, as PTS ran into it: what happened, how it was found, and what PTS does about it. Kept so the next surprise starts from what's known. Sections of [../plan-develop.md](../plan-develop.md) have the longer stories.
+What InDesign 21.6 did that its SDK documentation doesn't say, or says otherwise, as PTS ran into it: what happened, how it was found, and what PTS does about it. Kept so the next surprise starts from what's known. Sections of [../docs/plans/plan-develop.md](../docs/plans/plan-develop.md) have the longer stories.
 
 ## Text and composition
 
@@ -45,7 +45,7 @@ An anchored object's character is U+FFFC, its object the kInlineBoss in the owne
 
 ## Right-to-left text
 
-Found Nov 8–9, 2026, setting Arabic with InDesign's own HarfBuzz (from WRServices) and comparing PTS's wax with the World-Ready Composer's: the probe (`PTS-adobe-probe`) logs what it builds, and with `PTS-verbose` and `PTS-cursor-probe` PTS's lines are read back, with the line's log and where InDesign puts the cursor for each character (`IWaxHitTest::GetLocationOf`). The longer story is in [../plan-scripts.md](../plan-scripts.md), tests S1 and S2.
+Found Nov 8–9, 2026, setting Arabic with InDesign's own HarfBuzz (from WRServices) and comparing PTS's wax with the World-Ready Composer's: the probe (`PTS-adobe-probe`) logs what it builds, and with `PTS-verbose` and `PTS-cursor-probe` PTS's lines are read back, with the line's log and where InDesign puts the cursor for each character (`IWaxHitTest::GetLocationOf`). The longer story is in [../docs/plans/plan-scripts.md](../docs/plans/plan-scripts.md), tests S1 and S2.
 
 ### Paragraph Direction and Justification method only in Middle East editions
 

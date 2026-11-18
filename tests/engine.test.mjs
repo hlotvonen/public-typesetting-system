@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compose, createFrame, ellipse, rectangle, runsOf } from "../engine.js";
+import { compose, createFrame, ellipse, rectangle, runsOf } from "../src/engine.js";
 import modifierList from "../modifiers/index.js";
 import { naturalCenters } from "../modifiers/util.js";
 import supportedRag from "../modifiers/rag-no-word-on-air.js";
@@ -266,6 +266,17 @@ test("forbidden breaks don't count toward the paragraph composer's shorter lines
     const lines = setLines(text, { width: 1000, composer, modifiers: ["max-chars-7"] });
     assert.deepEqual(lines.map((l) => lineText(text, l)), ["aaa bbb", "ccc ddd", "eee fff", "ggg hhh", "iii jjj", "kkk lll"], composer);
   }
+});
+
+test("max chars: no line over the limit, spaces inside it and an added hyphen counted", () => {
+  const set = (text, options = {}) => setLines(text, { width: 1000, modifiers: [{ id: "max-chars", params: { maxChars: 7 } }], ...options })
+    .map((line) => lineText(text, line));
+  for (const composer of ["single-line", "paragraph"]) {
+    assert.deepEqual(set("aaa bbb ccc ddd", { composer }), ["aaa bbb", "ccc ddd"], composer);
+  }
+  // After "aaa bbb" the hyphen would make 8.
+  const hyphenate = () => [6, 7];
+  assert.deepEqual(set("aaa bbbbbb", { composer: "single-line", hyphenate, hyphenation: { enabled: true, minWord: 1, minBefore: 1, minAfter: 1 } }), ["aaa bb-", "bbbb"]);
 });
 
 test("indents come off each line's span, the first line's indent off the first line's; ctx.style has them", () => {
@@ -742,6 +753,15 @@ test("cascade: the first word largest, each next smaller, down to the paragraph'
   near(paragraphs[0].leading, 12);
 });
 
+test("size justify: each line at the size that fills it, up to the largest, the last line if asked", () => {
+  const text = "aaaaaaaa bbbbbbbb cc";
+  const set = (params) => setStyled(text, [["size-justify", params]], { width: 100 });
+  const expected = (last) => [...Array(16).fill(12.5), last, last];
+  assert.deepEqual(sizes(set({})), expected(50));
+  assert.deepEqual(sizes(set({ maxSize: 30 })), expected(30));
+  assert.deepEqual(sizes(set({ lastLine: false })), expected(10));
+});
+
 // Tabs (plan-typesetting.md 2): the x where the item at char sits.
 const xAt = (lines, char) => lines.flatMap((line) => line.items).find((item) => item.char === char).x;
 
@@ -811,7 +831,7 @@ test("tabs: right to left, a tabbed line is the left-to-right one mirrored", () 
 });
 
 test("the Better Spacing–Fewer Hyphens slider scales the hyphen's penalty", async () => {
-  const { hyphenFactor } = await import("../engine.js");
+  const { hyphenFactor } = await import("../src/engine.js");
   near(hyphenFactor(5), 1);
   near(hyphenFactor(0), 0.1);
   near(hyphenFactor(10), 10);

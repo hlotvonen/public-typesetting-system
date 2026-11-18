@@ -8,8 +8,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import bidiFactory from "bidi-js";
-import { compose, createFrame } from "../engine.js";
-import { bidiOf } from "../bidi.js";
+import { compose, createFrame } from "../src/engine.js";
+import { bidiOf } from "../src/bidi.js";
 import modifierList from "../modifiers/index.js";
 
 const bidi = bidiOf(bidiFactory());

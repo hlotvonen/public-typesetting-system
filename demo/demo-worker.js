@@ -19,15 +19,15 @@
 
 import * as hb from "https://cdn.jsdelivr.net/npm/harfbuzzjs@1.6.3/dist/index.mjs";
 import bidiFactory from "https://cdn.jsdelivr.net/npm/bidi-js@1.0.3/dist/bidi.mjs";
-import { compose, createFrame } from "./engine.js";
-import { shaperOf } from "./shaper.js";
-import { createHyphenator } from "./hyphenator.js";
-import { bidiOf } from "./bidi.js";
-import { render } from "./render.js";
-import { drawCanvas } from "./render-canvas.js";
+import { compose, createFrame } from "../src/engine.js";
+import { shaperOf } from "../src/shaper.js";
+import { createHyphenator } from "../src/hyphenator.js";
+import { bidiOf } from "../src/bidi.js";
+import { render } from "../src/render.js";
+import { drawCanvas } from "../src/render-canvas.js";
 import { overlays } from "./overlays.js";
-import modifiers from "./modifiers/index.js";
-import { loadModifierFiles } from "./modifier-files.js";
+import modifiers from "../modifiers/index.js";
+import { loadModifierFiles } from "../src/modifier-files.js";
 
 const { loadFont, shape } = shaperOf(hb);
 const bidi = bidiOf(bidiFactory());
@@ -102,7 +102,7 @@ async function handle(message) {
   } else if (message.type === "modifiers") {
     const { modifiers: loaded } = await loadModifierFiles(message.files, {
       taken: message.taken,
-      builtIn: new URL("./modifiers/", import.meta.url),
+      builtIn: new URL("../modifiers/", import.meta.url),
       toURL: (source) => URL.createObjectURL(new Blob([source], { type: "text/javascript" })),
     });
     for (const { modifier } of loaded) registry[modifier.id] = modifier;
@@ -148,7 +148,7 @@ const composeAgain = () => {
   if (requested) scheduleCompose(requested);
 };
 const fetched = async (url, as) => {
-  const response = await fetch(new URL(url, import.meta.url));
+  const response = await fetch(new URL(`../${url}`, import.meta.url));
   if (!response.ok) throw new Error(`Could not fetch ${url}`);
   return response[as]();
 };

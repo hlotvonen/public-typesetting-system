@@ -1,6 +1,6 @@
 // The engine for the web: npm run build → dist/, the npm package.
 //
-//   bundle/entry.js, engine.js, …  the modules, as in this repo, for
+//   bundle/entry.js, src/engine.js, …  the modules, as in this repo, for
 //                         bundlers and Node. They import nothing from
 //                         outside PTS: harfbuzzjs (and bidi-js, for mixed
 //                         directions) are the user's to import and pass in,

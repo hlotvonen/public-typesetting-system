@@ -11,12 +11,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as hb from "harfbuzzjs";
 import bidiFactory from "bidi-js";
-import { compose, createFrame, ellipse } from "../engine.js";
-import { shaperOf } from "../shaper.js";
-import { createHyphenator } from "../hyphenator.js";
-import { bidiOf } from "../bidi.js";
+import { compose, createFrame, ellipse } from "../src/engine.js";
+import { shaperOf } from "../src/shaper.js";
+import { createHyphenator } from "../src/hyphenator.js";
+import { bidiOf } from "../src/bidi.js";
 import modifierList from "../modifiers/index.js";
-import { SAMPLES } from "../samples.js";
+import { SAMPLES } from "../demo/samples.js";
 
 const { loadFont, shape } = shaperOf(hb);
 const bidi = bidiOf(bidiFactory());

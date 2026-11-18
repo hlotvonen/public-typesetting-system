@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { directionOf, isJoiningScript, isRtlScript, scriptOf, scriptRuns } from "../scripts.js";
+import { directionOf, isJoiningScript, isRtlScript, scriptOf, scriptRuns } from "../src/scripts.js";
 
 const runs = (text) => scriptRuns(text).map(({ start, end, script }) => `${script} ${text.slice(start, end)}`);
 

@@ -7,12 +7,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as hb from "harfbuzzjs";
 import bidiFactory from "bidi-js";
-import { compose, createFrame, ellipse } from "../engine.js";
-import { shaperOf } from "../shaper.js";
-import { createHyphenator } from "../hyphenator.js";
-import { bidiOf } from "../bidi.js";
+import { compose, createFrame, ellipse } from "../src/engine.js";
+import { shaperOf } from "../src/shaper.js";
+import { createHyphenator } from "../src/hyphenator.js";
+import { bidiOf } from "../src/bidi.js";
 import modifierList from "../modifiers/index.js";
-import { SAMPLES } from "../samples.js";
+import { SAMPLES } from "../demo/samples.js";
 
 const { loadFont, shape } = shaperOf(hb);
 const bidi = bidiOf(bidiFactory());
@@ -313,7 +313,7 @@ test("no built-in modifier changes the paragraph's items, which tried lines shar
     // Kept in the cache by setting the same paragraphs, each with the modifier.
     const style = { ...englishStyle, modifiers: [M("justify"), M(modifier.id)] };
     compose(storyOf(english, style), createFrame(0, 0, 220, 2000), { shape, hyphenate, bidi, modifiers: registry, cache, fast: false });
-    if (["cascading-word-sizes", "paragraph-direction"].includes(modifier.id)) setStory(story(english, englishStyle), cache);
+    if (["cascading-word-sizes", "size-justify", "paragraph-direction"].includes(modifier.id)) setStory(story(english, englishStyle), cache);
     assert.equal(items(), before, modifier.id);
   }
 });

@@ -130,9 +130,9 @@ int main(int argc, char** argv)
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 25 && ids[0] == "align-left" && ids[1] == "align-right" && ids[2] == "align-center" && ids[3] == "justify" && ids[4] == "semi-justify" &&
+		Ok(ids.size() == 27 && ids[0] == "align-left" && ids[1] == "align-right" && ids[2] == "align-center" && ids[3] == "justify" && ids[4] == "semi-justify" &&
 		   ids[5] == "soft-justify" && ids[6] == "rag-shaper" && ids[7] == "rag-pattern" && ids[12] == "short-last-line-to-end" && ids[13] == "center-verse" && ids[14] == "kashida" &&
-		   ids[15] == "paragraph-direction" && ids[21] == "avoid-runts" && ids[24] == "shift-paragraph-ends" &&
+		   ids[15] == "paragraph-direction" && ids[21] == "avoid-runts" && ids[23] == "max-chars" && ids[25] == "size-justify" && ids[26] == "shift-paragraph-ends" &&
 		   std::find(ids.begin(), ids.end(), "run-in-paragraphs") == ids.end(), "ids, without the web's run-in");
 	});
 
@@ -539,11 +539,11 @@ int main(int argc, char** argv)
 
 	Test("run in: onto the previous paragraph's last line, after its mark", []
 	{
-		// Not in InDesign's list (inDesign: false), but its hooks work, from a
+		// Not in InDesign's list, but its hooks work, from a
 		// user's file that takes it as it is.
 		Ok(FindError(Host(), "run-in-paragraphs") != "", "the built-in one is left out");
 		const std::string user = Folder({{"run-in.js", "import runIn from \"public-typesetting-system/run-in-paragraphs.js\";\n"
-													   "export default { ...runIn, inDesign: true };\n"}});
+													   "export default runIn;\n"}});
 		std::string loadError;
 		const std::shared_ptr<PtsScriptHost> host = PtsScriptHost::Load(directory, user, nullptr, loadError);
 		Ok(host != nullptr, "load: " + loadError);
@@ -601,11 +601,11 @@ int main(int argc, char** argv)
 		}
 		std::string json;
 		Ok(!host->Describe("nothing", json), "unknown");
-		Ok(infos.size() == 25 && infos[0].name == "Align left" && infos[0].params.empty(), "left");
+		Ok(infos.size() == 27 && infos[0].name == "Align left" && infos[0].params.empty(), "left");
 		Ok(infos[2].name == "Align center" && infos[2].params.empty(), "center");
 		const PtsModifierInfo& soft = infos[5];
 		Ok(soft.id == "soft-justify" && soft.params[0].key == "zone" && soft.params[0].unit == "length", "a length: " + soft.params[0].unit);
-		const PtsModifierInfo& cascade = infos[23];
+		const PtsModifierInfo& cascade = infos[24];
 		Ok(cascade.id == "cascading-word-sizes" && cascade.params[0].unit == "size", "a type size");
 		Ok(infos[18].params[2].unit.empty(), "a plain number");
 		const PtsModifierInfo& mesostic = infos[18];
@@ -725,7 +725,6 @@ int main(int argc, char** argv)
 						"    space.stretch = space.char === 2 ? 1 : 0; },\n"
 						"  rag(line) { return { zone: 7 }; },\n"
 						"  pins(line) { return [{ at: \"end\", x: line.span.x0 + line.ragZone + line.naturalWidth + line.stretch }]; } };\n"},
-			{"web.js", "export default { id: \"web\", inDesign: false };\n"},
 			{"notes.txt", "not a modifier"},
 		});
 		messages.clear();
@@ -734,7 +733,7 @@ int main(int argc, char** argv)
 		Ok(host != nullptr, "load: " + error);
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 28 && ids[25] == "mine" && ids[26] == "zed" && ids[27] == "zone", "the built-in ones, then the user's, by file name");
+		Ok(ids.size() == 30 && ids[27] == "mine" && ids[28] == "zed" && ids[29] == "zone", "the built-in ones, then the user's, by file name");
 		const auto logged = [](const std::string& file, const std::string& why)
 		{
 			for (const std::string& message : messages)
@@ -751,7 +750,6 @@ int main(int argc, char** argv)
 		Ok(logged("number.js", "isn't a modifier"), "a default export that isn't a modifier");
 		Ok(logged("later.js", "doesn't call yet"), "a hook to come");
 		Ok(logged("escape.js", "isn't in the modifier files' folders"), "a module from elsewhere");
-		Ok(logged("web.js", "for the web only"), "one for the web only");
 		Ok(!logged("helper.js", "left out"), "a module for others to import isn't a problem");
 		Ok(logged("mine.js", "Loaded the user's modifier mine"), "what loaded");
 
@@ -800,7 +798,7 @@ int main(int argc, char** argv)
 	Test("ctx.startChar: where the line starts in the text, for a limit on characters", []
 	{
 		const std::string user = Folder({
-			{"max-chars.js", "export default { id: \"max-chars\",\n"
+			{"char-limit.js", "export default { id: \"char-limit\",\n"
 							 "  breakPenalty(candidate, ctx) {\n"
 							 "    return ctx.text.slice(ctx.startChar, candidate.char).trim().length > 7 ? 10000 : 0; } };\n"},
 		});
@@ -808,7 +806,7 @@ int main(int argc, char** argv)
 		const std::shared_ptr<PtsScriptHost> host = PtsScriptHost::Load(directory, user, [](const std::string&) {}, error);
 		Ok(host != nullptr, "load: " + error);
 		if (host == nullptr) return;
-		const PtsModifierStack stack = Scripted(host, {"max-chars"});
+		const PtsModifierStack stack = Scripted(host, {"char-limit"});
 		const std::u16string text = u"aaa bbb ccc ddd";
 		PtsLineContext ctx;
 		ctx.text = &text;

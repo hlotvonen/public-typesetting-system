@@ -17,12 +17,11 @@ import { inkExtent } from "./util.js";
 // its end, so the mark goes there, at the line's end, still between the
 // two.
 //
-// For the web only (inDesign: false): InDesign can't set two paragraphs'
-// lines on one row, so there a paragraph would only start on a row of its
-// own (indesign/README.md, firstBaseline).
+// For the web only: InDesign can't set two paragraphs' lines on one row, so
+// there a paragraph would only start on a row of its own (indesign/README.md,
+// firstBaseline). The plug-in leaves it out (PtsScript.cpp).
 export default {
   id: "run-in-paragraphs",
-  inDesign: false,
   name: "Run-in paragraphs",
   params: {
     mark: { type: "text", default: "¶", label: "Mark" },

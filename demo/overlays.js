@@ -1,6 +1,6 @@
 // Debug overlays: one SVG group per overlay, drawn on top of the text.
 
-import { n } from "./render.js";
+import { n } from "../src/render.js";
 
 export const OVERLAYS = [
   { id: "frame", label: "Frame", draw: drawFrame, enabled: true },

@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadModifierFiles } from "../modifier-files.js";
+import { loadModifierFiles } from "../src/modifier-files.js";
 import modifierList from "../modifiers/index.js";
 
 const builtIn = new URL("../modifiers/", import.meta.url);

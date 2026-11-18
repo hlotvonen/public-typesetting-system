@@ -4,8 +4,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { joiningGroup, joiningType, kashidaPoints } from "../arabic.js";
-import { compose, createFrame, tatweelCopies } from "../engine.js";
+import { joiningGroup, joiningType, kashidaPoints } from "../src/arabic.js";
+import { compose, createFrame, tatweelCopies } from "../src/engine.js";
 import modifierList from "../modifiers/index.js";
 
 const font = { ascender: 0.8, descender: -0.2, upem: 1000 };

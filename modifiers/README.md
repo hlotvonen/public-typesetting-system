@@ -44,13 +44,13 @@ export default {
 
 ## The file
 
-- Its default export is the modifier: an object with an `id`, and a `name` for menus (the id if left out), `params` and hooks. Every key but `id` is optional. `inDesign: false` makes it for the web only: InDesign leaves it out, as it does the built-in Run-in paragraphs.
+- Its default export is the modifier: an object with an `id`, and a `name` for menus (the id if left out), `params` and hooks. Every key but `id` is optional.
 - The `id` is how documents and paragraph styles refer to it, so keep it once you use it. It must not be one already taken: the built-in modifiers' ids (below), or another of your files'. Files load in file name order, and the first with an id keeps it.
 - It may import the built-in modules as `public-typesetting-system/<file>` and your other files in the same folder as `./<file>`, and nothing else: no packages, no URLs, no subfolders. In the demo, choose the files it imports along with it.
 - A file with no default export isn't a modifier; it's for the others to import (shared helpers, a name, a table).
 - A file that can't load, whose default export isn't an object with an `id`, whose id is taken, or that has a hook PTS for InDesign doesn't call yet (`paragraphStart`, `fitsLine`) is left out, and the rest load. The demo says why under the file input; InDesign writes it to its log (below).
 
-The built-in ids, which are their names: `align-left`, `align-right`, `align-center`, `justify`, `semi-justify`, `soft-justify`, `rag-shaper`, `rag-pattern`, `tex-justify`, `stretch-sentence-spaces`, `alternate-justified-rag`, `alternate-left-right-rag`, `short-last-line-to-end`, `center-verse`; `kashida`, `paragraph-direction`; `center-on-word-space`, `center-on-letter`, `mesostic`; `relative-indent`, `run-in-paragraphs` (web only); `bind-short-words`, `avoid-runts`, `rag-no-word-on-air`; `cascading-word-sizes`; `shift-paragraph-ends`.
+The built-in ids, which are their names: `align-left`, `align-right`, `align-center`, `justify`, `semi-justify`, `soft-justify`, `rag-shaper`, `rag-pattern`, `tex-justify`, `stretch-sentence-spaces`, `alternate-justified-rag`, `alternate-left-right-rag`, `short-last-line-to-end`, `center-verse`; `kashida`, `paragraph-direction`; `center-on-word-space`, `center-on-letter`, `mesostic`; `relative-indent`, `run-in-paragraphs` (web only); `bind-short-words`, `avoid-runts`, `rag-no-word-on-air`, `max-chars`; `cascading-word-sizes`, `size-justify`; `shift-paragraph-ends`.
 
 ## Settings
 
@@ -182,8 +182,8 @@ With `ctx.startChar`, where the line starts, a penalty of 10000 makes a limit:
 ```js
 // Flush left, ragged right, with no line longer than a number of characters.
 export default {
-  id: "max-chars",
-  name: "Max characters per line",
+  id: "char-limit",
+  name: "Character limit",
 
   params: {
     maxChars: { type: "number", default: 75, min: 1, max: 1000, step: 1, label: "Max characters" },

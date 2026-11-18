@@ -11,13 +11,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as hb from "harfbuzzjs";
 import bidiFactory from "bidi-js";
-import { compose, createFrame, ellipse, rectangle } from "../engine.js";
-import { shaperOf } from "../shaper.js";
-import { render } from "../render.js";
-import { createHyphenator } from "../hyphenator.js";
+import { compose, createFrame, ellipse, rectangle } from "../src/engine.js";
+import { shaperOf } from "../src/shaper.js";
+import { render } from "../src/render.js";
+import { createHyphenator } from "../src/hyphenator.js";
 import modifierList from "../modifiers/index.js";
-import { ARABIC_WITH_NUMBERS, SAMPLES } from "../samples.js";
-import { bidiOf } from "../bidi.js";
+import { ARABIC_WITH_NUMBERS, SAMPLES } from "../demo/samples.js";
+import { bidiOf } from "../src/bidi.js";
 
 const { loadFont, shape } = shaperOf(hb);
 const bidi = bidiOf(bidiFactory());
@@ -71,7 +71,9 @@ const cases = {
   "empty paragraphs": [[M("justify"), M("align-center")], {}, "\nA b\n"],
   "wrap around an ellipse": [[M("justify")], { hyphenation: { enabled: true }, frame: { wraps: [{ points: ellipse(124, 110, 45, 55), offset: 6 }] } }],
   "wrap, largest side, space axis": [[M("center-on-word-space")], { frame: { side: "largest", wraps: [{ points: rectangle(40, 60, 70, 60), offset: 4 }] } }],
+  "max chars": [[M("max-chars", { maxChars: 30 })]],
   "cascade + justify": [[M("cascading-word-sizes"), M("justify")]],
+  "size justify": [[M("size-justify", { maxSize: 40 })]],
   "anchored objects + justify": [[M("justify")], { objects: { width: 36, height: 24 } }, "\uFFFC Call me Ishmael. Some years ago, never mind how long precisely, having little or no money in my purse, and nothing \uFFFC particular to interest me on shore.\nIt is a way I have of driving off the spleen.\uFFFC"],
   "anchored objects + space axis, auto leading": [[M("center-on-word-space")], { leading: "auto", objects: { width: 20, height: 30 } }, "Call me \uFFFC Ishmael. Some years ago, never mind how long precisely, having little or no money in my purse."],
 };

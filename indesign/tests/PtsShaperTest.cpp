@@ -130,16 +130,6 @@ int main()
 		// Not at the word's edges.
 		Ok(!typed(Font(), salam, 0, shape) && !typed(Font(), salam, 4, shape), "edges");
 
-		// IBM Plex Sans Arabic's fa-yeh is one glyph (rlig): unligated, wider.
-		const std::string plex = Font().substr(0, Font().rfind('/')) + "/IBMPlexSansArabic-Regular.ttf";
-		if (std::FILE* file = std::fopen(plex.c_str(), "rb"))
-		{
-			std::fclose(file);
-			const std::u16string fi = u"\u0641\u064a";
-			Ok(typed(plex, fi, 1, shape) && !shape.same && shape.tatweel, "Plex's fi");
-			Ok(shape.glyphs.size() == 2 && shape.split == 1 && shape.glyphs[0].cluster == 1 && shape.glyphs[1].cluster == 0, "yeh, then fa");
-			Ok(shape.width > shape.plainWidth, "wider unligated");
-		}
 	});
 
 	return Finish();

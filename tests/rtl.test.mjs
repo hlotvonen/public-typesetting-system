@@ -8,7 +8,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compose, createFrame, rectangle } from "../engine.js";
+import { compose, createFrame, rectangle } from "../src/engine.js";
 import modifierList from "../modifiers/index.js";
 
 const font = { ascender: 0.8, descender: -0.2, upem: 1000 };
