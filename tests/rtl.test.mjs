@@ -62,12 +62,12 @@ const STACKS = {
   "justify": [["justify"]],
   "justify + center": [["justify"], ["align-center"]],
   "semi justify": [["semi-justify"]],
-  "alternate rag": [["alternate-left-right-rag"]],
+  "alternate left-right rag": [["alternate-left-right-rag"]],
   "soft justify": [["soft-justify"]],
-  "swiss rag": [["rag-pattern"]],
-  "supported rag": [["rag-no-word-on-air"]],
-  "space axis": [["center-on-word-space"]],
-  "continue x + alternate justify": [["relative-indent"], ["alternate-justified-rag"]],
+  "rag pattern": [["rag-pattern"]],
+  "rag no word on air": [["rag-no-word-on-air"]],
+  "center on a word space": [["center-on-word-space"]],
+  "relative indent + alternate justified rag": [["relative-indent"], ["alternate-justified-rag"]],
   "short last line to end": [["short-last-line-to-end"]],
   "run-in + justify": [["justify"], ["run-in-paragraphs"]],
 };
@@ -178,7 +178,7 @@ test("run-in between paragraphs in opposite directions: the second takes the res
   near(ltrAfter[1], axis - after[0]);
 });
 
-test("continue x between paragraphs in opposite directions: the second starts below where the first ended", () => {
+test("relative indent between paragraphs in opposite directions: the second starts below where the first ended", () => {
   for (const directions of [["ltr", "rtl"], ["rtl", "ltr"]]) {
     const lines = set("aaa bb cccc d ee fff\nqq rrr s tttt uu vvv", directions, { modifiers: [["relative-indent"]] });
     const first = lines.findIndex((line) => line.paragraph === 1);

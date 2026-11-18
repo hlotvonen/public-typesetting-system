@@ -27,7 +27,7 @@ The plug-in has its own build and tests, described in [indesign/README.md](indes
 ```
 index.html     the demo page
 src/           the engine: composing, solving, shaping, scripts, rendering
-demo/          what only the demo uses: its worker, overlays, samples, settings
+demo/          what only the demo uses: its worker, overlays, samples, tab stops
 modifiers/     the built-in modifiers, and the guide to writing your own
 bundle/        the npm package's build and guide
 tests/         the tests, run with npm test

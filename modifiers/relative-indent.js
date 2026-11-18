@@ -18,23 +18,23 @@ export default {
   },
 
   lineSpan(span, items, ctx, params) {
-    if (ctx.lineIndex !== 0 || ctx.state.continueX == null) return span;
-    const previous = onPage(ctx, ctx.state.continueX);
+    if (ctx.lineIndex !== 0 || ctx.state.relativeIndentX == null) return span;
+    const previous = onPage(ctx, ctx.state.relativeIndentX);
     const x0 = Math.max(span.x0, previous + params.offset);
     if (firstWordWidth(items) > span.x1 - x0 + 1e-6) return span;
     return { x0, x1: span.x1 };
   },
 
   placeLine(line, ctx, params) {
-    if (ctx.lineIndex !== 0 || ctx.state.continueX == null) return;
-    const previous = onPage(ctx, ctx.state.continueX);
-    line.meta.continueX = line.span.x0 === previous + params.offset ? line.span.x0 : "wrapped";
+    if (ctx.lineIndex !== 0 || ctx.state.relativeIndentX == null) return;
+    const previous = onPage(ctx, ctx.state.relativeIndentX);
+    line.meta.relativeIndentX = line.span.x0 === previous + params.offset ? line.span.x0 : "wrapped";
   },
 
   // Where this paragraph ended, after every placeLine has run.
   paragraphEnd(lines, ctx) {
     const extent = inkExtent(lines[lines.length - 1]);
-    return { continueX: extent ? onPage(ctx, extent.right) : ctx.state.continueX };
+    return { relativeIndentX: extent ? onPage(ctx, extent.right) : ctx.state.relativeIndentX };
   },
 };
 

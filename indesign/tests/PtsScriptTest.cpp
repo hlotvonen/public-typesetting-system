@@ -361,7 +361,7 @@ int main(int argc, char** argv)
 		Near(e.solution.xs[11] + 10, 200);
 	});
 
-	Test("space axis: a required pin on a word space, and params over the defaults", []
+	Test("center on a word space: a required pin on a word space, and params over the defaults", []
 	{
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
@@ -375,7 +375,7 @@ int main(int argc, char** argv)
 		Near(left.xs[2] + 2.5, 25);
 	});
 
-	Test("letter axis: an anchor on the letter, which the engine holds as a pin on its item", []
+	Test("center on a letter: an anchor on the letter, which the engine holds as a pin on its item", []
 	{
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
@@ -387,7 +387,7 @@ int main(int argc, char** argv)
 		Ok(none.kept.empty(), "no D: no pin");
 	});
 
-	Test("sentence justify's fallback: other spaces stretch only on a line without a sentence end", []
+	Test("stretch sentence spaces' fallback: other spaces stretch only on a line without a sentence end", []
 	{
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
@@ -418,7 +418,7 @@ int main(int argc, char** argv)
 		Near(stack[0]->BreakPenalty(candidate, ctx), 0);
 	});
 
-	Test("alternate rag: odd lines flush left, even ones flush right, by the line's index", []
+	Test("alternate left-right rag: odd lines flush left, even ones flush right, by the line's index", []
 	{
 		messages.clear();
 		const std::shared_ptr<PtsScriptHost> host = Host();
@@ -432,7 +432,7 @@ int main(int argc, char** argv)
 		Ok(messages.empty(), "nothing logged");
 	});
 
-	Test("alternate rag across paragraphs: ctx.state carries whether an odd number of lines came before", []
+	Test("alternate left-right rag across paragraphs: ctx.state carries whether an odd number of lines came before", []
 	{
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
@@ -440,18 +440,18 @@ int main(int argc, char** argv)
 		Ok(PtsHasParagraphState(stack), "has paragraph state");
 		std::vector<PtsEvaluation> lines = {Set(stack, u"ab cd"), Set(stack, u"ab cd")};
 		const PtsState after = PtsFinishParagraph(stack, lines, "");
-		Ok(after == "{\"alternateRagOdd\":false}", "two lines: " + after);
-		Ok(PtsFinishParagraph(stack, {Set(stack, u"ab cd")}, after) == "{\"alternateRagOdd\":true}", "three lines");
+		Ok(after == "{\"alternateLeftRightRagOdd\":false}", "two lines: " + after);
+		Ok(PtsFinishParagraph(stack, {Set(stack, u"ab cd")}, after) == "{\"alternateLeftRightRagOdd\":true}", "three lines");
 		// Per paragraph, nothing carried, so nothing after changes.
 		const PtsModifierStack own = Scripted(host, {"alternate-left-right-rag"});
-		const PtsState kept = PtsFinishParagraph(own, lines, "{\"alternateRagOdd\":true}");
-		Ok(kept == "{\"alternateRagOdd\":true}", "per paragraph, the state before: " + kept);
+		const PtsState kept = PtsFinishParagraph(own, lines, "{\"alternateLeftRightRagOdd\":true}");
+		Ok(kept == "{\"alternateLeftRightRagOdd\":true}", "per paragraph, the state before: " + kept);
 		// The next paragraph's first line, after an odd count, is flush right.
 		PtsSpan span;
 		span.x1 = 100;
 		PtsLineContext ctx;
 		ctx.span = span;
-		ctx.state = "{\"alternateRagOdd\":true}";
+		ctx.state = "{\"alternateLeftRightRagOdd\":true}";
 		const std::u16string text = u"ab cd";
 		ctx.text = &text;
 		Near(PtsEvaluateLine(stack, PtsMakeLine(Items(text), span, PtsWordSpacing()), ctx).solution.xs[0], 55);
@@ -477,14 +477,14 @@ int main(int argc, char** argv)
 		Ok(PtsFinishLine(stack, second) == "{\"mesosticIndex\":2}", "moved on again");
 	});
 
-	Test("continue x: the first line starts where the paragraph before ended", []
+	Test("relative indent: the first line starts where the paragraph before ended", []
 	{
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
 		const PtsModifierStack stack = Scripted(host, {"relative-indent"}, "{\"offset\": 5}");
 		// "ab cd" flush left in 100 ends at 45: the next paragraph starts at 50.
 		const PtsState after = PtsFinishParagraph(stack, {Set(stack, u"ab cd")}, "");
-		Ok(after == "{\"continueX\":45}", "ended at 45: " + after);
+		Ok(after == "{\"relativeIndentX\":45}", "ended at 45: " + after);
 		const std::u16string text = u"ef gh";
 		PtsLineContext ctx;
 		ctx.text = &text;
@@ -503,7 +503,7 @@ int main(int argc, char** argv)
 		std::vector<PtsEvaluation> lines = {Set(stack, text)};
 		lines[0].ctx.state = after;
 		stack[0]->PlaceLine(lines[0], lines[0].ctx);
-		Ok(lines[0].meta == "{\"continueX\":\"wrapped\"}", "meta: " + lines[0].meta);
+		Ok(lines[0].meta == "{\"relativeIndentX\":\"wrapped\"}", "meta: " + lines[0].meta);
 	});
 
 	Test("cascade restyles the runs, from ctx.text and ctx.style", []
@@ -881,7 +881,7 @@ int main(int argc, char** argv)
 		Ok(Set(stack, u"aaa bbb", true, 100, loose).solution.kept.empty(), "last line");
 	});
 
-	Test("soft justify with space axis: each end held if it fits, on its own", []
+	Test("soft justify with center on a word space: each end held if it fits, on its own", []
 	{
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
@@ -899,7 +899,7 @@ int main(int argc, char** argv)
 		Near(set.solution.cost.dropped, 0, "no cost");
 	});
 
-	Test("supported rag: the line below has to reach under a line's last word", []
+	Test("rag no word on air: the line below has to reach under a line's last word", []
 	{
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
@@ -931,10 +931,10 @@ int main(int argc, char** argv)
 		};
 		// After a later line: where the line below has to end, after "dd".
 		const PtsState reach = lineEnd(1);
-		Ok(reach == "{\"supportedRag\":16}", "reach: " + reach);
+		Ok(reach == "{\"ragNoWordOnAir\":16}", "reach: " + reach);
 		// After a first line: its last word's place, for the line below's own span.
 		const PtsState word = lineEnd(0);
-		Ok(word == "{\"supportedRag\":{\"word\":[35,95]}}", "word: " + word);
+		Ok(word == "{\"ragNoWordOnAir\":{\"word\":[35,95]}}", "word: " + word);
 		for (const PtsState& lineState : {reach, word})
 		{
 			PtsLineContext below = ctx;
@@ -949,7 +949,7 @@ int main(int argc, char** argv)
 		}
 	});
 
-	Test("tail shift: a one-line paragraph's first and last letters, shifted apart, ramped", []
+	Test("shift paragraph ends: a one-line paragraph's first and last letters, shifted apart, ramped", []
 	{
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;

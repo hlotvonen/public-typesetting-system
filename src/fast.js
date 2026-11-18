@@ -327,7 +327,7 @@ export function fastLines(setting) {
 // id, key, pos, sums }: its natural position and the totals of the
 // expansions before it; null for a pin to nothing. rag: the line's
 // ragZone, ragTarget and ragLastLine.
-export function solveSums(line, groups, pointOf, rag, isLastLine, span) {
+function solveSums(line, groups, pointOf, rag, isLastLine, span) {
   const width = span.x1 - span.x0;
   const whole = segmentOf(ZERO, line.total, line.natural);
   const ragged = (unused) => ((isLastLine && !rag.ragLastLine) || width <= 0 ? 0 : raggedCost(unused, width, rag.ragZone, rag.ragTarget));

@@ -147,7 +147,7 @@ test("lineStart text at a line's end takes the paragraph's level: in Arabic endi
 });
 
 test("pins hold in lines with both directions: such lines are solved in the order they read (B.4)", () => {
-  // Space axis pins a word space, Letter axis and Mesostic a letter, to an
+  // Center on a word space pins a word space, Center on a letter and Mesostic a letter, to an
   // axis; in a run reversed on the page, the pinned item used to move.
   const texts = [
     "aa bb سسس صصصصص ضض cc dd ee",

@@ -289,7 +289,7 @@ test("an anchor on a character outside the Basic Multilingual Plane: matched who
   assert.deepEqual(set(false), [1, 0, 1, 1]);
 });
 
-test("alternate justify with an axis: ragged lines not stretched, on the axis", () => {
+test("alternate justified rag with an axis: ragged lines not stretched, on the axis", () => {
   const text = long(SAMPLES.english.text).slice(0, 1500);
   for (const composer of ["paragraph", "single-line"]) {
     const style = { font: garamond, fontSize: 12, leading: 15, composer, hyphenation: { enabled: true }, modifiers: [M("alternate-justified-rag"), M("center-on-word-space")] };

@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import { compose, createFrame, ellipse, rectangle, runsOf } from "../src/engine.js";
 import modifierList from "../modifiers/index.js";
 import { naturalCenters } from "../modifiers/util.js";
-import supportedRag from "../modifiers/rag-no-word-on-air.js";
+import ragNoWordOnAir from "../modifiers/rag-no-word-on-air.js";
 import softJustify from "../modifiers/soft-justify.js";
-import swissRag from "../modifiers/rag-pattern.js";
+import ragPattern from "../modifiers/rag-pattern.js";
 import centerVerse from "../modifiers/center-verse.js";
 
 const font = { ascender: 0.8, descender: -0.2, upem: 1000 };
@@ -66,10 +66,10 @@ test("a line may end after a dash between two words, before hyphenating", () => 
   assert.deepEqual(setLines(spaced).map((l) => lineText(spaced, l)), ["aaaa bbbb", "—cccccc"]);
 });
 
-test("supported rag moves a word on air down to the line below, on either composer", () => {
+test("rag no word on air moves a word on air down to the line below, on either composer", () => {
   // Without it, "fff" ends the second line beyond the end of the last.
   const text = "aaa bbb ccc dddd eee fff gg hhhh i";
-  const modifiers = { ...registry, [supportedRag.id]: supportedRag };
+  const modifiers = { ...registry, [ragNoWordOnAir.id]: ragNoWordOnAir };
   for (const composer of ["paragraph", "single-line"]) {
     const set = (stack) => compose({ paragraphs: [{ text, style: { font, fontSize: 10, leading: 12, composer, modifiers: stack } }] },
       createFrame(0, 0, 120, 1000), { checkFast: true, shape: shapeWith(), modifiers }).lines.map((l) => lineText(text, l));
@@ -90,11 +90,11 @@ test("soft justify stretches a line that ends short of the zone to its edge, as 
   assert.deepEqual(ends(2), [70, 100, 85, 100]); // one space of 5 may only double
 });
 
-test("swiss rag: each line's band from the pattern, repeating; reaching past the target costs Strength's penalty", () => {
+test("rag pattern: each line's band from the pattern, repeating; reaching past the target costs Strength's penalty", () => {
   const set = (pattern, zone, strength) => compose({ paragraphs: [{ text: "aaa bbb ccc ddd eee fff ggg hhh iii jjj kkk", style: { font, fontSize: 10, leading: 12,
     wordSpacing: { min: 0.5, desired: 1, max: 10 }, modifiers: [{ id: "soft-justify", enabled: true, params: { zone } },
       { id: "rag-pattern", enabled: true, params: { pattern, strength } }] } }] },
-  createFrame(0, 0, 100, 1000), { checkFast: true, shape: shapeWith(), modifiers: { [softJustify.id]: softJustify, [swissRag.id]: swissRag } }).lines;
+  createFrame(0, 0, 100, 1000), { checkFast: true, shape: shapeWith(), modifiers: { [softJustify.id]: softJustify, [ragPattern.id]: ragPattern } }).lines;
   const ends = (lines) => lines.slice(0, -1).map((l) => { const last = l.items.findLast((item) => !item.isSpace); return Math.round(last.x + last.width); });
   const pattern = [0, 20, 10];
   // At 0%: each line's zone its target plus 4, and a line may reach past its target.
@@ -109,12 +109,12 @@ test("swiss rag: each line's band from the pattern, repeating; reaching past the
   assert.deepEqual(exact, [100, 80, 90, 100, 80, 90].slice(0, exact.length));
 });
 
-test("last line too: justify, semi justify, soft justify and swiss rag set a paragraph's last line as the others", () => {
+test("last line too: justify, semi justify, soft justify and rag pattern set a paragraph's last line as the others", () => {
   // "aaa bbb cc", natural 90 in 100: ragged as a last line, unless lastLine.
   const end = (id, params, above = []) => {
     const [line] = compose({ paragraphs: [{ text: "aaa bbb cc", style: { font, fontSize: 10, leading: 12, wordSpacing: { min: 0.5, desired: 1, max: 10 },
       modifiers: [...above, { id, enabled: true, params }] } }] }, createFrame(0, 0, 100, 1000),
-    { checkFast: true, shape: shapeWith(), modifiers: { ...registry, [softJustify.id]: softJustify, [swissRag.id]: swissRag } }).lines;
+    { checkFast: true, shape: shapeWith(), modifiers: { ...registry, [softJustify.id]: softJustify, [ragPattern.id]: ragPattern } }).lines;
     const last = line.items.findLast((item) => !item.isSpace);
     return Math.round(last.x + last.width);
   };
@@ -131,20 +131,20 @@ test("last line too: justify, semi justify, soft justify and swiss rag set a par
     [{ id: "soft-justify", enabled: true, params: { zone: 2 } }])), [90, 94]); // to its band, 4–6 short
 });
 
-test("fuzzy D and swiss rag take their zone from soft justify above them", () => {
+test("rag shaper and rag pattern take their zone from soft justify above them", () => {
   const zones = (stack) => compose({ paragraphs: [{ text: "aaa bbb ccc ddd eee fff ggg hhh iii jjj kkk lll mmm nnn ooo ppp", style: { font, fontSize: 10, leading: 12,
     modifiers: stack.map(([id, params]) => ({ id, enabled: true, params })) } }] }, createFrame(0, 0, 100, 1000),
-  { checkFast: true, shape: shapeWith(), modifiers: { ...registry, [softJustify.id]: softJustify, [swissRag.id]: swissRag } }).lines.slice(0, 3).map((l) => l.ragZone);
-  // Swiss rag's band: 6 alone, or soft justify's 3, beyond each target.
+  { checkFast: true, shape: shapeWith(), modifiers: { ...registry, [softJustify.id]: softJustify, [ragPattern.id]: ragPattern } }).lines.slice(0, 3).map((l) => l.ragZone);
+  // Rag pattern's band: 6 alone, or soft justify's 3, beyond each target.
   assert.deepEqual(zones([["rag-pattern", { pattern: "0 12" }]]), [6, 18, 6]);
   assert.deepEqual(zones([["soft-justify", { zone: 3 }], ["rag-pattern", { pattern: "0 12" }]]), [3, 15, 3]);
-  // Fuzzy D's ramp from 30 at the start down to its middle zone: 6 alone, or soft justify's 3.
+  // Rag shaper's ramp from 30 at the start down to its middle zone: 6 alone, or soft justify's 3.
   const ramp = { endZone: 30, ramp: 50, end: false };
   assert.deepEqual(zones([["rag-shaper", ramp]]), [30, 18, 6]);
   assert.deepEqual(zones([["soft-justify", { zone: 3 }], ["rag-shaper", ramp]]), [30, 16.5, 3]);
 });
 
-test("fuzzy D's forms and ramp: the zone from the first line to the one before the last", () => {
+test("rag shaper's forms and ramp: the zone from the first line to the one before the last", () => {
   const zones = (form, ramp, ends = {}) => compose({ paragraphs: [{ text: "aaa bbb ccc ddd eee fff ggg hhh iii jjj kkk lll mmm nnn ooo ppp qqq rrr sss ttt uuu vvv www xxx yyy zzz", style: { font, fontSize: 10, leading: 12,
     modifiers: [{ id: "rag-shaper", enabled: true, params: { form, ramp, endZone: 30, shape: 0, ...ends } }] } }] }, createFrame(0, 0, 100, 1000),
   { checkFast: true, shape: shapeWith(), modifiers: registry }).lines.slice(0, -1).map((l) => Math.round(l.ragZone));
@@ -157,7 +157,7 @@ test("fuzzy D's forms and ramp: the zone from the first line to the one before t
   assert.deepEqual(zones("d", 25), [30, 16, 6, 6, 6, 6, 16, 30]); // a D: the ramps a quarter of the lines in
 });
 
-test("soft justify with space axis: each end held if it fits, on its own", () => {
+test("soft justify with center on a word space: each end held if it fits, on its own", () => {
   // "a bbb cc" (70) in 100, its second space at the axis, 50: soft justify's
   // ends at 10 and 90, but "a bbb" can't shrink to 40 before the axis. The end
   // still can be met, and is; the start is dropped, at no cost.

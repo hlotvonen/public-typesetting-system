@@ -1,6 +1,6 @@
 import { AXIS_POSITION, axisOf } from "./util.js";
 
-// Like space axis, but the anchor is a letter: the occurrence nearest the
+// Like center on a word space, but the anchor is a letter: the occurrence nearest the
 // axis position's share of each line (at natural spacing) is pinned, by its
 // center, to the axis. The pin is required, so a line only fits if both sides
 // fit. Lines without the letter are aligned to the axis's position.

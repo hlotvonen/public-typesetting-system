@@ -40,18 +40,18 @@ export default {
 
   lineEnd(line, ctx, params) {
     const last = lastVisible(line);
-    if (ctx.isLastLine || last < 0) return { supportedRag: null };
+    if (ctx.isLastLine || last < 0) return { ragNoWordOnAir: null };
     let first = last;
     while (first > 0 && !line.items[first - 1].isSpace) first--;
     const end = line.items[last];
     const word = [line.items[first].x, end.x + (end.drawnWidth ?? end.width)];
-    if (ctx.lineIndex === 0) return { supportedRag: { word } };
+    if (ctx.lineIndex === 0) return { ragNoWordOnAir: { word } };
 
     // Where the line below starts: after this one's last character. After a
     // ligature at a hyphen break that's a character or two early.
     let k = line.items.length - 1;
     while (k >= 0 && line.items[k].char < 0) k--;
-    if (k < 0) return { supportedRag: null };
+    if (k < 0) return { ragNoWordOnAir: null };
     const from = line.items[k].char + 1;
     const x0 = line.span.x0;
 
@@ -61,7 +61,7 @@ export default {
       reach = wordEnd;
       return true;
     });
-    return { supportedRag: reach };
+    return { ragNoWordOnAir: reach };
   },
 
   breakPenalty(candidate, ctx, params) {
@@ -77,7 +77,7 @@ export default {
       return word;
     };
 
-    const above = ctx.lineState.supportedRag;
+    const above = ctx.lineState.ragNoWordOnAir;
     if (typeof above === "number" && candidate.char < above) return params.penalty;
     if (above?.word && !supported(above.word, x0, x0 + (lastWord()?.[1] ?? 0), params)) return params.penalty;
     if (candidate.kind === "end") return 0;

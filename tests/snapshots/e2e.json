@@ -59,7 +59,7 @@
   "1 86-96 end ink 98.33–149.67 y 156.08 span 24.00–224.00",
   "2 0-42 end ink 34.19–213.81 y 171.08 span 24.00–224.00"
  ],
- "single-line: alternate rag": [
+ "single-line: alternate left-right rag": [
   "0 0-39 space ink 24.00–200.98 y 36.08 span 24.00–224.00",
   "0 39-84 space ink 27.13–224.00 y 51.08 span 24.00–224.00",
   "0 84-126 space ink 24.00–219.50 y 66.08 span 24.00–224.00",
@@ -71,7 +71,7 @@
   "1 86-96 end ink 24.00–75.34 y 156.08 span 24.00–224.00",
   "2 0-42 end ink 24.00–203.63 y 171.08 span 24.00–224.00"
  ],
- "single-line: semi + alternate rag": [
+ "single-line: semi + alternate left-right rag": [
   "0 0-39 space ink 24.00–200.98 y 36.08 span 24.00–224.00",
   "0 39-84 space ink 24.00–224.00 y 51.08 span 24.00–224.00 pins start@24.00 end@224.00",
   "0 84-126 space ink 24.00–224.00 y 66.08 span 24.00–224.00 pins start@24.00 end@224.00",
@@ -83,7 +83,7 @@
   "1 86-96 end ink 24.00–75.34 y 156.08 span 24.00–224.00",
   "2 0-42 end ink 24.00–203.63 y 171.08 span 24.00–224.00"
  ],
- "single-line: space axis": [
+ "single-line: center on a word space": [
   "0 0-39 space ink 46.34–223.31 y 36.08 span 24.00–224.00 pins expansion@124.00",
   "0 39-78 space ink 52.78–222.63 y 51.08 span 24.00–224.00 pins expansion@124.00",
   "0 78-115 space ink 36.04–211.79 y 66.08 span 24.00–224.00 pins expansion@124.00",
@@ -95,7 +95,7 @@
   "1 80-96 end ink 78.77–159.51 y 156.08 span 24.00–224.00 pins expansion@124.00",
   "2 0-42 end ink 28.13–207.76 y 171.08 span 24.00–224.00 pins expansion@124.00"
  ],
- "single-line: space axis at 20%": [
+ "single-line: center on a word space at 20%": [
   "0 0-39 space ink 27.32–204.29 y 36.08 span 24.00–224.00 pins expansion@64.00",
   "0 39-81 space ink 38.12–220.31 y 51.08 span 24.00–224.00 pins expansion@64.00",
   "0 81-107 space ink 50.52–174.81 y 66.08 span 24.00–224.00 pins expansion@64.00",
@@ -108,7 +108,7 @@
   "1 75-96 end ink 41.30–145.94 y 171.08 span 24.00–224.00 pins expansion@64.00",
   "2 0-42 end ink 32.55–212.18 y 186.08 span 24.00–224.00 pins expansion@64.00"
  ],
- "single-line: semi + space axis": [
+ "single-line: semi + center on a word space": [
   "0 0-39 space ink 46.34–223.31 y 36.08 span 24.00–224.00 pins expansion@124.00",
   "0 39-78 space ink 52.78–222.63 y 51.08 span 24.00–224.00 pins expansion@124.00",
   "0 78-115 space ink 24.00–224.00 y 66.08 span 24.00–224.00 pins expansion@124.00 start@24.00 end@224.00",
@@ -120,7 +120,7 @@
   "1 80-96 end ink 78.77–159.51 y 156.08 span 24.00–224.00 pins expansion@124.00",
   "2 0-42 end ink 28.13–207.76 y 171.08 span 24.00–224.00 pins expansion@124.00"
  ],
- "single-line: space axis + semi": [
+ "single-line: center on a word space + semi": [
   "0 0-39 space ink 46.34–223.31 y 36.08 span 24.00–224.00 pins expansion@124.00",
   "0 39-78 space ink 52.78–222.63 y 51.08 span 24.00–224.00 pins expansion@124.00",
   "0 78-115 space ink 24.00–224.00 y 66.08 span 24.00–224.00 pins expansion@124.00 start@24.00 end@224.00",
@@ -132,7 +132,7 @@
   "1 80-96 end ink 78.77–159.51 y 156.08 span 24.00–224.00 pins expansion@124.00",
   "2 0-42 end ink 28.13–207.76 y 171.08 span 24.00–224.00 pins expansion@124.00"
  ],
- "single-line: sentence justify": [
+ "single-line: stretch sentence spaces": [
   "0 0-39 space ink 24.00–224.00 y 36.08 span 24.00–224.00 pins start@24.00 end@224.00",
   "0 39-84 space ink 24.00–220.87 y 51.08 span 24.00–224.00",
   "0 84-126 space ink 24.00–219.50 y 66.08 span 24.00–224.00",
@@ -144,7 +144,7 @@
   "1 86-96 end ink 24.00–75.34 y 156.08 span 24.00–224.00",
   "2 0-42 end ink 24.00–203.63 y 171.08 span 24.00–224.00"
  ],
- "single-line: sentence justify, fallback": [
+ "single-line: stretch sentence spaces, fallback": [
   "0 0-39 space ink 24.00–224.00 y 36.08 span 24.00–224.00 pins start@24.00 end@224.00",
   "0 39-84 space ink 24.00–224.00 y 51.08 span 24.00–224.00 pins start@24.00 end@224.00",
   "0 84-126 space ink 24.00–224.00 y 66.08 span 24.00–224.00 pins start@24.00 end@224.00",
@@ -156,7 +156,7 @@
   "1 86-96 end ink 24.00–75.34 y 156.08 span 24.00–224.00",
   "2 0-42 end ink 24.00–203.63 y 171.08 span 24.00–224.00"
  ],
- "single-line: alternate justify": [
+ "single-line: alternate justified rag": [
   "0 0-39 space ink 24.00–224.00 y 36.08 span 24.00–224.00 pins start@24.00 end@224.00",
   "0 39-84 space ink 24.00–220.87 y 51.08 span 24.00–224.00",
   "0 84-126 space ink 24.00–224.00 y 66.08 span 24.00–224.00 pins start@24.00 end@224.00",
@@ -168,7 +168,7 @@
   "1 86-96 end ink 24.00–75.34 y 156.08 span 24.00–224.00",
   "2 0-42 end ink 24.00–203.63 y 171.08 span 24.00–224.00"
  ],
- "single-line: continue x + alternate justify": [
+ "single-line: relative indent + alternate justified rag": [
   "0 0-39 space ink 24.00–224.00 y 36.08 span 24.00–224.00 pins start@24.00 end@224.00",
   "0 39-84 space ink 24.00–220.87 y 51.08 span 24.00–224.00",
   "0 84-126 space ink 24.00–224.00 y 66.08 span 24.00–224.00 pins start@24.00 end@224.00",
@@ -181,7 +181,7 @@
   "2 0-22 space ink 128.64–224.00 y 171.08 span 128.64–224.00 pins start@128.64 end@224.00",
   "2 22-42 end ink 24.00–106.56 y 186.08 span 24.00–224.00"
  ],
- "single-line: continue x + center": [
+ "single-line: relative indent + center": [
   "0 0-39 space ink 35.51–212.49 y 36.08 span 24.00–224.00",
   "0 39-84 space ink 25.56–222.44 y 51.08 span 24.00–224.00",
   "0 84-126 space ink 26.25–221.75 y 66.08 span 24.00–224.00",
@@ -193,7 +193,7 @@
   "1 60-96 end ink 35.75–212.25 y 156.08 span 24.00–224.00",
   "2 0-42 end ink 34.19–213.81 y 171.08 span 24.00–224.00"
  ],
- "single-line: letter axis": [
+ "single-line: center on a letter": [
   "0 0-33 space ink 60.25–210.17 y 36.08 span 24.00–224.00 pins item@124.00",
   "0 33-64 space ink 53.64–194.36 y 51.08 span 24.00–224.00",
   "0 64-84 space ink 115.55–196.37 y 66.08 span 24.00–224.00 pins item@124.00",
@@ -208,7 +208,7 @@
   "2 0-33 space ink 54.81–193.19 y 201.08 span 24.00–224.00",
   "2 33-42 end ink 96.07–134.91 y 216.08 span 24.00–224.00 pins item@124.00"
  ],
- "single-line: semi + letter axis": [
+ "single-line: semi + center on a letter": [
   "0 0-33 space ink 60.25–210.17 y 36.08 span 24.00–224.00 pins item@124.00",
   "0 33-64 space ink 53.64–194.36 y 51.08 span 24.00–224.00",
   "0 64-84 space ink 115.55–196.37 y 66.08 span 24.00–224.00 pins item@124.00",
@@ -392,7 +392,7 @@
   "1 56-96 end ink 24.00–221.53 y 201.08 span 24.00–224.00",
   "2 0-42 end ink 24.00–203.63 y 216.08 span 24.00–224.00"
  ],
- "single-line: wrap, largest side, space axis": [
+ "single-line: wrap, largest side, center on a word space": [
   "0 0-39 space ink 46.34–223.31 y 36.08 span 24.00–224.00 pins expansion@124.00",
   "0 39-78 space ink 52.78–222.63 y 51.08 span 24.00–224.00 pins expansion@124.00",
   "0 78-93 space ink 143.18–213.42 y 66.08 span 114.00–224.00 pins expansion@169.00",
@@ -456,7 +456,7 @@
   "1 0-37 space ink 24.00–224.00 y 108.00 span 24.00–224.00 pins start@24.00 end@224.00",
   "1 37-45 end ink 24.00–91.14 y 123.00 span 24.00–224.00"
  ],
- "single-line: anchored objects + space axis, auto leading": [
+ "single-line: anchored objects + center on a word space, auto leading": [
   "0 0-30 space ink 64.92–216.42 y 54.00 span 24.00–224.00 pins expansion@124.00",
   "0 30-73 space ink 27.69–222.09 y 68.40 span 24.00–224.00 pins expansion@124.00",
   "0 73-104 end ink 40.91–181.26 y 82.80 span 24.00–224.00 pins expansion@124.00"
@@ -521,7 +521,7 @@
   "1 86-96 end ink 98.33–149.67 y 156.08 span 24.00–224.00",
   "2 0-42 end ink 34.19–213.81 y 171.08 span 24.00–224.00"
  ],
- "paragraph: alternate rag": [
+ "paragraph: alternate left-right rag": [
   "0 0-39 space ink 24.00–200.98 y 36.08 span 24.00–224.00",
   "0 39-84 space ink 27.13–224.00 y 51.08 span 24.00–224.00",
   "0 84-126 space ink 24.00–219.50 y 66.08 span 24.00–224.00",
@@ -533,7 +533,7 @@
   "1 86-96 end ink 24.00–75.34 y 156.08 span 24.00–224.00",
   "2 0-42 end ink 24.00–203.63 y 171.08 span 24.00–224.00"
  ],
- "paragraph: semi + alternate rag": [
+ "paragraph: semi + alternate left-right rag": [
   "0 0-39 space ink 24.00–200.98 y 36.08 span 24.00–224.00",
   "0 39-84 space ink 24.00–224.00 y 51.08 span 24.00–224.00 pins start@24.00 end@224.00",
   "0 84-126 space ink 24.00–224.00 y 66.08 span 24.00–224.00 pins start@24.00 end@224.00",
@@ -545,7 +545,7 @@
   "1 86-96 end ink 24.00–75.34 y 156.08 span 24.00–224.00",
   "2 0-42 end ink 24.00–203.63 y 171.08 span 24.00–224.00"
  ],
- "paragraph: space axis": [
+ "paragraph: center on a word space": [
   "0 0-39 space ink 46.34–223.31 y 36.08 span 24.00–224.00 pins expansion@124.00",
   "0 39-78 space ink 52.78–222.63 y 51.08 span 24.00–224.00 pins expansion@124.00",
   "0 78-115 space ink 36.04–211.79 y 66.08 span 24.00–224.00 pins expansion@124.00",
@@ -557,7 +557,7 @@
   "1 80-96 end ink 78.77–159.51 y 156.08 span 24.00–224.00 pins expansion@124.00",
   "2 0-42 end ink 28.13–207.76 y 171.08 span 24.00–224.00 pins expansion@124.00"
  ],
- "paragraph: space axis at 20%": [
+ "paragraph: center on a word space at 20%": [
   "0 0-33 space ink 27.32–177.23 y 36.08 span 24.00–224.00 pins expansion@64.00",
   "0 33-71 space ink 38.14–211.73 y 51.08 span 24.00–224.00 pins expansion@64.00",
   "0 71-107 space ink 29.54–189.48 y 66.08 span 24.00–224.00 pins expansion@64.00",
@@ -569,7 +569,7 @@
   "1 75-96 end ink 41.30–145.94 y 156.08 span 24.00–224.00 pins expansion@64.00",
   "2 0-42 end ink 32.55–212.18 y 171.08 span 24.00–224.00 pins expansion@64.00"
  ],
- "paragraph: semi + space axis": [
+ "paragraph: semi + center on a word space": [
   "0 0-39 space ink 46.34–223.31 y 36.08 span 24.00–224.00 pins expansion@124.00",
   "0 39-78 space ink 52.78–222.63 y 51.08 span 24.00–224.00 pins expansion@124.00",
   "0 78-115 space ink 24.00–224.00 y 66.08 span 24.00–224.00 pins expansion@124.00 start@24.00 end@224.00",
@@ -581,7 +581,7 @@
   "1 75-96 end ink 71.90–176.54 y 156.08 span 24.00–224.00 pins expansion@124.00",
   "2 0-42 end ink 28.13–207.76 y 171.08 span 24.00–224.00 pins expansion@124.00"
  ],
- "paragraph: space axis + semi": [
+ "paragraph: center on a word space + semi": [
   "0 0-39 space ink 46.34–223.31 y 36.08 span 24.00–224.00 pins expansion@124.00",
   "0 39-78 space ink 52.78–222.63 y 51.08 span 24.00–224.00 pins expansion@124.00",
   "0 78-115 space ink 24.00–224.00 y 66.08 span 24.00–224.00 pins expansion@124.00 start@24.00 end@224.00",
@@ -593,7 +593,7 @@
   "1 75-96 end ink 71.90–176.54 y 156.08 span 24.00–224.00 pins expansion@124.00",
   "2 0-42 end ink 28.13–207.76 y 171.08 span 24.00–224.00 pins expansion@124.00"
  ],
- "paragraph: sentence justify": [
+ "paragraph: stretch sentence spaces": [
   "0 0-33 space ink 24.00–224.00 y 36.08 span 24.00–224.00 pins start@24.00 end@224.00",
   "0 33-78 space ink 24.00–220.91 y 51.08 span 24.00–224.00",
   "0 78-115 space ink 24.00–199.75 y 66.08 span 24.00–224.00",
@@ -605,7 +605,7 @@
   "1 86-96 end ink 24.00–75.34 y 156.08 span 24.00–224.00",
   "2 0-42 end ink 24.00–203.63 y 171.08 span 24.00–224.00"
  ],
- "paragraph: sentence justify, fallback": [
+ "paragraph: stretch sentence spaces, fallback": [
   "0 0-39 space ink 24.00–224.00 y 36.08 span 24.00–224.00 pins start@24.00 end@224.00",
   "0 39-84 space ink 24.00–224.00 y 51.08 span 24.00–224.00 pins start@24.00 end@224.00",
   "0 84-126 space ink 24.00–224.00 y 66.08 span 24.00–224.00 pins start@24.00 end@224.00",
@@ -617,7 +617,7 @@
   "1 86-96 end ink 24.00–75.34 y 156.08 span 24.00–224.00",
   "2 0-42 end ink 24.00–203.63 y 171.08 span 24.00–224.00"
  ],
- "paragraph: alternate justify": [
+ "paragraph: alternate justified rag": [
   "0 0-39 space ink 24.00–224.00 y 36.08 span 24.00–224.00 pins start@24.00 end@224.00",
   "0 39-84 space ink 24.00–220.87 y 51.08 span 24.00–224.00",
   "0 84-126 space ink 24.00–224.00 y 66.08 span 24.00–224.00 pins start@24.00 end@224.00",
@@ -629,7 +629,7 @@
   "1 86-96 end ink 24.00–75.34 y 156.08 span 24.00–224.00",
   "2 0-42 end ink 24.00–203.63 y 171.08 span 24.00–224.00"
  ],
- "paragraph: continue x + alternate justify": [
+ "paragraph: relative indent + alternate justified rag": [
   "0 0-39 space ink 24.00–224.00 y 36.08 span 24.00–224.00 pins start@24.00 end@224.00",
   "0 39-84 space ink 24.00–220.87 y 51.08 span 24.00–224.00",
   "0 84-126 space ink 24.00–224.00 y 66.08 span 24.00–224.00 pins start@24.00 end@224.00",
@@ -642,7 +642,7 @@
   "2 0-11 space ink 168.74–224.00 y 171.08 span 168.74–224.00 pins start@168.74 end@224.00",
   "2 11-42 end ink 24.00–154.46 y 186.08 span 24.00–224.00"
  ],
- "paragraph: continue x + center": [
+ "paragraph: relative indent + center": [
   "0 0-39 space ink 35.51–212.49 y 36.08 span 24.00–224.00",
   "0 39-84 space ink 25.56–222.44 y 51.08 span 24.00–224.00",
   "0 84-126 space ink 26.25–221.75 y 66.08 span 24.00–224.00",
@@ -654,7 +654,7 @@
   "1 60-96 end ink 35.75–212.25 y 156.08 span 24.00–224.00",
   "2 0-42 end ink 34.19–213.81 y 171.08 span 24.00–224.00"
  ],
- "paragraph: letter axis": [
+ "paragraph: center on a letter": [
   "0 0-33 space ink 60.25–210.17 y 36.08 span 24.00–224.00 pins item@124.00",
   "0 33-64 space ink 53.64–194.36 y 51.08 span 24.00–224.00",
   "0 64-84 space ink 115.55–196.37 y 66.08 span 24.00–224.00 pins item@124.00",
@@ -669,7 +669,7 @@
   "2 0-33 space ink 54.81–193.19 y 201.08 span 24.00–224.00",
   "2 33-42 end ink 96.07–134.91 y 216.08 span 24.00–224.00 pins item@124.00"
  ],
- "paragraph: semi + letter axis": [
+ "paragraph: semi + center on a letter": [
   "0 0-33 space ink 60.25–210.17 y 36.08 span 24.00–224.00 pins item@124.00",
   "0 33-64 space ink 53.64–194.36 y 51.08 span 24.00–224.00",
   "0 64-84 space ink 115.55–196.37 y 66.08 span 24.00–224.00 pins item@124.00",
@@ -853,7 +853,7 @@
   "1 56-96 end ink 24.00–221.53 y 201.08 span 24.00–224.00",
   "2 0-42 end ink 24.00–203.63 y 216.08 span 24.00–224.00"
  ],
- "paragraph: wrap, largest side, space axis": [
+ "paragraph: wrap, largest side, center on a word space": [
   "0 0-33 space ink 46.34–196.25 y 36.08 span 24.00–224.00 pins expansion@124.00",
   "0 33-71 space ink 48.50–222.09 y 51.08 span 24.00–224.00 pins expansion@124.00",
   "0 71-90 space ink 134.54–216.42 y 66.08 span 114.00–224.00 pins expansion@169.00",
@@ -917,7 +917,7 @@
   "1 0-37 space ink 24.00–224.00 y 108.00 span 24.00–224.00 pins start@24.00 end@224.00",
   "1 37-45 end ink 24.00–91.14 y 123.00 span 24.00–224.00"
  ],
- "paragraph: anchored objects + space axis, auto leading": [
+ "paragraph: anchored objects + center on a word space, auto leading": [
   "0 0-30 space ink 64.92–216.42 y 54.00 span 24.00–224.00 pins expansion@124.00",
   "0 30-73 space ink 27.69–222.09 y 68.40 span 24.00–224.00 pins expansion@124.00",
   "0 73-104 end ink 40.91–181.26 y 82.80 span 24.00–224.00 pins expansion@124.00"
@@ -1014,7 +1014,7 @@
   "4 237-299 space ink 24.00–224.00 y 378.83 span 24.00–224.00 pins start@224.00 end@24.00",
   "4 299-357 end ink 36.78–224.00 y 396.83 span 24.00–224.00"
  ],
- "arabic, single-line: alternate rag": [
+ "arabic, single-line: alternate left-right rag": [
   "0 0-56 space ink 40.76–224.00 y 36.83 span 24.00–224.00",
   "0 56-110 space ink 24.00–203.04 y 54.83 span 24.00–224.00",
   "0 110-160 space ink 42.60–224.00 y 72.83 span 24.00–224.00",
@@ -1060,7 +1060,7 @@
   "4 237-299 space ink 30.00–224.00 y 378.83 span 24.00–224.00 pins start@224.00 end@30.00",
   "4 299-357 end ink 36.78–224.00 y 396.83 span 24.00–224.00"
  ],
- "arabic, single-line: swiss rag": [
+ "arabic, single-line: rag pattern": [
   "0 0-56 space ink 35.51–224.00 y 36.83 span 24.00–224.00 pins start@224.00 end@35.51",
   "0 56-110 space ink 42.00–224.00 y 54.83 span 24.00–224.00 pins start@224.00 end@42.00",
   "0 110-160 space ink 37.35–224.00 y 72.83 span 24.00–224.00 pins start@224.00 end@37.35",
@@ -1083,7 +1083,7 @@
   "4 237-299 space ink 30.00–224.00 y 378.83 span 24.00–224.00 pins start@224.00 end@30.00",
   "4 299-357 end ink 36.78–224.00 y 396.83 span 24.00–224.00"
  ],
- "arabic, single-line: supported rag": [
+ "arabic, single-line: rag no word on air": [
   "0 0-56 space ink 40.76–224.00 y 36.83 span 24.00–224.00",
   "0 56-110 space ink 44.96–224.00 y 54.83 span 24.00–224.00",
   "0 110-160 space ink 42.60–224.00 y 72.83 span 24.00–224.00",
@@ -1106,7 +1106,7 @@
   "4 237-299 space ink 32.58–224.00 y 378.83 span 24.00–224.00",
   "4 299-357 end ink 36.78–224.00 y 396.83 span 24.00–224.00"
  ],
- "arabic, single-line: space axis": [
+ "arabic, single-line: center on a word space": [
   "0 0-49 space ink 35.59–193.55 y 36.83 span 24.00–224.00 pins expansion@124.00",
   "0 49-97 space ink 45.66–206.51 y 54.83 span 24.00–224.00 pins expansion@124.00",
   "0 97-147 space ink 34.83–208.97 y 72.83 span 24.00–224.00 pins expansion@124.00",
@@ -1130,7 +1130,7 @@
   "4 264-323 space ink 33.13–213.39 y 396.83 span 24.00–224.00 pins expansion@124.00",
   "4 323-357 end ink 58.74–166.69 y 414.83 span 24.00–224.00 pins expansion@124.00"
  ],
- "arabic, single-line: continue x + alternate justify": [
+ "arabic, single-line: relative indent + alternate justified rag": [
   "0 0-56 space ink 24.00–224.00 y 36.83 span 24.00–224.00 pins start@224.00 end@24.00",
   "0 56-110 space ink 44.96–224.00 y 54.83 span 24.00–224.00",
   "0 110-160 space ink 24.00–224.00 y 72.83 span 24.00–224.00 pins start@224.00 end@24.00",
@@ -1475,7 +1475,7 @@
   "4 237-299 space ink 24.00–224.00 y 378.83 span 24.00–224.00 pins start@224.00 end@24.00",
   "4 299-357 end ink 36.78–224.00 y 396.83 span 24.00–224.00"
  ],
- "arabic, paragraph: alternate rag": [
+ "arabic, paragraph: alternate left-right rag": [
   "0 0-56 space ink 40.76–224.00 y 36.83 span 24.00–224.00",
   "0 56-110 space ink 24.00–203.04 y 54.83 span 24.00–224.00",
   "0 110-160 space ink 42.60–224.00 y 72.83 span 24.00–224.00",
@@ -1521,7 +1521,7 @@
   "4 237-299 space ink 30.00–224.00 y 378.83 span 24.00–224.00 pins start@224.00 end@30.00",
   "4 299-357 end ink 36.78–224.00 y 396.83 span 24.00–224.00"
  ],
- "arabic, paragraph: swiss rag": [
+ "arabic, paragraph: rag pattern": [
   "0 0-56 space ink 35.51–224.00 y 36.83 span 24.00–224.00 pins start@224.00 end@35.51",
   "0 56-110 space ink 42.00–224.00 y 54.83 span 24.00–224.00 pins start@224.00 end@42.00",
   "0 110-160 space ink 37.35–224.00 y 72.83 span 24.00–224.00 pins start@224.00 end@37.35",
@@ -1544,7 +1544,7 @@
   "4 237-299 space ink 30.00–224.00 y 378.83 span 24.00–224.00 pins start@224.00 end@30.00",
   "4 299-357 end ink 36.78–224.00 y 396.83 span 24.00–224.00"
  ],
- "arabic, paragraph: supported rag": [
+ "arabic, paragraph: rag no word on air": [
   "0 0-56 space ink 40.76–224.00 y 36.83 span 24.00–224.00",
   "0 56-110 space ink 44.96–224.00 y 54.83 span 24.00–224.00",
   "0 110-160 space ink 42.60–224.00 y 72.83 span 24.00–224.00",
@@ -1567,7 +1567,7 @@
   "4 237-299 space ink 32.58–224.00 y 378.83 span 24.00–224.00",
   "4 299-357 end ink 36.78–224.00 y 396.83 span 24.00–224.00"
  ],
- "arabic, paragraph: space axis": [
+ "arabic, paragraph: center on a word space": [
   "0 0-49 space ink 35.59–193.55 y 36.83 span 24.00–224.00 pins expansion@124.00",
   "0 49-97 space ink 45.66–206.51 y 54.83 span 24.00–224.00 pins expansion@124.00",
   "0 97-147 space ink 34.83–208.97 y 72.83 span 24.00–224.00 pins expansion@124.00",
@@ -1591,7 +1591,7 @@
   "4 264-323 space ink 33.13–213.39 y 396.83 span 24.00–224.00 pins expansion@124.00",
   "4 323-357 end ink 58.74–166.69 y 414.83 span 24.00–224.00 pins expansion@124.00"
  ],
- "arabic, paragraph: continue x + alternate justify": [
+ "arabic, paragraph: relative indent + alternate justified rag": [
   "0 0-56 space ink 24.00–224.00 y 36.83 span 24.00–224.00 pins start@224.00 end@24.00",
   "0 56-110 space ink 44.96–224.00 y 54.83 span 24.00–224.00",
   "0 110-160 space ink 24.00–224.00 y 72.83 span 24.00–224.00 pins start@224.00 end@24.00",

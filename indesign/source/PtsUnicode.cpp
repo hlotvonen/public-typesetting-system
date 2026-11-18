@@ -95,12 +95,6 @@ std::string PtsScriptOf(char32_t character)
 	return name != nullptr ? name : "Zzzz";
 }
 
-bool PtsIsRtlScript(const std::string& script)
-{
-	static const std::set<std::string> rtl = {"Arab", "Hebr", "Syrc", "Thaa", "Nkoo", "Adlm", "Mand", "Samr", "Rohg", "Yezi"};
-	return rtl.count(script) > 0;
-}
-
 bool PtsIsJoiningScript(const std::string& script)
 {
 	static const std::set<std::string> joining = {"Arab", "Syrc", "Nkoo", "Adlm", "Mand", "Mong", "Rohg"};

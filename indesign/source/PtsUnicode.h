@@ -36,9 +36,6 @@ bool PtsIsLetterOrNumber(char32_t character);
 	tells apart. */
 std::string PtsScriptOf(char32_t character);
 
-/** @return true for a script written right to left. */
-bool PtsIsRtlScript(const std::string& script);
-
 /** @return true for a script whose letters join, so nothing may come
 	between them: no letter spacing, no hyphen. */
 bool PtsIsJoiningScript(const std::string& script);

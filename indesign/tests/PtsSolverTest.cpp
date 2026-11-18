@@ -210,7 +210,7 @@ int main()
 		PtsSolverLine l = Line("ab cd ef");
 		l.expansions[0].stretch = inf;
 		l.expansions[1].stretch = inf;
-		l.expansions[1].priority = 0.5; // Sentence justify's fallback
+		l.expansions[1].priority = 0.5; // Stretch sentence spaces' fallback
 		const PtsSolution s = PtsSolve(l, {{Start(0), End(100)}});
 		NearAll(s.xs, {0, 10, 20, 55, 65, 75, 80, 90});
 	});

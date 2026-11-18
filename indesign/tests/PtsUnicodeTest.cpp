@@ -101,9 +101,8 @@ int main()
 		Ok(runs.size() == 2 && runs[0].start == 0 && runs[0].end == 3 && runs[1].start == 3 && runs[1].end == 4, "runs");
 	});
 
-	Test("right-to-left and joining scripts", []
+	Test("joining scripts", []
 	{
-		Ok(PtsIsRtlScript("Arab") && PtsIsRtlScript("Hebr") && !PtsIsRtlScript("Latn"), "rtl");
 		Ok(PtsIsJoiningScript("Arab") && !PtsIsJoiningScript("Hebr") && !PtsIsJoiningScript("Latn"), "joining");
 	});
 

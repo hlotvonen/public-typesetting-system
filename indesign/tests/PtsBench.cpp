@@ -259,8 +259,8 @@ int main(int argc, char** argv)
 		Bench(id, {modifier}, runs);
 	}
 	std::shared_ptr<const PtsModifier> semi = host->Find("semi-justify", "", error);
-	std::shared_ptr<const PtsModifier> continueX = host->Find("relative-indent", "", error);
-	Bench("semi-justify + continue-x", {semi, continueX}, runs);
+	std::shared_ptr<const PtsModifier> relativeIndent = host->Find("relative-indent", "", error);
+	Bench("semi-justify + relative-indent", {semi, relativeIndent}, runs);
 	return 0;
 }
 

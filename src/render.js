@@ -2,7 +2,7 @@
 // engine.
 
 export const MARGIN = 24;       // around the frame
-export const META_WIDTH = 260;  // right margin for the meta overlay
+const META_WIDTH = 260;  // right margin for the meta overlay
 
 const fontIds = new WeakMap();
 let nextFontId = 0;

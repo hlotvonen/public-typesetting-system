@@ -184,7 +184,7 @@ function round(value) {
 }
 
 // A stable string for a set of axis values, rounded to 0.1; "" for none.
-export function variationKey(variations) {
+function variationKey(variations) {
   if (!variations) return "";
   return Object.keys(variations).sort().map((tag) => `${tag}=${round(variations[tag])}`).join(",");
 }

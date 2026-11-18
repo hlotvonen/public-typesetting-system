@@ -67,15 +67,15 @@ for (const composer of ["paragraph", "single-line"]) {
 cases.push(["arabic, paragraph, justify, kashida 7, no letter or glyph ranges", arabic, {
   composer: "paragraph", modifiers: [M("justify")], ...kashida(7), letterSpacing: {}, glyphScaling: {},
 }]);
-cases.push(["arabic, paragraph, justify + alternate-rag, kashida 7", arabic, {
+cases.push(["arabic, paragraph, justify + alternate-left-right-rag, kashida 7", arabic, {
   composer: "paragraph", modifiers: [M("justify"), M("alternate-left-right-rag")], ...kashida(7),
 }]);
 for (const composer of ["paragraph", "single-line"]) {
   cases.push([`english, ${composer}, justify`, english, { composer, modifiers: [M("justify")] }]);
 }
-cases.push(["english, paragraph, justify + alternate-rag", english, { composer: "paragraph", modifiers: [M("justify"), M("alternate-left-right-rag")] }]);
+cases.push(["english, paragraph, justify + alternate-left-right-rag", english, { composer: "paragraph", modifiers: [M("justify"), M("alternate-left-right-rag")] }]);
 cases.push(["english, paragraph, semi-justify + short last line to end", english, { composer: "paragraph", modifiers: [M("short-last-line-to-end"), M("semi-justify")] }]);
-cases.push(["english, paragraph, justify + space axis", english, { composer: "paragraph", modifiers: [M("justify"), M("center-on-word-space")] }]);
+cases.push(["english, paragraph, justify + center on a word space", english, { composer: "paragraph", modifiers: [M("justify"), M("center-on-word-space")] }]);
 for (const id of ["tex-justify", "soft-justify", "stretch-sentence-spaces", "alternate-justified-rag", "rag-shaper", "rag-pattern", "mesostic", "rag-no-word-on-air"]) {
   cases.push([`english, paragraph, ${id}`, english, { composer: "paragraph", modifiers: [M(id)] }]);
 }

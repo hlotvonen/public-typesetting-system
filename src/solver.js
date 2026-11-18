@@ -41,7 +41,7 @@ export function findExpansions(items, desired = 1) {
   return expansions;
 }
 
-export function expansionKey(e) {
+function expansionKey(e) {
   return e.after + (e.count + 1) / 2;
 }
 

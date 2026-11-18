@@ -38,12 +38,12 @@ export default {
   // as Alternate left–right rag does; per paragraph, nothing.
   paragraphEnd(lines, ctx, params) {
     if (params.count !== "story") return {};
-    return { alternateJustifyOdd: (ctx.state.alternateJustifyOdd === true) !== (lines.length % 2 === 1) };
+    return { alternateJustifiedRagOdd: (ctx.state.alternateJustifiedRagOdd === true) !== (lines.length % 2 === 1) };
   },
 };
 
 function justified(ctx, params) {
-  const offset = params.count === "story" && ctx.state.alternateJustifyOdd ? 1 : 0;
+  const offset = params.count === "story" && ctx.state.alternateJustifiedRagOdd ? 1 : 0;
   const odd = (offset + ctx.lineIndex) % 2 === 0; // lineIndex 0 is line 1
   return odd && !ctx.isLastLine;
 }

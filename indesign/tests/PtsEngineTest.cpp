@@ -83,8 +83,8 @@ namespace
 		demo's does that the fast path must add up. */
 	namespace Fast
 	{
-		/** A required pin on an anchor at the span's middle, as Space axis and
-			Letter axis do, and the edges, preferred. */
+		/** A required pin on an anchor at the span's middle, as Center on a word space and
+			Center on a letter do, and the edges, preferred. */
 		class Axis : public PtsModifier
 		{
 		public:
@@ -162,7 +162,7 @@ namespace
 		};
 
 		/** Word spaces that stretch without limit past their limits, by a
-			later part, as Sentence justify's fallback. */
+			later part, as Stretch sentence spaces' fallback. */
 		class Infinite : public PtsModifier
 		{
 		public:
@@ -245,7 +245,7 @@ namespace
 	}
 
 	// Odd lines flush left, even lines flush right, by their index, as the
-	// demo's Alternate rag does.
+	// demo's Alternate left-right rag does.
 	class AlternateByIndex : public PtsModifier
 	{
 	public:
@@ -298,8 +298,7 @@ namespace
 		}
 	};
 
-	/** Pins one item's center to an x, preferred, as Space axis and Letter
-		axis pin inside a line. */
+	/** Pins one item's center to an x, preferred, as Center on a word space and Center on a letter pin inside a line. */
 	class PinItem : public PtsModifier
 	{
 	public:
@@ -354,7 +353,7 @@ namespace
 		}
 	};
 
-	// Indents the paragraph's first line by 30, as the demo's Continue x
+	// Indents the paragraph's first line by 30, as the demo's Relative indent
 	// narrows it; notes each line's index in its meta.
 	class IndentFirst : public PtsModifier
 	{
@@ -1556,9 +1555,9 @@ int main()
 			{"justify + center", PtsAlignmentStack(kPtsAlignJustifyCenter)},
 			{"justify all", PtsAlignmentStack(kPtsAlignJustifyAll)},
 			{"flush right", PtsAlignmentStack(kPtsAlignRight)},
-			{"justify + space axis", {justify, std::make_shared<Fast::Axis>(PtsPin::kSpace, 0, 0.4)}},
-			{"semi-justify + letter axis", {semi, std::make_shared<Fast::Axis>(PtsPin::kLetter, U'e', 0.6)}},
-			{"letter axis, case", {std::make_shared<Fast::Axis>(PtsPin::kLetter, U'E', 0.5)}},
+			{"justify + center on a word space", {justify, std::make_shared<Fast::Axis>(PtsPin::kSpace, 0, 0.4)}},
+			{"semi-justify + center on a letter", {semi, std::make_shared<Fast::Axis>(PtsPin::kLetter, U'e', 0.6)}},
+			{"center on a letter, case", {std::make_shared<Fast::Axis>(PtsPin::kLetter, U'E', 0.5)}},
 			{"rag", {std::make_shared<Fast::RagZone>()}},
 			{"justify + rag", {justify, std::make_shared<Fast::RagZone>()}},
 			{"gather", {std::make_shared<Fast::Gather>(), PtsFindModifier("justify")}},

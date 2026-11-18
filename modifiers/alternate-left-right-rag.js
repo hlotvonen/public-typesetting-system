@@ -15,7 +15,7 @@ export default {
   },
 
   align(line, ctx, params) {
-    const offset = params.count === "story" && ctx.state.alternateRagOdd ? 1 : 0;
+    const offset = params.count === "story" && ctx.state.alternateLeftRightRagOdd ? 1 : 0;
     const odd = (offset + ctx.lineIndex) % 2 === 0; // lineIndex 0 is line 1
     return odd ? 0 : 1;
   },
@@ -26,6 +26,6 @@ export default {
   // nothing.
   paragraphEnd(lines, ctx, params) {
     if (params.count !== "story") return {};
-    return { alternateRagOdd: (ctx.state.alternateRagOdd === true) !== (lines.length % 2 === 1) };
+    return { alternateLeftRightRagOdd: (ctx.state.alternateLeftRightRagOdd === true) !== (lines.length % 2 === 1) };
   },
 };
