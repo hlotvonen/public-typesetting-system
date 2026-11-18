@@ -3,7 +3,7 @@ import { applyLimits, isWordSpace } from "./util.js";
 // Odd lines (1st, 3rd, …) justified, even lines left ragged.
 // The last line of a paragraph isn't justified.
 export default {
-  id: "alternate-justify",
+  id: "alternate-justified-rag",
   name: "Alternate justified–rag",
   params: {
     count: {

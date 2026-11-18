@@ -59,7 +59,7 @@ test("a spacing or modifier change keeps the shaping; the lines are as without a
   set(storyOf(english, englishStyle), cache);
   for (const style of [
     { ...englishStyle, wordSpacing: { min: 0.7, desired: 1, max: 2 } },
-    { ...englishStyle, modifiers: [M("justify"), M("center")] },
+    { ...englishStyle, modifiers: [M("justify"), M("align-center")] },
     { ...englishStyle, modifiers: [M("semi-justify")] },
     { ...englishStyle, composer: "single-line" },
     { ...englishStyle, hyphenation: { enabled: false } },
@@ -148,7 +148,7 @@ test("an edit: the paragraphs before it reused, but the one just before, which s
 });
 
 test("the story's state: a paragraph after one that ends with another state is set again", () => {
-  const style = { ...englishStyle, modifiers: [M("alternate-rag", { count: "story" })] };
+  const style = { ...englishStyle, modifiers: [M("alternate-left-right-rag", { count: "story" })] };
   const cache = {};
   reusedIn(story(english, style), cache);
   assert.equal(reusedIn(story(english, style), cache), english.length);
@@ -168,16 +168,16 @@ test("the story's state: a paragraph after one that ends with another state is s
 
 test("a modifier loaded again is a new modifier: paragraphs it sets aren't reused", () => {
   const cache = {};
-  const given = story(english, { ...englishStyle, modifiers: [M("center")] });
+  const given = story(english, { ...englishStyle, modifiers: [M("align-center")] });
   setStory(given, cache);
   const stats = {};
-  setStory(given, cache, stats, { ...registry, center: { ...registry.center } });
+  setStory(given, cache, stats, { ...registry, "align-center": { ...registry["align-center"] } });
   assert.equal(stats.reused, 0);
 });
 
 test("lines the caller changes don't change those it gets next time", () => {
   const cache = {};
-  const given = story(english, { ...englishStyle, modifiers: [M("justify"), M("tail-shift")] });
+  const given = story(english, { ...englishStyle, modifiers: [M("justify"), M("shift-paragraph-ends")] });
   const first = setStory(given, cache);
   const before = whole(first);
   for (const line of first) {
@@ -277,7 +277,7 @@ test("not moved: around a wrap, at the story's start, over the frame's end; run-
   const short = createFrame(0, 0, 220, third.baseline + third.descent + 1);
   assert.ok(moves(englishStyle, registry, short) < english.length - 1);
   moves({ ...englishStyle, leading: "auto" });
-  moves({ ...englishStyle, modifiers: [M("justify"), M("run-in")] });
+  moves({ ...englishStyle, modifiers: [M("justify"), M("run-in-paragraphs")] });
 });
 
 test("a new paragraph: those after it reused, at their new index, unless a hook reads it", () => {
@@ -313,7 +313,7 @@ test("no built-in modifier changes the paragraph's items, which tried lines shar
     // Kept in the cache by setting the same paragraphs, each with the modifier.
     const style = { ...englishStyle, modifiers: [M("justify"), M(modifier.id)] };
     compose(storyOf(english, style), createFrame(0, 0, 220, 2000), { shape, hyphenate, bidi, modifiers: registry, cache, fast: false });
-    if (["cascade", "direction"].includes(modifier.id)) setStory(story(english, englishStyle), cache);
+    if (["cascading-word-sizes", "paragraph-direction"].includes(modifier.id)) setStory(story(english, englishStyle), cache);
     assert.equal(items(), before, modifier.id);
   }
 });
@@ -332,7 +332,7 @@ test("meta a hook fills with what can't be cloned: kept and copied with the cach
 test("moved paragraphs: their baselines exactly as set there afresh", () => {
   // Cascade gives lines of other heights, so moved baselines are sums of
   // other leadings.
-  const style = { ...englishStyle, modifiers: [M("cascade"), M("justify")] };
+  const style = { ...englishStyle, modifiers: [M("cascading-word-sizes"), M("justify")] };
   const texts = english.slice(0, 4);
   const cache = {};
   set(storyOf(texts, style), cache);

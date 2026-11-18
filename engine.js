@@ -305,7 +305,7 @@ export function compose(story, frame, options) {
     // rather than once a node: nodes there that differ in line number or row
     // get copies, each with its own positions and lineEnd. Off for the rest of
     // the paragraph once a hook reads a line's number or baseline while it's
-    // evaluated (alternate-rag, fuzzy-d and those that ask for the first line
+    // evaluated (alternate-left-right-rag, rag-shaper and those that ask for the first line
     // do), since lines then differ by them.
     const evaluated = { at: -1, lines: new Map(), off: false, ends: new Map() };
     // A line's visual order and levels, when its text runs both ways: never

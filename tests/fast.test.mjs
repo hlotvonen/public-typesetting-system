@@ -51,37 +51,37 @@ const stacks = [
   [M("justify")],
   [M("justify", { lastLine: true })],
   [M("justify", { kashida: 2 })],
-  [M("center")],
-  [M("justify"), M("center")],
-  [M("justify"), M("short-words")],
+  [M("align-center")],
+  [M("justify"), M("align-center")],
+  [M("justify"), M("bind-short-words")],
   [M("justify"), M("avoid-runts")],
   [M("semi-justify"), M("avoid-runts", { minWords: 3, minChars: 12 })],
   [M("semi-justify")],
-  [M("semi-justify", { lastLine: true }), M("center")],
-  [M("alternate-rag")],
-  [M("short-last-right"), M("justify")],
-  [M("short-last-right", { shorter: 80 }), M("center")],
-  [M("justify"), M("space-axis")],
-  [M("space-axis", { position: 30 })],
-  [M("justify", { lastLine: true }), M("space-axis", { position: 70 }), M("short-words")],
-  [M("semi-justify"), M("space-axis")],
-  [M("justify"), M("letter-axis")],
-  [M("letter-axis", { letter: "E", matchCase: true, position: 40 })],
-  [M("justify", { kashida: 2 }), M("letter-axis", { letter: "\u0644" })], // lam, which kashida may stretch before
+  [M("semi-justify", { lastLine: true }), M("align-center")],
+  [M("alternate-left-right-rag")],
+  [M("short-last-line-to-end"), M("justify")],
+  [M("short-last-line-to-end", { shorter: 80 }), M("align-center")],
+  [M("justify"), M("center-on-word-space")],
+  [M("center-on-word-space", { position: 30 })],
+  [M("justify", { lastLine: true }), M("center-on-word-space", { position: 70 }), M("bind-short-words")],
+  [M("semi-justify"), M("center-on-word-space")],
+  [M("justify"), M("center-on-letter")],
+  [M("center-on-letter", { letter: "E", matchCase: true, position: 40 })],
+  [M("justify", { kashida: 2 }), M("center-on-letter", { letter: "\u0644" })], // lam, which kashida may stretch before
   [M("tex-justify")],
-  [M("tex-justify", { frenchSpacing: true }), M("center")],
-  [M("sentence-justify")],
-  [M("sentence-justify", { fallback: "justify" })],
+  [M("tex-justify", { frenchSpacing: true }), M("align-center")],
+  [M("stretch-sentence-spaces")],
+  [M("stretch-sentence-spaces", { fallback: "justify" })],
   [M("soft-justify")],
-  [M("soft-justify", { lastLine: true, zone: 12 }), M("center")],
-  [M("soft-justify"), M("space-axis")],
-  [M("alternate-justify")],
-  [M("fuzzyD")],
-  [M("soft-justify"), M("fuzzyD", { form: "round", shape: 100, lastLine: true })],
-  [M("swiss-rag")],
-  [M("soft-justify", { zone: 3 }), M("swiss-rag", { pattern: "0 18 6", strength: 100 })],
-  [M("alternate-rag"), M("swiss-rag")],
-  [M("continue-x"), M("justify")],
+  [M("soft-justify", { lastLine: true, zone: 12 }), M("align-center")],
+  [M("soft-justify"), M("center-on-word-space")],
+  [M("alternate-justified-rag")],
+  [M("rag-shaper")],
+  [M("soft-justify"), M("rag-shaper", { form: "round", shape: 100, lastLine: true })],
+  [M("rag-pattern")],
+  [M("soft-justify", { zone: 3 }), M("rag-pattern", { pattern: "0 18 6", strength: 100 })],
+  [M("alternate-left-right-rag"), M("rag-pattern")],
+  [M("relative-indent"), M("justify")],
 ];
 
 function paragraphFor(seed) {
@@ -152,7 +152,7 @@ test("which stacks the fast path takes: all but those with lineEnd or fitsLine",
   const text = long(SAMPLES.english.text).slice(0, 1500);
   // Direction sets the English right to left: every line runs against the
   // paragraph, so all are built.
-  for (const modifier of modifierList.filter(({ id }) => id !== "direction")) {
+  for (const modifier of modifierList.filter(({ id }) => id !== "paragraph-direction")) {
     const stats = {};
     const style = { font: garamond, fontSize: 12, leading: 15, composer: "paragraph", modifiers: [M("justify"), M(modifier.id)] };
     compose({ paragraphs: [{ text, style }] }, createFrame(0, 0, 250, 1e5), { shape, hyphenate, bidi, modifiers: registry, stats });
@@ -189,9 +189,9 @@ test("text wrap: rows differ, so nodes keep their rows, and the lines are the ge
 test("modifiers that only align, by line number or the line: nodes merged, each line placed by its own number", () => {
   const text = long(SAMPLES.english.text);
   for (const modifiers of [
-    [M("alternate-rag", { count: "story" })],
-    [M("short-last-right"), M("semi-justify")],
-    [M("alternate-rag"), M("semi-justify")],
+    [M("alternate-left-right-rag", { count: "story" })],
+    [M("short-last-line-to-end"), M("semi-justify")],
+    [M("alternate-left-right-rag"), M("semi-justify")],
   ]) {
     const style = { font: garamond, fontSize: 12, leading: 15, composer: "paragraph", modifiers, hyphenation: { enabled: true } };
     const set = (fast, stats) => compose({ paragraphs: [{ text, style }, { text: text.slice(0, 900), style }] }, createFrame(0, 0, 250, 1e5),
@@ -211,7 +211,7 @@ function long(text) {
 test("an axis between two word spaces equally near it: the same line as the general path's", () => {
   // Three words alike: their two spaces stand either side of the middle.
   // Nearly equal ones are left to the general path, whose sums decide.
-  const style = { font: garamond, fontSize: 12, leading: 15, composer: "paragraph", modifiers: [M("justify"), M("space-axis")] };
+  const style = { font: garamond, fontSize: 12, leading: 15, composer: "paragraph", modifiers: [M("justify"), M("center-on-word-space")] };
   const stats = {};
   const set = (fast) => compose({ paragraphs: [{ text: "mum mum mum", style }] }, createFrame(0, 0, 300, 100),
     { shape, bidi, modifiers: registry, fast, stats, checkFast: fast }).lines.map((line) => line.items.map((item) => item.x));
@@ -292,7 +292,7 @@ test("an anchor on a character outside the Basic Multilingual Plane: matched who
 test("alternate justify with an axis: ragged lines not stretched, on the axis", () => {
   const text = long(SAMPLES.english.text).slice(0, 1500);
   for (const composer of ["paragraph", "single-line"]) {
-    const style = { font: garamond, fontSize: 12, leading: 15, composer, hyphenation: { enabled: true }, modifiers: [M("alternate-justify"), M("space-axis")] };
+    const style = { font: garamond, fontSize: 12, leading: 15, composer, hyphenation: { enabled: true }, modifiers: [M("alternate-justified-rag"), M("center-on-word-space")] };
     const { lines } = compose({ paragraphs: [{ text, style }] }, createFrame(0, 0, 250, 1e5), { shape, hyphenate, bidi, modifiers: registry });
     lines.forEach((line, k) => {
       assert.ok(!line.meta.overflow, `${composer} line ${k} overflows`);

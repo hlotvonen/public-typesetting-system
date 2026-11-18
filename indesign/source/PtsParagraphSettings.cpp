@@ -1065,7 +1065,7 @@ bool PtsCheckModifierStack(const std::vector<PtsModifierUse>& stack, std::string
 std::vector<std::string> PtsModifierIDs()
 {
 	const std::shared_ptr<PtsScriptHost> host = GetScriptHost();
-	return host != nullptr ? host->GetIDs() : std::vector<std::string>{"justify", "semi-justify", "center"};
+	return host != nullptr ? host->GetIDs() : std::vector<std::string>{"justify", "semi-justify", "align-center"};
 }
 
 /*

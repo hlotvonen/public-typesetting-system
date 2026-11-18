@@ -10,7 +10,7 @@
 // with Last line too on in Semi justify or Soft justify, theirs
 // hold it.
 export default {
-  id: "short-last-right",
+  id: "short-last-line-to-end",
   name: "Short last line to end",
 
   params: {

@@ -130,10 +130,10 @@ int main(int argc, char** argv)
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 25 && ids[0] == "left" && ids[1] == "right" && ids[2] == "center" && ids[3] == "justify" && ids[4] == "semi-justify" &&
-		   ids[5] == "soft-justify" && ids[6] == "fuzzyD" && ids[7] == "swiss-rag" && ids[12] == "short-last-right" && ids[13] == "center-verse" && ids[14] == "kashida" &&
-		   ids[15] == "direction" && ids[21] == "avoid-runts" && ids[24] == "tail-shift" &&
-		   std::find(ids.begin(), ids.end(), "run-in") == ids.end(), "ids, without the web's run-in");
+		Ok(ids.size() == 25 && ids[0] == "align-left" && ids[1] == "align-right" && ids[2] == "align-center" && ids[3] == "justify" && ids[4] == "semi-justify" &&
+		   ids[5] == "soft-justify" && ids[6] == "rag-shaper" && ids[7] == "rag-pattern" && ids[12] == "short-last-line-to-end" && ids[13] == "center-verse" && ids[14] == "kashida" &&
+		   ids[15] == "paragraph-direction" && ids[21] == "avoid-runts" && ids[24] == "shift-paragraph-ends" &&
+		   std::find(ids.begin(), ids.end(), "run-in-paragraphs") == ids.end(), "ids, without the web's run-in");
 	});
 
 	Test("justify, semi justify and center set lines as the C++ ones do", []
@@ -144,8 +144,8 @@ int main(int argc, char** argv)
 		loose.max = 20;
 		for (const std::vector<std::string>& ids : {std::vector<std::string>{"justify"},
 													 std::vector<std::string>{"semi-justify"},
-													 std::vector<std::string>{"center"},
-													 std::vector<std::string>{"justify", "center"}})
+													 std::vector<std::string>{"align-center"},
+													 std::vector<std::string>{"justify", "align-center"}})
 		{
 			for (const bool last : {false, true})
 			{
@@ -341,11 +341,11 @@ int main(int argc, char** argv)
 			PtsParagraphDirection said = kPtsParagraphLeftToRight;
 			return PtsDirectionOf(Scripted(host, ids, params), ctx, said) ? static_cast<int>(said) : -1;
 		};
-		Ok(direction({"direction"}, "") == kPtsParagraphRightToLeft, "right to left by default");
-		Ok(direction({"direction"}, "{\"direction\":\"ltr\"}") == kPtsParagraphLeftToRight, "left to right");
-		Ok(direction({"direction"}, "{\"direction\":\"auto\"}") == kPtsParagraphAuto, "auto");
+		Ok(direction({"paragraph-direction"}, "") == kPtsParagraphRightToLeft, "right to left by default");
+		Ok(direction({"paragraph-direction"}, "{\"direction\":\"ltr\"}") == kPtsParagraphLeftToRight, "left to right");
+		Ok(direction({"paragraph-direction"}, "{\"direction\":\"auto\"}") == kPtsParagraphAuto, "auto");
 		Ok(direction({"justify"}, "") == -1, "none says");
-		Ok(direction({"justify", "direction"}, "") == kPtsParagraphRightToLeft, "after one that doesn't");
+		Ok(direction({"justify", "paragraph-direction"}, "") == kPtsParagraphRightToLeft, "after one that doesn't");
 	});
 
 	Test("tex justify reads the text: more space after a sentence", []
@@ -366,11 +366,11 @@ int main(int argc, char** argv)
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
 		// "ab cd efgh" at natural spacing: spaces centered at 22.5 and 47.5 of 90.
-		const PtsSolution middle = Set(Scripted(host, {"space-axis"}), u"ab cd efgh", false, 100).solution;
+		const PtsSolution middle = Set(Scripted(host, {"center-on-word-space"}), u"ab cd efgh", false, 100).solution;
 		Ok(middle.kept.size() == 1 && middle.kept[0].at == PtsPin::kExpansion && middle.kept[0].index == 1 &&
 		   middle.kept[0].required, "the space nearest the middle");
 		Near(middle.xs[5] + 2.5, 50);
-		const PtsSolution left = Set(Scripted(host, {"space-axis"}, "{\"position\": 25}"), u"ab cd efgh", false, 100).solution;
+		const PtsSolution left = Set(Scripted(host, {"center-on-word-space"}, "{\"position\": 25}"), u"ab cd efgh", false, 100).solution;
 		Ok(left.kept.size() == 1 && left.kept[0].index == 0, "the space nearest a quarter");
 		Near(left.xs[2] + 2.5, 25);
 	});
@@ -380,10 +380,10 @@ int main(int argc, char** argv)
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
 		// "ab cd ef" at natural spacing: d centered at 40 of 70.
-		const PtsSolution s = Set(Scripted(host, {"letter-axis"}, "{\"letter\": \"D\"}"), u"ab cd ef", false, 100).solution;
+		const PtsSolution s = Set(Scripted(host, {"center-on-letter"}, "{\"letter\": \"D\"}"), u"ab cd ef", false, 100).solution;
 		Ok(s.feasible && s.kept.size() == 1 && s.kept[0].at == PtsPin::kItem && s.kept[0].index == 4 && s.kept[0].required, "d, its case folded");
 		Near(s.xs[4] + 5, 50);
-		const PtsSolution none = Set(Scripted(host, {"letter-axis"}, "{\"letter\": \"D\", \"matchCase\": true}"), u"ab cd ef", false, 100).solution;
+		const PtsSolution none = Set(Scripted(host, {"center-on-letter"}, "{\"letter\": \"D\", \"matchCase\": true}"), u"ab cd ef", false, 100).solution;
 		Ok(none.kept.empty(), "no D: no pin");
 	});
 
@@ -391,7 +391,7 @@ int main(int argc, char** argv)
 	{
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
-		const PtsModifierStack stack = Scripted(host, {"sentence-justify"}, "{\"fallback\": \"justify\"}");
+		const PtsModifierStack stack = Scripted(host, {"stretch-sentence-spaces"}, "{\"fallback\": \"justify\"}");
 		const PtsSolution sentence = Set(stack, u"ab. cd ef", false, 100).solution;
 		NearAll(sentence.widths, {25, 5});
 		const PtsSolution none = Set(stack, u"ab cd ef", false, 100).solution;
@@ -402,8 +402,8 @@ int main(int argc, char** argv)
 	{
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
-		const PtsModifierStack stack = Scripted(host, {"short-words"});
-		const PtsModifierStack two = Scripted(host, {"short-words"}, "{\"maxLetters\": 2, \"penalty\": 500}");
+		const PtsModifierStack stack = Scripted(host, {"bind-short-words"});
+		const PtsModifierStack two = Scripted(host, {"bind-short-words"}, "{\"maxLetters\": 2, \"penalty\": 500}");
 		const std::u16string text = u"aa a bb cc";
 		PtsLineContext ctx;
 		ctx.text = &text;
@@ -423,8 +423,8 @@ int main(int argc, char** argv)
 		messages.clear();
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
-		const PtsModifierStack stack = Scripted(host, {"alternate-rag"});
-		Scripted(host, {"alternate-rag"});
+		const PtsModifierStack stack = Scripted(host, {"alternate-left-right-rag"});
+		Scripted(host, {"alternate-left-right-rag"});
 		PtsLineStart at;
 		Near(Set(stack, u"ab cd", false, 100, PtsWordSpacing(), at).solution.xs[0], 0);
 		at.lineIndex = 1;
@@ -436,14 +436,14 @@ int main(int argc, char** argv)
 	{
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
-		const PtsModifierStack stack = Scripted(host, {"alternate-rag"}, "{\"count\": \"story\"}");
+		const PtsModifierStack stack = Scripted(host, {"alternate-left-right-rag"}, "{\"count\": \"story\"}");
 		Ok(PtsHasParagraphState(stack), "has paragraph state");
 		std::vector<PtsEvaluation> lines = {Set(stack, u"ab cd"), Set(stack, u"ab cd")};
 		const PtsState after = PtsFinishParagraph(stack, lines, "");
 		Ok(after == "{\"alternateRagOdd\":false}", "two lines: " + after);
 		Ok(PtsFinishParagraph(stack, {Set(stack, u"ab cd")}, after) == "{\"alternateRagOdd\":true}", "three lines");
 		// Per paragraph, nothing carried, so nothing after changes.
-		const PtsModifierStack own = Scripted(host, {"alternate-rag"});
+		const PtsModifierStack own = Scripted(host, {"alternate-left-right-rag"});
 		const PtsState kept = PtsFinishParagraph(own, lines, "{\"alternateRagOdd\":true}");
 		Ok(kept == "{\"alternateRagOdd\":true}", "per paragraph, the state before: " + kept);
 		// The next paragraph's first line, after an odd count, is flush right.
@@ -481,7 +481,7 @@ int main(int argc, char** argv)
 	{
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
-		const PtsModifierStack stack = Scripted(host, {"continue-x"}, "{\"offset\": 5}");
+		const PtsModifierStack stack = Scripted(host, {"relative-indent"}, "{\"offset\": 5}");
 		// "ab cd" flush left in 100 ends at 45: the next paragraph starts at 50.
 		const PtsState after = PtsFinishParagraph(stack, {Set(stack, u"ab cd")}, "");
 		Ok(after == "{\"continueX\":45}", "ended at 45: " + after);
@@ -531,7 +531,7 @@ int main(int argc, char** argv)
 			}
 			return out;
 		};
-		const PtsModifierStack cascade = Scripted(host, {"cascade"}, "{\"largest\": 20, \"factor\": 75}");
+		const PtsModifierStack cascade = Scripted(host, {"cascading-word-sizes"}, "{\"largest\": 20, \"factor\": 75}");
 		Ok(PtsHasStyleRuns(cascade), "has style runs");
 		const std::string cascaded = sizes(PtsRestyleRuns(cascade, {given}, given.end, ctx));
 		Ok(cascaded == "0-2 20 auto, 2-3 10 12, 3-5 15 auto, 5-6 10 12, 6-8 11.25 auto, 8-11 10 12", cascaded);
@@ -541,14 +541,14 @@ int main(int argc, char** argv)
 	{
 		// Not in InDesign's list (inDesign: false), but its hooks work, from a
 		// user's file that takes it as it is.
-		Ok(FindError(Host(), "run-in") != "", "the built-in one is left out");
-		const std::string user = Folder({{"run-in.js", "import runIn from \"public-typesetting-system/run-in.js\";\n"
+		Ok(FindError(Host(), "run-in-paragraphs") != "", "the built-in one is left out");
+		const std::string user = Folder({{"run-in.js", "import runIn from \"public-typesetting-system/run-in-paragraphs.js\";\n"
 													   "export default { ...runIn, inDesign: true };\n"}});
 		std::string loadError;
 		const std::shared_ptr<PtsScriptHost> host = PtsScriptHost::Load(directory, user, nullptr, loadError);
 		Ok(host != nullptr, "load: " + loadError);
 		if (host == nullptr) return;
-		const PtsModifierStack stack = Scripted(host, {"run-in"});
+		const PtsModifierStack stack = Scripted(host, {"run-in-paragraphs"});
 		Ok(PtsHasParagraphState(stack), "has paragraph state");
 		// Every character 5 wide; the previous paragraph ended at 40, on baseline 20.
 		const std::u16string text = u"next words";
@@ -601,14 +601,14 @@ int main(int argc, char** argv)
 		}
 		std::string json;
 		Ok(!host->Describe("nothing", json), "unknown");
-		Ok(infos.size() == 24 && infos[0].name == "Align left" && infos[0].params.empty(), "left");
+		Ok(infos.size() == 25 && infos[0].name == "Align left" && infos[0].params.empty(), "left");
 		Ok(infos[2].name == "Align center" && infos[2].params.empty(), "center");
 		const PtsModifierInfo& soft = infos[5];
 		Ok(soft.id == "soft-justify" && soft.params[0].key == "zone" && soft.params[0].unit == "length", "a length: " + soft.params[0].unit);
-		const PtsModifierInfo& cascade = infos[22];
-		Ok(cascade.id == "cascade" && cascade.params[0].unit == "size", "a type size");
-		Ok(infos[17].params[2].unit.empty(), "a plain number");
-		const PtsModifierInfo& mesostic = infos[17];
+		const PtsModifierInfo& cascade = infos[23];
+		Ok(cascade.id == "cascading-word-sizes" && cascade.params[0].unit == "size", "a type size");
+		Ok(infos[18].params[2].unit.empty(), "a plain number");
+		const PtsModifierInfo& mesostic = infos[18];
 		Ok(mesostic.id == "mesostic" && mesostic.params.size() == 3, "mesostic's params");
 		Ok(mesostic.params[0].type == "text" && mesostic.params[0].defaultValue.string == "Call me Ishmael", "text");
 		Ok(mesostic.params[1].type == "select" && mesostic.params[1].options.size() == 2 &&
@@ -634,7 +634,7 @@ int main(int argc, char** argv)
 		Ok(editor.Add("justify") && editor.Add("tex-justify") && !editor.Add("nothing"), "add");
 		Ok(editor.Count() == 2 && editor.GetSelected() == 1 && editor.NameOf(1) == "TeX justify", "selected");
 		Ok(editor.GetParam(1, "extraSpace") == "0.33" && editor.GetParam(1, "frenchSpacing") == "false", "defaults");
-		Ok(editor.Add("space-axis") && editor.GetParam(2, "position") == "50", "50, not 5e+01: " + editor.GetParam(2, "position"));
+		Ok(editor.Add("center-on-word-space") && editor.GetParam(2, "position") == "50", "50, not 5e+01: " + editor.GetParam(2, "position"));
 		std::string set;
 		Ok(editor.SetParam(2, "position", "12.5", set) && editor.GetParam(2, "position") == "12.5", "12.5");
 		Ok(editor.SetParam(2, "position", "10", set) && editor.GetParam(2, "position") == "10", "10");
@@ -653,7 +653,7 @@ int main(int argc, char** argv)
 		editor.SetEnabled(1, false);
 		Ok(PtsStackText(editor.GetStack()) == "[\n  {\"id\": \"tex-justify\", \"params\": {\"frenchSpacing\":true}},\n  {\"id\": \"justify\", \"enabled\": false}\n]",
 		   PtsStackText(editor.GetStack()));
-		Ok(editor.Add("alternate-rag") && !editor.SetParam(2, "count", "sometimes", error) && editor.SetParam(2, "count", "story", error), "select");
+		Ok(editor.Add("alternate-left-right-rag") && !editor.SetParam(2, "count", "sometimes", error) && editor.SetParam(2, "count", "story", error), "select");
 		editor.Remove(0);
 		Ok(editor.Count() == 2 && editor.GetStack()[0].id == "justify" && editor.GetSelected() == 1, "removed");
 		editor.Remove(1);
@@ -665,14 +665,14 @@ int main(int argc, char** argv)
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
 		Ok(FindError(host, "nothing") == "no modifier \"nothing\"", "unknown");
-		Ok(FindError(host, "center", "[1]") != "", "params a list");
-		Ok(FindError(host, "center", "{") != "", "params not JSON");
-		for (const char* id : {"center", "justify", "semi-justify", "letter-axis", "space-axis", "sentence-justify", "tex-justify", "short-words",
-							   "alternate-rag", "alternate-justify", "mesostic", "continue-x"})
+		Ok(FindError(host, "align-center", "[1]") != "", "params a list");
+		Ok(FindError(host, "align-center", "{") != "", "params not JSON");
+		for (const char* id : {"align-center", "justify", "semi-justify", "center-on-letter", "center-on-word-space", "stretch-sentence-spaces", "tex-justify", "bind-short-words",
+							   "alternate-left-right-rag", "alternate-justified-rag", "mesostic", "relative-indent"})
 		{
 			Ok(FindError(host, id) == "", std::string(id) + ": " + FindError(host, id));
 		}
-		Ok(FindError(host, "cascade") == "", "cascade");
+		Ok(FindError(host, "cascading-word-sizes") == "", "cascade");
 	});
 
 	Test("a hook that throws is skipped and logged once; one that runs too long is stopped", []
@@ -734,7 +734,7 @@ int main(int argc, char** argv)
 		Ok(host != nullptr, "load: " + error);
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 27 && ids[24] == "mine" && ids[25] == "zed" && ids[26] == "zone", "the built-in ones, then the user's, by file name");
+		Ok(ids.size() == 28 && ids[25] == "mine" && ids[26] == "zed" && ids[27] == "zone", "the built-in ones, then the user's, by file name");
 		const auto logged = [](const std::string& file, const std::string& why)
 		{
 			for (const std::string& message : messages)
@@ -888,7 +888,7 @@ int main(int argc, char** argv)
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
 		PtsModifierStack stack = Scripted(host, {"soft-justify"}, "{\"zone\": 20, \"lastLine\": true}");
-		const PtsModifierStack axis = Scripted(host, {"space-axis"});
+		const PtsModifierStack axis = Scripted(host, {"center-on-word-space"});
 		stack.insert(stack.end(), axis.begin(), axis.end());
 		PtsWordSpacing loose;
 		loose.max = 10;
@@ -905,7 +905,7 @@ int main(int argc, char** argv)
 	{
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
-		const PtsModifierStack stack = Scripted(host, {"supported-rag"});
+		const PtsModifierStack stack = Scripted(host, {"rag-no-word-on-air"});
 		Ok(PtsHasLineState(stack), "has line state");
 		const std::u16string text = u"aaa bbbbbb cc dd eeeeeeee";
 		PtsSpan span;
@@ -955,7 +955,7 @@ int main(int argc, char** argv)
 	{
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
-		const PtsModifierStack stack = Scripted(host, {"tail-shift"});
+		const PtsModifierStack stack = Scripted(host, {"shift-paragraph-ends"});
 		PtsEvaluation line = Set(stack, u"aa bb cc", true);
 		PtsPlaceLine(stack, line);
 		Ok(line.shifts.size() == 8, "one per item");
@@ -995,7 +995,7 @@ int main(int argc, char** argv)
 		}
 		Ok(stacks >= 40, std::to_string(stacks) + " stacks");
 		Ok(messages.empty(), "no hook threw: " + (messages.empty() ? std::string() : messages[0]));
-		Ok(!PtsFastLines::Applies(Scripted(host, {"mesostic"})) && !PtsFastLines::Applies(Scripted(host, {"supported-rag"})),
+		Ok(!PtsFastLines::Applies(Scripted(host, {"mesostic"})) && !PtsFastLines::Applies(Scripted(host, {"rag-no-word-on-air"})),
 		   "not with lineEnd");
 	});
 

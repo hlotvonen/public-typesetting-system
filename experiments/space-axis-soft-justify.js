@@ -1,5 +1,5 @@
 import softJustify from "../modifiers/soft-justify.js";
-import spaceAxis from "../modifiers/space-axis.js";
+import spaceAxis from "../modifiers/center-on-word-space.js";
 import { axisOf, eachNaturalCenter, isWordSpace } from "../modifiers/util.js";
 
 // The modifier, with these fields on every pin it returns.
@@ -100,12 +100,12 @@ export default {
     {
       label: "C. Axis picks a space that fits",
       note: "Space axis takes the space nearest the middle that lets both halves reach Soft justify's ends; dropping still costs a million.",
-      registry: { "space-axis": fittingAxis, "soft-justify": before },
+      registry: { "center-on-word-space": fittingAxis, "soft-justify": before },
     },
     {
       label: "C + B",
       note: "Both: more lines fully stretched, the rest keeping the end that fits.",
-      registry: { "space-axis": fittingAxis },
+      registry: { "center-on-word-space": fittingAxis },
     },
     {
       label: "D. Drop cost 1000",

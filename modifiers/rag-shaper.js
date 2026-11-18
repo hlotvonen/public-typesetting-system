@@ -29,7 +29,7 @@ import softJustify from "./soft-justify.js";
 // depends only on where it is in the paragraph, not on the lines before it,
 // so the paragraph composer stays as quick as with Soft justify.
 export default {
-  id: "fuzzyD",
+  id: "rag-shaper",
   name: "Rag shaper",
 
   params: {

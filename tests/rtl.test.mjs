@@ -60,16 +60,16 @@ function assertMirrored(ltr, rtl, what) {
 const STACKS = {
   "none": [],
   "justify": [["justify"]],
-  "justify + center": [["justify"], ["center"]],
+  "justify + center": [["justify"], ["align-center"]],
   "semi justify": [["semi-justify"]],
-  "alternate rag": [["alternate-rag"]],
+  "alternate rag": [["alternate-left-right-rag"]],
   "soft justify": [["soft-justify"]],
-  "swiss rag": [["swiss-rag"]],
-  "supported rag": [["supported-rag"]],
-  "space axis": [["space-axis"]],
-  "continue x + alternate justify": [["continue-x"], ["alternate-justify"]],
-  "short last line to end": [["short-last-right"]],
-  "run-in + justify": [["justify"], ["run-in"]],
+  "swiss rag": [["rag-pattern"]],
+  "supported rag": [["rag-no-word-on-air"]],
+  "space axis": [["center-on-word-space"]],
+  "continue x + alternate justify": [["relative-indent"], ["alternate-justified-rag"]],
+  "short last line to end": [["short-last-line-to-end"]],
+  "run-in + justify": [["justify"], ["run-in-paragraphs"]],
 };
 
 for (const composer of ["single-line", "paragraph"]) {
@@ -146,7 +146,7 @@ test("run-in between paragraphs in opposite directions: the second takes the res
     return [Math.min(...visible.map((item) => item.x)), Math.max(...visible.map(right))];
   };
   const shared = (directions) => {
-    const lines = set("aaa bb cccc d ee fff\nqq rrr s tttt uu vvv", directions, { modifiers: [["justify"], ["run-in", { indent: 6 }]] });
+    const lines = set("aaa bb cccc d ee fff\nqq rrr s tttt uu vvv", directions, { modifiers: [["justify"], ["run-in-paragraphs", { indent: 6 }]] });
     const k = lines.findIndex((line) => line.meta.runIn);
     assert.ok(k > 0, `${directions}: runs in`);
     assert.equal(lines[k].baseline, lines[k - 1].baseline);
@@ -180,7 +180,7 @@ test("run-in between paragraphs in opposite directions: the second takes the res
 
 test("continue x between paragraphs in opposite directions: the second starts below where the first ended", () => {
   for (const directions of [["ltr", "rtl"], ["rtl", "ltr"]]) {
-    const lines = set("aaa bb cccc d ee fff\nqq rrr s tttt uu vvv", directions, { modifiers: [["continue-x"]] });
+    const lines = set("aaa bb cccc d ee fff\nqq rrr s tttt uu vvv", directions, { modifiers: [["relative-indent"]] });
     const first = lines.findIndex((line) => line.paragraph === 1);
     const ended = lines[first - 1];
     const visible = (line) => line.items.filter((item) => !item.isSpace);

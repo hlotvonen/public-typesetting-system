@@ -368,7 +368,7 @@ test("Direction sets the paragraph's direction, over its style's", () => {
   const rtl = set("سلام محمد", { direction: "rtl", modifiers: [] });
   const ltr = set("سلام محمد", { direction: "ltr", modifiers: [] });
   assert.notDeepEqual(xs(rtl), xs(ltr));
-  assert.deepEqual(xs(set("سلام محمد", { direction: "ltr", modifiers: ["direction"], params: { direction: "rtl" } })), xs(rtl));
-  assert.deepEqual(xs(set("سلام محمد", { direction: "rtl", modifiers: ["direction"], params: { direction: "ltr" } })), xs(ltr));
-  assert.deepEqual(xs(set("سلام محمد", { direction: "ltr", modifiers: ["direction"], params: { direction: "auto" } })), xs(rtl), "auto, from its first letter");
+  assert.deepEqual(xs(set("سلام محمد", { direction: "ltr", modifiers: ["paragraph-direction"], params: { direction: "rtl" } })), xs(rtl));
+  assert.deepEqual(xs(set("سلام محمد", { direction: "rtl", modifiers: ["paragraph-direction"], params: { direction: "ltr" } })), xs(ltr));
+  assert.deepEqual(xs(set("سلام محمد", { direction: "ltr", modifiers: ["paragraph-direction"], params: { direction: "auto" } })), xs(rtl), "auto, from its first letter");
 });

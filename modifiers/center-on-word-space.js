@@ -7,7 +7,7 @@ import { AXIS_POSITION, axisOf } from "./util.js";
 // fits if both sides fit on their side of the axis. Lines without a word
 // space are aligned to the axis's position.
 export default {
-  id: "space-axis",
+  id: "center-on-word-space",
   name: "Center on a word space",
   params: { position: AXIS_POSITION },
 

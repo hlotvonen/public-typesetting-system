@@ -53,7 +53,7 @@
       }
     },
     {
-      "id": "space-axis",
+      "id": "center-on-word-space",
       "enabled": true,
       "params": {
         "position": 50

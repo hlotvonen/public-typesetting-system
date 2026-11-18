@@ -10,7 +10,7 @@ const FALLBACK = 0.5;
 // Other spaces don't stretch. All may shrink to the minimum word spacing.
 // The last line isn't justified.
 export default {
-  id: "sentence-justify",
+  id: "stretch-sentence-spaces",
   name: "Stretch sentence spaces",
   params: {
     fallback: {

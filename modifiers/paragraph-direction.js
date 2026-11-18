@@ -5,7 +5,7 @@
 // text in README.md), and text in the other direction is turned around in
 // place, as the Unicode Bidirectional Algorithm says.
 export default {
-  id: "direction",
+  id: "paragraph-direction",
   name: "Paragraph direction",
   params: {
     direction: {

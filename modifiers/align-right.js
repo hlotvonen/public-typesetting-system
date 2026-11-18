@@ -1,6 +1,6 @@
 // Aligns lines to the right.
 export default {
-  id: "right",
+  id: "align-right",
   name: "Align right",
   params: {},
 

@@ -1,29 +1,29 @@
 // Available modifiers, in the order they appear in the UI.
 
-import left from "./left.js";
-import right from "./right.js";
-import center from "./center.js";
+import alignLeft from "./align-left.js";
+import alignRight from "./align-right.js";
+import alignCenter from "./align-center.js";
 import justify from "./justify.js";
 import semiJustify from "./semi-justify.js";
-import alternateRag from "./alternate-rag.js";
-import spaceAxis from "./space-axis.js";
-import sentenceJustify from "./sentence-justify.js";
-import continueX from "./continue-x.js";
-import alternateJustify from "./alternate-justify.js";
-import letterAxis from "./letter-axis.js";
+import alternateLeftRightRag from "./alternate-left-right-rag.js";
+import centerOnWordSpace from "./center-on-word-space.js";
+import stretchSentenceSpaces from "./stretch-sentence-spaces.js";
+import relativeIndent from "./relative-indent.js";
+import alternateJustifiedRag from "./alternate-justified-rag.js";
+import centerOnLetter from "./center-on-letter.js";
 import mesostic from "./mesostic.js";
 import texJustify from "./tex-justify.js";
-import shortWords from "./short-words.js";
+import bindShortWords from "./bind-short-words.js";
 import avoidRunts from "./avoid-runts.js";
-import runIn from "./run-in.js";
-import cascade from "./cascade.js";
+import runInParagraphs from "./run-in-paragraphs.js";
+import cascadingWordSizes from "./cascading-word-sizes.js";
 import softJustify from "./soft-justify.js";
-import fuzzyD from "./fuzzy-d.js";
-import swissRag from "./swiss-rag.js";
-import supportedRag from "./supported-rag.js";
-import tailShift from "./tail-shift.js";
-import shortLastRight from "./short-last-right.js";
-import direction from "./direction.js";
+import ragShaper from "./rag-shaper.js";
+import ragPattern from "./rag-pattern.js";
+import ragNoWordOnAir from "./rag-no-word-on-air.js";
+import shiftParagraphEnds from "./shift-paragraph-ends.js";
+import shortLastLineToEnd from "./short-last-line-to-end.js";
+import paragraphDirection from "./paragraph-direction.js";
 import kashida from "./kashida.js";
 import centerVerse from "./center-verse.js";
 
@@ -31,11 +31,12 @@ import centerVerse from "./center-verse.js";
 // stretch; an axis down the text; where lines start; where lines may break;
 // sizes; baseline shifts; the paragraph's direction.
 export default [
-  left, right, center, justify, semiJustify, softJustify, fuzzyD, swissRag, texJustify, sentenceJustify, alternateJustify, alternateRag, shortLastRight, centerVerse,
-  kashida, direction,
-  spaceAxis, letterAxis, mesostic,
-  continueX, runIn,
-  shortWords, avoidRunts, supportedRag,
-  cascade,
-  tailShift,
+  alignLeft, alignRight, alignCenter, justify, semiJustify, softJustify, ragShaper, ragPattern, texJustify, stretchSentenceSpaces,
+  alternateJustifiedRag, alternateLeftRightRag, shortLastLineToEnd, centerVerse,
+  kashida, paragraphDirection,
+  centerOnWordSpace, centerOnLetter, mesostic,
+  relativeIndent, runInParagraphs,
+  bindShortWords, avoidRunts, ragNoWordOnAir,
+  cascadingWordSizes,
+  shiftParagraphEnds,
 ];

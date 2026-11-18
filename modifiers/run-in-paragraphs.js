@@ -21,7 +21,7 @@ import { inkExtent } from "./util.js";
 // lines on one row, so there a paragraph would only start on a row of its
 // own (indesign/README.md, firstBaseline).
 export default {
-  id: "run-in",
+  id: "run-in-paragraphs",
   inDesign: false,
   name: "Run-in paragraphs",
   params: {

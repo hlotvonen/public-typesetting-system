@@ -13,7 +13,7 @@
 /*	The attribute (PtsModifiersAttr.cpp) holds a stack as a JSON list, as
 	the demo keeps one:
 
-		[{ "id": "justify" }, { "id": "center", "enabled": false, "params": {} }]
+		[{ "id": "justify" }, { "id": "align-center", "enabled": false, "params": {} }]
 
 	A modifier may have "enabled": false, and "params", an object passed to
 	the modifier over its defaults. Plain C++, so it is tested outside InDesign.

@@ -5,7 +5,7 @@
 // discourage it: the paragraph composer weighs them against the spacing they
 // cost.
 export default {
-  id: "short-words",
+  id: "bind-short-words",
   name: "Bind short words",
   params: {
     maxLetters: { type: "number", default: 1, min: 1, max: 3, step: 1, label: "Words up to (letters)" },

@@ -21,7 +21,7 @@ import softJustify, { IF_IT_FITS } from "./soft-justify.js";
 // breakPenalty sees no line: its words measured, and the shrink the
 // Justification settings give its word spaces, letter spacing and glyphs.
 export default {
-  id: "swiss-rag",
+  id: "rag-pattern",
   name: "Rag pattern",
 
   params: {

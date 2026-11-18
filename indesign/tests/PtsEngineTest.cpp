@@ -811,11 +811,11 @@ int main()
 
 	Test("center centers lines no pin holds: justified text's last line", []
 	{
-		Near(Set("ab cd", {"center"}).xs[0], 27.5);
+		Near(Set("ab cd", {"align-center"}).xs[0], 27.5);
 		PtsWordSpacing loose;
 		loose.max = 20;
-		Near(Set("ab cd", {"justify", "center"}, false, 100, loose).xs[0], 0);
-		Near(Set("ab cd", {"justify", "center"}, true, 100, loose).xs[0], 27.5);
+		Near(Set("ab cd", {"justify", "align-center"}, false, 100, loose).xs[0], 0);
+		Near(Set("ab cd", {"justify", "align-center"}, true, 100, loose).xs[0], 27.5);
 	});
 
 	Test("semi justify justifies a line only within the word spacing", []
@@ -852,7 +852,7 @@ int main()
 			return ids;
 		};
 		Ok(stack(kPtsAlignLeft).empty(), "left");
-		Ok(stack(kPtsAlignJustifyCenter) == std::vector<std::string>({"justify", "center"}), "justify center");
+		Ok(stack(kPtsAlignJustifyCenter) == std::vector<std::string>({"justify", "align-center"}), "justify center");
 		const auto xs = [](PtsAlignment alignment, bool isLastLine)
 		{
 			PtsWordSpacing loose;
@@ -871,7 +871,7 @@ int main()
 	Test("modifiers are found by id", []
 	{
 		Ok(PtsFindModifier("justify") != nullptr, "justify");
-		Ok(PtsFindModifier("center") != nullptr, "center");
+		Ok(PtsFindModifier("align-center") != nullptr, "center");
 		Ok(PtsFindModifier("mesostic") == nullptr, "not yet in C++");
 		Ok(PtsFindModifier("flush-right") == nullptr && PtsFindModifier("justify-all") == nullptr,
 		   "the alignment fallback's own aren't chosen by id");
@@ -1129,7 +1129,7 @@ int main()
 
 	Test("the paragraph composer shares lines across slots and line numbers, if no hook reads them", []
 	{
-		Ok(PtsSharesAcrossLines(Stack({"justify", "center"})), "justify and center don't read them");
+		Ok(PtsSharesAcrossLines(Stack({"justify", "align-center"})), "justify and center don't read them");
 		Ok(!PtsSharesAcrossLines({std::make_shared<PathState>()}), "a modifier not on the list may");
 		// Short words, set loose, in slots of two widths: paths with different
 		// numbers of lines meet at a break, in slots of the same width and of
@@ -1522,11 +1522,11 @@ int main()
 	{
 		std::vector<PtsModifierUse> stack;
 		std::string error;
-		const std::string text = "[{\"id\": \"justify\"}, {\"id\": \"space-axis\", \"enabled\": false, \"params\": {\"position\": 40}}]";
+		const std::string text = "[{\"id\": \"justify\"}, {\"id\": \"center-on-word-space\", \"enabled\": false, \"params\": {\"position\": 40}}]";
 		Ok(PtsParseModifierStack(text, stack, error), error);
-		Ok(stack.size() == 2 && stack[1].id == "space-axis" && !stack[1].enabled && stack[1].params == "{\"position\":40}", "read");
+		Ok(stack.size() == 2 && stack[1].id == "center-on-word-space" && !stack[1].enabled && stack[1].params == "{\"position\":40}", "read");
 		const std::string written = PtsStackText(stack);
-		Ok(written == "[\n  {\"id\": \"justify\"},\n  {\"id\": \"space-axis\", \"enabled\": false, \"params\": {\"position\":40}}\n]", written);
+		Ok(written == "[\n  {\"id\": \"justify\"},\n  {\"id\": \"center-on-word-space\", \"enabled\": false, \"params\": {\"position\":40}}\n]", written);
 		std::vector<PtsModifierUse> again;
 		Ok(PtsParseModifierStack(written, again, error) && again.size() == 2 && again[1].params == stack[1].params, "read again");
 		Ok(PtsStackText({}) == "[]", "none");
@@ -1552,7 +1552,7 @@ int main()
 			{"none", {}},
 			{"justify", {justify}},
 			{"semi-justify", {semi}},
-			{"center", {PtsFindModifier("center")}},
+			{"center", {PtsFindModifier("align-center")}},
 			{"justify + center", PtsAlignmentStack(kPtsAlignJustifyCenter)},
 			{"justify all", PtsAlignmentStack(kPtsAlignJustifyAll)},
 			{"flush right", PtsAlignmentStack(kPtsAlignRight)},
@@ -1701,7 +1701,7 @@ int main()
 			Near(line.items[2].width, 0.0, "ending the line: no width");
 			Ok(line.tabPins.empty(), "and no pin");
 		}
-		Near(set("ab\tcd", tabs({stop(50)}), {"center"}).solution.xs[0], 0, "centered: the line starts at the span's start");
+		Near(set("ab\tcd", tabs({stop(50)}), {"align-center"}).solution.xs[0], 0, "centered: the line starts at the span's start");
 		{
 			std::vector<PtsSolverItem> items = Items("ab\tcd");
 			items[2].tabToEnd = true;
@@ -1712,7 +1712,7 @@ int main()
 				 "a right indent tab: its text ends at the span's end");
 		}
 		Near(set("ab\tcd", tabs({stop(50)}), {}, 15).solution.xs[3], 50, "from the origin, not the line's start");
-		Near(set("ab\tcd", tabs({stop(50)}), {"center"}).solution.xs[3], 50, "centered, still at the stop");
+		Near(set("ab\tcd", tabs({stop(50)}), {"align-center"}).solution.xs[3], 50, "centered, still at the stop");
 		const PtsEvaluation justified = set("ab\tcd ef", tabs({stop(50)}), {"justify"});
 		Ok(justified.fits, "justified fits");
 		Near(justified.solution.xs[3], 50, "justified: the tab's text at its stop");

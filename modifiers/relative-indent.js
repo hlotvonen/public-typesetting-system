@@ -8,7 +8,7 @@ import { inkExtent } from "./util.js";
 // mirrored frame, so a paragraph after one in the other direction starts
 // below where that one ended, and runs on in its own direction.
 export default {
-  id: "continue-x",
+  id: "relative-indent",
   name: "Relative indent",
   params: {
     offset: {

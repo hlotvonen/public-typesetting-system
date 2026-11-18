@@ -156,10 +156,10 @@ test("pins hold in lines with both directions: such lines are solved in the orde
     "سس 1 22 333 سس aa b cccc صص",
   ];
   const stacks = [
-    [["space-axis"]],
-    [["justify"], ["space-axis", { position: 30 }]],
-    [["letter-axis", { letter: "س" }]],
-    [["letter-axis", { letter: "b" }]],
+    [["center-on-word-space"]],
+    [["justify"], ["center-on-word-space", { position: 30 }]],
+    [["center-on-letter", { letter: "س" }]],
+    [["center-on-letter", { letter: "b" }]],
     [["mesostic", { string: "سbص" }]],
   ];
   const center = (item) => item.x + (item.drawnWidth ?? item.width) / 2;

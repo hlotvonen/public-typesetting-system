@@ -50,7 +50,7 @@ export default {
 - A file with no default export isn't a modifier; it's for the others to import (shared helpers, a name, a table).
 - A file that can't load, whose default export isn't an object with an `id`, whose id is taken, or that has a hook PTS for InDesign doesn't call yet (`paragraphStart`, `fitsLine`) is left out, and the rest load. The demo says why under the file input; InDesign writes it to its log (below).
 
-The built-in ids: `center`, `justify`, `semi-justify`, `soft-justify`, `fuzzyD`, `swiss-rag`, `tex-justify`, `sentence-justify`, `alternate-justify`, `alternate-rag`, `short-last-right`, `center-verse`; `space-axis`, `letter-axis`, `mesostic`; `continue-x`, `run-in` (web only); `short-words`, `avoid-runts`, `supported-rag`; `cascade`; `tail-shift`; `direction`.
+The built-in ids, which are their names: `align-left`, `align-right`, `align-center`, `justify`, `semi-justify`, `soft-justify`, `rag-shaper`, `rag-pattern`, `tex-justify`, `stretch-sentence-spaces`, `alternate-justified-rag`, `alternate-left-right-rag`, `short-last-line-to-end`, `center-verse`; `kashida`, `paragraph-direction`; `center-on-word-space`, `center-on-letter`, `mesostic`; `relative-indent`, `run-in-paragraphs` (web only); `bind-short-words`, `avoid-runts`, `rag-no-word-on-air`; `cascading-word-sizes`; `shift-paragraph-ends`.
 
 ## Settings
 

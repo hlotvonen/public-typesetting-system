@@ -26,7 +26,7 @@ import { lastVisible } from "./util.js";
 // they do; a hyphen break inside the word it must reach counts as not
 // reaching it.
 export default {
-  id: "supported-rag",
+  id: "rag-no-word-on-air",
   name: "Rag, no word on air",
 
   params: {

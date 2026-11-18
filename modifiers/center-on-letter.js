@@ -5,7 +5,7 @@ import { AXIS_POSITION, axisOf } from "./util.js";
 // center, to the axis. The pin is required, so a line only fits if both sides
 // fit. Lines without the letter are aligned to the axis's position.
 export default {
-  id: "letter-axis",
+  id: "center-on-letter",
   name: "Center on a letter",
   params: {
     letter: { type: "text", default: "a", label: "Letter" },

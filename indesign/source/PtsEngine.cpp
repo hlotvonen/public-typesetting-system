@@ -492,11 +492,11 @@ namespace
 		}
 	};
 
-	/** Centers lines no pin holds. modifiers/center.js. */
+	/** Centers lines no pin holds. modifiers/align-center.js. */
 	class Center : public PtsModifier
 	{
 	public:
-		const char* GetID() const override { return "center"; }
+		const char* GetID() const override { return "align-center"; }
 
 		bool HasPins() const override { return false; }
 
@@ -1541,12 +1541,13 @@ int PtsBestLine(int count, const std::function<double(int)>& naturalWidth, doubl
 bool PtsSharesAcrossLines(const PtsModifierStack& stack)
 {
 	// The modifiers in ../modifiers whose hooks read neither ctx.lineIndex
-	// nor line.baseline, and the C++ ones. Not alternate-rag, alternate-justify,
-	// fuzzyD, swiss-rag, supported-rag, continue-x, run-in or tail-shift.
+	// nor line.baseline, and the C++ ones. Not alternate-left-right-rag,
+	// alternate-justified-rag, rag-shaper, rag-pattern, rag-no-word-on-air,
+	// relative-indent, run-in-paragraphs or shift-paragraph-ends.
 	static const char* const kReadNeither[] = {
-		"justify", "justify-all", "semi-justify", "center", "flush-right", "short-last-right", "short-words",
-		"avoid-runts", "soft-justify", "tex-justify", "sentence-justify", "space-axis", "letter-axis", "mesostic",
-		"cascade", "direction", "kashida", "center-verse",
+		"justify", "justify-all", "semi-justify", "align-center", "flush-right", "short-last-line-to-end", "bind-short-words",
+		"avoid-runts", "soft-justify", "tex-justify", "stretch-sentence-spaces", "center-on-word-space", "center-on-letter", "mesostic",
+		"cascading-word-sizes", "paragraph-direction", "kashida", "center-verse",
 	};
 	return std::all_of(stack.begin(), stack.end(), [](const std::shared_ptr<const PtsModifier>& modifier)
 	{

@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import { compose, createFrame, ellipse, rectangle, runsOf } from "../engine.js";
 import modifierList from "../modifiers/index.js";
 import { naturalCenters } from "../modifiers/util.js";
-import supportedRag from "../modifiers/supported-rag.js";
+import supportedRag from "../modifiers/rag-no-word-on-air.js";
 import softJustify from "../modifiers/soft-justify.js";
-import swissRag from "../modifiers/swiss-rag.js";
+import swissRag from "../modifiers/rag-pattern.js";
 import centerVerse from "../modifiers/center-verse.js";
 
 const font = { ascender: 0.8, descender: -0.2, upem: 1000 };
@@ -74,7 +74,7 @@ test("supported rag moves a word on air down to the line below, on either compos
     const set = (stack) => compose({ paragraphs: [{ text, style: { font, fontSize: 10, leading: 12, composer, modifiers: stack } }] },
       createFrame(0, 0, 120, 1000), { checkFast: true, shape: shapeWith(), modifiers }).lines.map((l) => lineText(text, l));
     assert.deepEqual(set([]), ["aaa bbb ccc", "dddd eee fff", "gg hhhh i"]);
-    assert.deepEqual(set([{ id: "supported-rag", enabled: true, params: {} }]), ["aaa bbb ccc", "dddd eee", "fff gg hhhh i"]);
+    assert.deepEqual(set([{ id: "rag-no-word-on-air", enabled: true, params: {} }]), ["aaa bbb ccc", "dddd eee", "fff gg hhhh i"]);
   }
 });
 
@@ -93,7 +93,7 @@ test("soft justify stretches a line that ends short of the zone to its edge, as 
 test("swiss rag: each line's band from the pattern, repeating; reaching past the target costs Strength's penalty", () => {
   const set = (pattern, zone, strength) => compose({ paragraphs: [{ text: "aaa bbb ccc ddd eee fff ggg hhh iii jjj kkk", style: { font, fontSize: 10, leading: 12,
     wordSpacing: { min: 0.5, desired: 1, max: 10 }, modifiers: [{ id: "soft-justify", enabled: true, params: { zone } },
-      { id: "swiss-rag", enabled: true, params: { pattern, strength } }] } }] },
+      { id: "rag-pattern", enabled: true, params: { pattern, strength } }] } }] },
   createFrame(0, 0, 100, 1000), { checkFast: true, shape: shapeWith(), modifiers: { [softJustify.id]: softJustify, [swissRag.id]: swissRag } }).lines;
   const ends = (lines) => lines.slice(0, -1).map((l) => { const last = l.items.findLast((item) => !item.isSpace); return Math.round(last.x + last.width); });
   const pattern = [0, 20, 10];
@@ -127,7 +127,7 @@ test("last line too: justify, semi justify, soft justify and swiss rag set a par
   { checkFast: true, shape: shapeWith(), modifiers: { ...registry, [softJustify.id]: softJustify } }).lines.at(-1);
   assert.deepEqual([false, true].map((lastLine) => Boolean(lastOf(lastLine).ragLastLine)), [false, true]);
   assert.ok(lastOf(true).cost > lastOf(false).cost, "a short last line costs with Last line too");
-  assert.deepEqual([false, true].map((lastLine) => end("swiss-rag", { pattern: "4", strength: 100, lastLine },
+  assert.deepEqual([false, true].map((lastLine) => end("rag-pattern", { pattern: "4", strength: 100, lastLine },
     [{ id: "soft-justify", enabled: true, params: { zone: 2 } }])), [90, 94]); // to its band, 4–6 short
 });
 
@@ -136,17 +136,17 @@ test("fuzzy D and swiss rag take their zone from soft justify above them", () =>
     modifiers: stack.map(([id, params]) => ({ id, enabled: true, params })) } }] }, createFrame(0, 0, 100, 1000),
   { checkFast: true, shape: shapeWith(), modifiers: { ...registry, [softJustify.id]: softJustify, [swissRag.id]: swissRag } }).lines.slice(0, 3).map((l) => l.ragZone);
   // Swiss rag's band: 6 alone, or soft justify's 3, beyond each target.
-  assert.deepEqual(zones([["swiss-rag", { pattern: "0 12" }]]), [6, 18, 6]);
-  assert.deepEqual(zones([["soft-justify", { zone: 3 }], ["swiss-rag", { pattern: "0 12" }]]), [3, 15, 3]);
+  assert.deepEqual(zones([["rag-pattern", { pattern: "0 12" }]]), [6, 18, 6]);
+  assert.deepEqual(zones([["soft-justify", { zone: 3 }], ["rag-pattern", { pattern: "0 12" }]]), [3, 15, 3]);
   // Fuzzy D's ramp from 30 at the start down to its middle zone: 6 alone, or soft justify's 3.
   const ramp = { endZone: 30, ramp: 50, end: false };
-  assert.deepEqual(zones([["fuzzyD", ramp]]), [30, 18, 6]);
-  assert.deepEqual(zones([["soft-justify", { zone: 3 }], ["fuzzyD", ramp]]), [30, 16.5, 3]);
+  assert.deepEqual(zones([["rag-shaper", ramp]]), [30, 18, 6]);
+  assert.deepEqual(zones([["soft-justify", { zone: 3 }], ["rag-shaper", ramp]]), [30, 16.5, 3]);
 });
 
 test("fuzzy D's forms and ramp: the zone from the first line to the one before the last", () => {
   const zones = (form, ramp, ends = {}) => compose({ paragraphs: [{ text: "aaa bbb ccc ddd eee fff ggg hhh iii jjj kkk lll mmm nnn ooo ppp qqq rrr sss ttt uuu vvv www xxx yyy zzz", style: { font, fontSize: 10, leading: 12,
-    modifiers: [{ id: "fuzzyD", enabled: true, params: { form, ramp, endZone: 30, shape: 0, ...ends } }] } }] }, createFrame(0, 0, 100, 1000),
+    modifiers: [{ id: "rag-shaper", enabled: true, params: { form, ramp, endZone: 30, shape: 0, ...ends } }] } }] }, createFrame(0, 0, 100, 1000),
   { checkFast: true, shape: shapeWith(), modifiers: registry }).lines.slice(0, -1).map((l) => Math.round(l.ragZone));
   // 8 lines before the last, from 30 at the ends to the middle zone, 6 alone.
   assert.deepEqual(zones("round", 50), [30, 13, 8, 6, 6, 8, 13, 30]); // a half circle
@@ -162,7 +162,7 @@ test("soft justify with space axis: each end held if it fits, on its own", () =>
   // ends at 10 and 90, but "a bbb" can't shrink to 40 before the axis. The end
   // still can be met, and is; the start is dropped, at no cost.
   const [line] = compose({ paragraphs: [{ text: "a bbb cc", style: { font, fontSize: 10, leading: 12, wordSpacing: { min: 1, desired: 1, max: 10 },
-    modifiers: [{ id: "soft-justify", enabled: true, params: { zone: 20, lastLine: true } }, { id: "space-axis", enabled: true, params: {} }] } }] },
+    modifiers: [{ id: "soft-justify", enabled: true, params: { zone: 20, lastLine: true } }, { id: "center-on-word-space", enabled: true, params: {} }] } }] },
   createFrame(0, 0, 100, 1000), { checkFast: true, shape: shapeWith(), modifiers: { ...registry, [softJustify.id]: softJustify } }).lines;
   const last = line.items.findLast((item) => !item.isSpace);
   assert.equal(Math.round(last.x + last.width), 90);
@@ -179,7 +179,7 @@ test("hyphenation honors the minimum letters before and after", () => {
 
 test("short last line right: a last line shorter than half the width flush right, else left", () => {
   const ends = (text) => compose({ paragraphs: [{ text, style: { font, fontSize: 10, leading: 12,
-    modifiers: [{ id: "short-last-right", enabled: true, params: {} }, { id: "center", enabled: true, params: {} }] } }] },
+    modifiers: [{ id: "short-last-line-to-end", enabled: true, params: {} }, { id: "align-center", enabled: true, params: {} }] } }] },
   createFrame(0, 0, 100, 1000), { checkFast: true, shape: shapeWith(), modifiers: registry }).lines.map((line) => {
     const items = line.items.filter((item) => !item.isSpace);
     return [items[0].x, items.at(-1).x + items.at(-1).width].map(Math.round);
@@ -216,7 +216,7 @@ test("a break penalty of 10000 forbids the break unless nothing else fits", () =
   const text = "aa a bb cc";
   const plain = setLines(text, { width: 50 });
   assert.equal(lineText(text, plain[0]), "aa a");
-  const bound = setLines(text, { width: 50, modifiers: ["short-words"] });
+  const bound = setLines(text, { width: 50, modifiers: ["bind-short-words"] });
   assert.equal(lineText(text, bound[0]), "aa");
   assert.equal(lineText(text, bound[1]), "a bb");
 });
@@ -735,10 +735,10 @@ test("styleRuns: each modifier gets the runs before it, and returning nothing ke
 });
 
 test("cascade: the first word largest, each next smaller, down to the paragraph's size", () => {
-  const lines = setStyled("aa bb cc dd ee", [["cascade", { largest: 20, factor: 75, leading: "auto" }]], { width: 400 });
+  const lines = setStyled("aa bb cc dd ee", [["cascading-word-sizes", { largest: 20, factor: 75, leading: "auto" }]], { width: 400 });
   assert.deepEqual(sizes(lines), [20, 20, 15, 15, 11.25, 11.25, 10, 10, 10, 10]);
   near(lines[0].leading, 24);
-  const paragraphs = setStyled("aa bb", [["cascade", { largest: 20, factor: 75, leading: "paragraph" }]]);
+  const paragraphs = setStyled("aa bb", [["cascading-word-sizes", { largest: 20, factor: 75, leading: "paragraph" }]]);
   near(paragraphs[0].leading, 12);
 });
 
@@ -758,7 +758,7 @@ test("tabs: the text after a tab starts, ends, centers or aligns on its characte
   near(xAt(set("ab\tcd", [], { tabInterval: 50 }), 3), 50);
   near(xAt(set("abcd\tef", [{ position: 30 }]), 5), 72); // past the stops: the next interval
   near(xAt(set("ab\tcdefgh", [{ position: 50, align: "right" }]), 3), 72); // too long for its stop: the next
-  const centered = set("ab\tcd", [{ position: 50 }], { modifiers: ["center"] });
+  const centered = set("ab\tcd", [{ position: 50 }], { modifiers: ["align-center"] });
   near(xAt(centered, 3), 50);
   near(xAt(centered, 0), 0); // a line with tabs starts at the span's start
   near(xAt(set("ab\tcd", [{ position: 50 }], { indents: { left: 15 } }), 3), 50); // from the frame's edge, not the indent
@@ -798,7 +798,7 @@ test("tabs: a leader fills the tab on a grid from the frame's edge", () => {
 });
 
 test("tabs: a modifier's required pin that contradicts them is dropped", () => {
-  const lines = setLines("ab\tcd ef", { width: 200, tabs: [{ position: 50 }], modifiers: ["space-axis"] });
+  const lines = setLines("ab\tcd ef", { width: 200, tabs: [{ position: 50 }], modifiers: ["center-on-word-space"] });
   near(xAt(lines, 3), 50);
 });
 
@@ -894,7 +894,7 @@ test("a forced line break ends its line, and only there", () => {
     assert.deepEqual(lines.map((l) => lineText(text, l).replace(/\u2028/g, "")), ["aaa", "bbb ccc ddd", "", "eee"], composer);
     assert.deepEqual(lines.map((l) => l.break), ["line-end", "line-end", "line-end", "end"], composer);
     // Nothing is measured for it: right aligned, the line ends at the span's end.
-    const right = setLines(text, { composer, width: 200, modifiers: ["right"] });
+    const right = setLines(text, { composer, width: 200, modifiers: ["align-right"] });
     near(right[0].items[2].x + right[0].items[2].width, 200);
   }
   // A line too long still breaks before the forced one.

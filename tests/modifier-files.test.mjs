@@ -48,3 +48,9 @@ test("files that can't load, aren't modifiers or take an id are left out, saying
   assert.match(why("loop.js"), /imports itself/);
   assert.match(why("again.js"), /"twice" is taken/);
 });
+
+test("each built-in modifier's id is its name, and its file's", async () => {
+  const fs = await import("node:fs");
+  const files = fs.readdirSync(builtIn).filter((file) => file.endsWith(".js") && !["index.js", "util.js"].includes(file));
+  assert.deepEqual(files.sort(), modifierList.map((modifier) => `${modifier.id}.js`).sort());
+});

@@ -4,7 +4,7 @@ import { lastVisible } from "./util.js";
 // its last line, shifted in opposite directions: all by the same amount, or
 // ramped up to it toward the paragraph's ends.
 export default {
-  id: "tail-shift",
+  id: "shift-paragraph-ends",
   name: "Shift paragraph ends",
 
   params: {

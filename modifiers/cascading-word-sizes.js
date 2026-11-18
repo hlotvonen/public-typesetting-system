@@ -3,7 +3,7 @@ import { RUN_LEADING, leadingFor, restyle } from "./util.js";
 // Cascading sizes: the paragraph's first word largest, each word after it
 // smaller by a factor, until they reach the paragraph's own size.
 export default {
-  id: "cascade",
+  id: "cascading-word-sizes",
   name: "Cascading word sizes",
   params: {
     largest: { type: "number", default: 36, min: 1, max: 200, step: 1, unit: "size", label: "First word" },

@@ -1,7 +1,7 @@
 // Odd lines (1st, 3rd, …) flush left, even lines flush right. Only applies
 // to lines no pin holds, so justified lines stay justified.
 export default {
-  id: "alternate-rag",
+  id: "alternate-left-right-rag",
   name: "Alternate left–right rag",
   params: {
     count: {
