@@ -27,6 +27,7 @@ import paragraphDirection from "./paragraph-direction.js";
 import kashida from "./kashida.js";
 import centerVerse from "./center-verse.js";
 import maxChars from "./max-chars.js";
+import koreanBreaks from "./korean-breaks.js";
 import sizeJustify from "./size-justify.js";
 
 // Grouped by what they do: alignment and justification; what justifying may
@@ -38,7 +39,7 @@ export default [
   kashida, paragraphDirection,
   centerOnWordSpace, centerOnLetter, mesostic,
   relativeIndent, runInParagraphs,
-  bindShortWords, avoidRunts, ragNoWordOnAir, maxChars,
+  bindShortWords, avoidRunts, ragNoWordOnAir, maxChars, koreanBreaks,
   cascadingWordSizes, sizeJustify,
   shiftParagraphEnds,
 ];

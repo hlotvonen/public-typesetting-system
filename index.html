@@ -37,10 +37,18 @@
   .hint { color: #666; font-size: 0.85em; margin: 0.25rem 0; }
 
   #stack { display: grid; padding:0; margin:0;}
-  #stack li { border-top:1px solid peachpuff;}
   .modifier {
+    background:#eee;
+    border:2px ridge #ccc;
+    padding:0.25rem;
+    margin:0.25rem;
     display: grid;
     grid-template-columns: 1fr auto auto;
+    font-size:0.9em;
+    > label {
+        font-size:1em;
+        font-weight:bold;
+    }
     grid-template-areas:
       "enable up down"
       "params params params";
@@ -66,6 +74,66 @@
   #page canvas { display: block; }
   #overlayLayer { position: absolute; left: 0; top: 0; pointer-events: none; }
   #message { white-space: pre-wrap; margin: 1rem; }
+
+  /*********** Baseline, reset styles ***********/
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+    width: 100%;
+  }
+
+  /* Removes default focus */
+  input[type="range"]:focus {
+    outline: none;
+  }
+
+  /******** Chrome, Safari, Opera and Edge Chromium styles ********/
+  /* slider track */
+  input[type="range"]::-webkit-slider-runnable-track {
+    background-color: #808080;
+    border-radius: 0rem;
+    height: 0.1rem;
+  }
+
+  /* slider thumb */
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; /* Override default look */
+    appearance: none;
+    margin-top: -7.2px; /* Centers thumb on the track */
+    background-color: #808080;
+    border-radius: 0rem;
+    height: 1rem;
+    width: 0.5rem;
+  }
+
+  input[type="range"]:focus::-webkit-slider-thumb {
+    outline: 3px solid #808080;
+    outline-offset: 0.125rem;
+  }
+
+  /*********** Firefox styles ***********/
+  /* slider track */
+  input[type="range"]::-moz-range-track {
+    background-color: #808080;
+    border-radius: 0rem;
+    height: 0.1rem;
+  }
+
+  /* slider thumb */
+  input[type="range"]::-moz-range-thumb {
+    background-color: #808080;
+    border: none; /*Removes extra border that FF applies*/
+    border-radius: 0rem;
+    height: 1rem;
+    width: 0.5rem;
+  }
+
+  input[type="range"]:focus::-moz-range-thumb{
+    outline: 1px solid #808080;
+    outline-offset: 1px;
+  }
 </style>
 </head>
 <body>
@@ -85,7 +153,7 @@ It is a way I have of driving off the spleen and regulating the circulation. Whe
 This is my substitute for pistol and ball.
 
 There now is your insular city of the Manhattoes, belted round by wharves as Indian isles by coral reefs; commerce surrounds it with her surf.</textarea>
-    <p class="hint">Return starts a paragraph; Shift-Return types a forced line break, which ends the line inside it.</p>
+    <p class="hint">Return starts a paragraph; Shift-Return types a forced line break (↵), which ends the line inside it.</p>
     <div class="field"><span>Sample text</span><div id="samples"></div></div>
     <button type="button" id="insertObject">Insert anchored object</button>
     <label class="field"><span>Object width (pt)</span><input type="number" id="objectWidth" value="40" min="0" step="1"></label>
@@ -99,6 +167,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
         <option value="fonts/EBGaramond.ttf" selected>EB Garamond</option>
         <option value="fonts/NotoSerif-wdth-wght.ttf">Noto Serif (width axis)</option>
         <option value="fonts/NotoNaskhArabic-wght.ttf">Noto Naskh Arabic</option>
+        <option value="fonts/NotoSerifKR-wght.ttf">Noto Serif KR</option>
       </select>
     </label>
     <label class="field"><span>OTF or TTF</span><input type="file" id="font" accept=".otf,.ttf,font/otf,font/ttf"></label>
@@ -239,13 +308,19 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 <output id="timing"></output>
 
 <script type="module">
-  import { ellipse, hyphenFactor, OBJECT_CHARACTER, paramDefaults, rectangle } from "./src/engine.js";
+  import { ellipse, FORCED_LINE_BREAK, hyphenFactor, OBJECT_CHARACTER, paramDefaults, rectangle } from "./src/engine.js";
   import { MARGIN } from "./src/render.js";
   import { parseTabStops } from "./demo/tab-stops.js";
   import { OVERLAYS } from "./demo/overlays.js";
   import modifiers from "./modifiers/index.js";
   import { SAMPLES } from "./demo/samples.js";
   import { loadModifierFiles } from "./src/modifier-files.js";
+
+  // A text box breaks a line only at a newline, so a forced line break shows
+  // there as ↵ and a newline. The text itself has the real character.
+  const SHOWN_LINE_BREAK = "↵\n";
+  const toTextBox = (text) => text.replaceAll(FORCED_LINE_BREAK, SHOWN_LINE_BREAK);
+  const fromTextBox = (text) => text.replaceAll(SHOWN_LINE_BREAK, FORCED_LINE_BREAK);
 
   // The modifiers, for their names and settings here; the worker has its own.
   const registry = Object.fromEntries(modifiers.map((modifier) => [modifier.id, modifier]));
@@ -407,7 +482,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     const objectsIn = (text) => [...text.matchAll(new RegExp(OBJECT_CHARACTER, "g"))].map((m) => ({ char: m.index, ...object }));
     post({
       type: "compose",
-      paragraphs: $("text").value.split(/\r?\n/).map((text) => ({ text, objects: objectsIn(text) })),
+      paragraphs: fromTextBox($("text").value).split(/\r?\n/).map((text) => ({ text, objects: objectsIn(text) })),
       style,
       frame: { x: MARGIN, y: MARGIN, width, height, ...wrapOptions() },
       overlays: overlaysHidden ? [] : [...enabledOverlays],
@@ -626,9 +701,12 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 
   // Tab in the text box types a tab, as in InDesign, unless Esc was pressed
   // just before: then it moves on, so the keyboard can still leave the box.
-  // Shift-Return types a forced line break (U+2028), as in InDesign: the
-  // line ends there and the paragraph goes on.
+  // Shift-Return types a forced line break, as in InDesign: the line ends
+  // there and the paragraph goes on. Backspace and Delete take its ↵ and
+  // newline together.
   let escaped = false;
+  const shownBreakDeleted = (value, at, key) => [at - 1, key === "Backspace" ? at - 2 : at]
+    .find((start) => start >= 0 && value.startsWith(SHOWN_LINE_BREAK, start));
   $("text").addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       escaped = true;
@@ -637,13 +715,33 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     const leave = escaped;
     escaped = false;
     if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    const text = $("text");
+    if ((event.key === "Backspace" || event.key === "Delete") && text.selectionStart === text.selectionEnd) {
+      const start = shownBreakDeleted(text.value, text.selectionStart, event.key);
+      if (start === undefined) return;
+      event.preventDefault();
+      text.setRangeText("", start, start + SHOWN_LINE_BREAK.length, "end");
+      scheduleUpdate();
+      return;
+    }
     const typed = event.key === "Tab" && !event.shiftKey && !leave ? "\t"
-      : event.key === "Enter" && event.shiftKey ? "\u2028" : null;
+      : event.key === "Enter" && event.shiftKey ? SHOWN_LINE_BREAK : null;
     if (typed === null) return;
     event.preventDefault();
-    const text = $("text");
     text.setRangeText(typed, text.selectionStart, text.selectionEnd, "end");
     scheduleUpdate();
+  });
+
+  // Pasted forced line breaks show like typed ones; a ↵ left without its
+  // newline goes.
+  const tidyTextBox = (value) => toTextBox(value).replace(/↵(?!\n)/g, "");
+  $("text").addEventListener("input", (event) => {
+    const text = $("text");
+    const tidy = tidyTextBox(text.value);
+    if (event.isComposing || tidy === text.value) return;
+    const caret = tidy.length - tidyTextBox(text.value.slice(text.selectionEnd)).length;
+    text.value = tidy;
+    text.setSelectionRange(caret, caret);
   });
 
   // A table of contents: chapter numbers on a left stop, titles after them,
@@ -665,7 +763,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   for (const sample of Object.values(SAMPLES)) {
     const button = Object.assign(document.createElement("button"), { type: "button", textContent: sample.label });
     button.addEventListener("click", async () => {
-      $("text").value = sample.text;
+      $("text").value = toTextBox(sample.text);
       $("direction").value = sample.direction;
       $("language").value = sample.language;
       if ($("bundledFont").value !== sample.font) {
@@ -697,7 +795,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
         : element.value;
     }
     return JSON.stringify({
-      text: $("text").value,
+      text: fromTextBox($("text").value),
       font: $("fontName").value,
       controls,
       modifiers: stack.map(({ id, enabled, params }) => ({
@@ -771,7 +869,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   }
 
   function restoreSettings(saved) {
-    if (typeof saved.text === "string") $("text").value = saved.text;
+    if (typeof saved.text === "string") $("text").value = toTextBox(saved.text);
     applyControls(saved.controls);
     if (Array.isArray(saved.modifiers)) {
       const kept = saved.modifiers.filter((use) => registry[use.id]).map((use) => ({

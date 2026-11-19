@@ -235,6 +235,26 @@ test("avoid runts brings a word down to a lone last word, on either composer", (
   }
 });
 
+test("avoid runts may squeeze the last line to take a runt up, on either composer", () => {
+  // At 80% word spacing, the eight spaces shrink 8: "i" needs 10.
+  const text = "aa bb cc dd ee ff gg hh i";
+  const set = (params, composer, more = {}) => setLines(text, { width: 200, composer, ...more, modifiers: ["justify", { id: "avoid-runts", params }] })
+    .map((l) => lineText(text, l));
+  const letters = { letterSpacing: { min: -0.02, desired: 0, max: 0.02 } };
+  for (const composer of ["single-line", "paragraph"]) {
+    assert.deepEqual(set({}, composer), ["aa bb cc dd ee ff gg", "hh i"], composer);
+    assert.deepEqual(set({ squeezeWords: 5 }, composer), ["aa bb cc dd ee ff gg hh i"], composer);
+    assert.deepEqual(set({ squeezeLetters: 5 }, composer, letters), ["aa bb cc dd ee ff gg hh i"], composer);
+    // Before Justify in the stack too: its limits keep the squeeze.
+    const before = setLines(text, { width: 200, composer, modifiers: [{ id: "avoid-runts", params: { squeezeWords: 5 } }, "justify"] });
+    assert.deepEqual(before.map((l) => lineText(text, l)), ["aa bb cc dd ee ff gg hh i"], composer);
+    // Too much to squeeze: brought down as before.
+    const longer = "aa bb cc dd ee ff gg hh ii jj";
+    const down = setLines(longer, { width: 200, composer, modifiers: ["justify", { id: "avoid-runts", params: { squeezeWords: 50 } }] });
+    assert.deepEqual(down.map((l) => lineText(longer, l)), ["aa bb cc dd ee ff gg hh", "ii jj"], composer);
+  }
+});
+
 test("avoid runts counts a hyphenated word's end as a word, and leaves a runt that can't be helped", () => {
   const hyphenate = () => [13]; // dddd-dddd
   const set = (text, modifiers) => setLines(text, { width: 120, hyphenate, hyphenation: { enabled: true }, modifiers }).map((l) => lineText(text, l));

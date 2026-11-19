@@ -278,8 +278,9 @@ export function compose(story, frame, options) {
     // Kashida points, even with the paragraph's kashida off, as a modifier
     // may turn it on (the Kashida modifier).
     const breaksKey = `${shapeKey}|${cache.id(hyphenate)}|${JSON.stringify(style.hyphenation)}`;
-    const { candidates, kashidaAt } = cache.remember(`breaks|${breaksKey}`, () => ({
+    const { candidates, insideBreaks, kashidaAt } = cache.remember(`breaks|${breaksKey}`, () => ({
       candidates: breakCandidates(paragraph, items, runs, info.scripts, style, shapeText, hyphenate),
+      insideBreaks: breaksInsideWords(paragraph.text, items),
       kashidaAt: kashidaItems(info.text, items, shapeText),
     }));
     // The candidates at forced line breaks, by their index in candidates.
@@ -734,8 +735,9 @@ export function compose(story, frame, options) {
       // with its own height and it's fitted again, as InDesign does.
       const cache = new Map();
       // An entry: the line (null until built, on the fast path) and its
-      // solution, what the composers read of them (cost, fitness, dropped:
-      // whether pins were dropped, fits, allowed, penalty), where it goes
+      // solution, what the composers read of them (cost, glue: the part of it
+      // for stretching and shrinking, fitness, dropped: whether pins were
+      // dropped, fits, allowed, penalty), where it goes
       // (slot, setup) and its context.
       const fit = (candidate, setup) => {
         // With Optical Margin Alignment, the line's own span, wider by how
@@ -753,7 +755,7 @@ export function compose(story, frame, options) {
           const line = same.line && copyLine(same.line, slot.baseline, span, deepCopies);
           return {
             i, line, ctx, lineState, lineIndex, slot, setup, solution: was.solution,
-            cost: was.cost, fitness: was.fitness, dropped: was.dropped, fits: was.fits, allowed: was.allowed, penalty: was.penalty,
+            cost: was.cost, glue: was.glue, fitness: was.fitness, dropped: was.dropped, fits: was.fits, allowed: was.allowed, penalty: was.penalty,
             candidate, next: null, height: was.height, fast: was.fast, owned: deepCopies, // a deep copy has its own items
           };
         }
@@ -791,6 +793,7 @@ export function compose(story, frame, options) {
         const entry = {
           i, line, ctx, lineState, lineIndex, slot, setup, solution,
           cost: measured ? measured.cost : solution.cost.total,
+          glue: measured ? measured.glue : solution.cost.glue,
           fitness: measured ? measured.fitness : solution.fitness,
           dropped: measured ? measured.dropped : solution.dropped.length > 0,
           fits, allowed: penalty < FORBIDDEN, penalty, candidate, next: null,
@@ -831,8 +834,20 @@ export function compose(story, frame, options) {
       };
 
       const { span, leadWidth } = setupFor(first);
-      const guess = guessIndex(ends, (c) => widths.between(i, c) + leadWidth, span.x1 - span.x0);
-      return { ends, guess, evaluate };
+      const widthOf = (c) => widths.between(i, c) + leadWidth;
+      const width = span.x1 - span.x0;
+      const guess = guessIndex(ends, widthOf, width);
+      // The breaks inside the word after ends[k]; with k -1, the line's first.
+      const inside = (k) => {
+        const from = k < 0 ? i : ends[k].end;
+        const to = ends[k + 1]?.end ?? from;
+        const within = [];
+        for (let n = firstAfter(insideBreaks, from); n < insideBreaks.length && insideBreaks[n].end < to; n++) {
+          within.push(insideBreaks[n]);
+        }
+        return { ends: within, guess: guessIndex(within, widthOf, width) };
+      };
+      return { ends, guess, evaluate, inside };
     };
 
     // A tentative line's solution with positions, applied to it.
@@ -866,7 +881,7 @@ export function compose(story, frame, options) {
     // the same spans, while no hook reads a line's number or baseline.
     const rowsAlike = Boolean(fast) && paragraphFrame.uniform === true;
     const composer = {
-      items, candidates, style, lineFrom, finish, start, stats, rowsAlike, sharing: () => !evaluated.off,
+      items, candidates, insideBreaks, style, lineFrom, finish, start, stats, rowsAlike, sharing: () => !evaluated.off,
     };
     const entries = (style.composer === "paragraph" && items.length > 0 && composeParagraph(composer))
       || composeSingleLines(composer);
@@ -1185,12 +1200,12 @@ function taller(line, height) {
 
 // The single-line composer: one line at a time, the longest that fits or the
 // one before it, whichever costs less. Returns the chosen tentative lines.
-function composeSingleLines({ items, lineFrom, finish, start }) {
+function composeSingleLines({ items, style, lineFrom, finish, start }) {
   const entries = [];
   let at = { i: 0, lineIndex: 0, lineState: Object.freeze({}), hyphens: 0 };
   let cursor = start;
   do {
-    const entry = bestLine(lineFrom(at, cursor));
+    const entry = bestLine(lineFrom(at, cursor), style.tolerance);
     const lineState = finish(entry);
     entries.push(entry);
     cursor = afterSlot(entry.slot);
@@ -1204,13 +1219,10 @@ function composeSingleLines({ items, lineFrom, finish, start }) {
   return entries;
 }
 
-function bestLine({ ends, guess, evaluate }) {
+function bestLine(setup, tolerance) {
+  const { ends, guess, evaluate } = setup;
   const longest = longestFitting(ends, (n) => evaluate(ends[n]).fits, guess);
-  if (longest < 0) {
-    const overflow = evaluate(ends[0]);
-    overflow.overflow = true;
-    return overflow;
-  }
+  if (longest < 0) return lineWithNoEndFitting(setup);
   // The longest allowed break, and the allowed one before it. A forbidden
   // break is still taken if no other fits.
   const allowedBelow = (n) => {
@@ -1223,7 +1235,34 @@ function bestLine({ ends, guess, evaluate }) {
   const before = allowedBelow(best - 1);
   const previous = before >= 0 ? evaluate(ends[before]) : null;
   const total = (entry) => entry.cost + entry.penalty;
-  return previous && below(total(previous), total(chosen)) ? previous : chosen;
+  const line = previous && below(total(previous), total(chosen)) ? previous : chosen;
+  if (line.glue <= tolerance) return line;
+  // Stretched too far: the next word may be broken, if that's allowed and better.
+  const broken = longestInside(setup, longest);
+  return broken?.allowed && total(broken) < total(line) ? broken : line;
+}
+
+// The longest line that fits ending inside the word after ends[k] (k -1: the
+// line's first word), at an allowed break if there is one; null if none fits.
+function longestInside({ inside, evaluate }, k) {
+  const within = inside(k);
+  if (within.ends.length === 0) return null;
+  const longest = longestFitting(within.ends, (n) => evaluate(within.ends[n]).fits, within.guess);
+  for (let n = longest; n >= 0; n--) {
+    const entry = evaluate(within.ends[n]);
+    if (entry.fits && entry.allowed) return entry;
+  }
+  return longest >= 0 ? evaluate(within.ends[longest]) : null;
+}
+
+// The line when its first word doesn't fit: broken inside the word; if it
+// can't be, the whole word, flagged as overflowing.
+function lineWithNoEndFitting(setup) {
+  const broken = longestInside(setup, -1);
+  if (broken) return broken;
+  const overflow = setup.evaluate(setup.ends[0]);
+  overflow.overflow = true;
+  return overflow;
 }
 
 // The paragraph composer: Knuth and Plass's total-fit line breaking, as in
@@ -1237,7 +1276,7 @@ function bestLine({ ends, guess, evaluate }) {
 // again without. Returns the chosen tentative lines, or null to fall back to
 // the single-line composer.
 function composeParagraph(composer, alike = composer.rowsAlike) {
-  const { items, candidates, style, lineFrom, finish, start: cursor, stats } = composer;
+  const { items, candidates, insideBreaks, style, lineFrom, finish, start: cursor, stats } = composer;
   const start = {
     i: 0, lineIndex: 0, lineState: NO_LINE_STATE, hyphens: 0, fitness: 1, cursor,
     demerits: 0, previous: null, entry: null,
@@ -1259,7 +1298,7 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
     return shared.get(key);
   };
 
-  const positions = [0, ...candidates.map((c) => c.end)]; // candidates are in order
+  const positions = [0, ...candidates.map((c) => c.end), ...insideBreaks.map((c) => c.end)].sort((a, b) => a - b);
   for (const position of positions) {
     if (position === items.length) break;
     // A hook read a line's number or baseline: rows aren't alike after all.
@@ -1345,18 +1384,15 @@ function placedAgain({ lineFrom, finish, start }, chosen) {
 // don't count toward them, so a modifier that forbids every break near the
 // span's width (a limit on characters) gets the allowed ones before. If none
 // is within tolerance, all of them, as in TeX's final pass; if every break is
-// forbidden, the longest; if none fits, the shortest, flagged as overflowing. A line that
+// forbidden, the longest; if none fits, lineWithNoEndFitting's. A line that
 // dropped pins (semi-justify's ragged lines) isn't one if a longer allowed
 // line costs no more: dropping pins is for when longer lines are worse, as a
 // one-word line can be beside a justified line stretched far, not for cutting
 // a line short, with room for more words, so that fewer lines are ragged.
-function linesFrom({ ends, guess, evaluate }, tolerance) {
+function linesFrom(setup, tolerance) {
+  const { ends, guess, evaluate } = setup;
   const longest = longestFitting(ends, (n) => evaluate(ends[n]).fits, guess);
-  if (longest < 0) {
-    const overflow = evaluate(ends[0]);
-    overflow.overflow = true;
-    return [overflow];
-  }
+  if (longest < 0) return [lineWithNoEndFitting(setup)];
   const accepted = [];
   const fitting = [];
   for (let n = longest, allowed = 0; n >= 0 && allowed <= SHORTER_LINES; n--) {
@@ -1371,6 +1407,14 @@ function linesFrom({ ends, guess, evaluate }, tolerance) {
     else if (accepted.length > 0) break; // shorter lines only get looser
   }
   if (accepted.length > 0) return accepted;
+  // Every line stretched too far: the next word may be broken, where that's
+  // allowed. The stretched lines stay, for when a later line can't be set
+  // without them (Avoid runts' last line). A ragged line's cost is over the
+  // tolerance for its unused room, which this can't help.
+  if (fitting.every((entry) => entry.glue > tolerance)) {
+    const broken = longestInside(setup, longest);
+    if (broken?.allowed) fitting.push(broken);
+  }
   return fitting.length > 0 ? fitting : [evaluate(ends[longest])];
 }
 
@@ -1915,6 +1959,25 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
 
   candidates.push({ end: items.length, kind: "end", char: text.length, penalty: 0, pre: [] });
   return candidates.sort((a, b) => a.end - b.end);
+}
+
+const HANGUL = /\p{Script=Hangul}/u;
+
+// Where a line may end inside a word, only when the word doesn't fit on a
+// line of its own or every line without it stretches past the tolerance, in
+// order: between two Hangul syllables, which Korean allows. A syllable of separate jamo is one item, or
+// several with the same char, so it isn't split.
+function breaksInsideWords(text, items) {
+  if (!HANGUL.test(text)) return [];
+  const breaks = [];
+  items.forEach((item, j) => {
+    const before = items[j - 1];
+    if (!before || item.kind !== "glyph" || before.kind !== "glyph" || item.char === before.char) return;
+    if (HANGUL.test(text[before.char]) && HANGUL.test(text[item.char])) {
+      breaks.push({ end: j, kind: "inside", char: item.char, penalty: 0, pre: [] });
+    }
+  });
+  return breaks;
 }
 
 function hyphenAllowed(text, k, { minWord, minBefore, minAfter, capitalized }) {
@@ -2610,13 +2673,13 @@ function anchoredOn(line, pin, text) {
 // pins and height, and a cost within a billionth.
 function checkFast(measured, line, { solution, fits }, where) {
   const general = {
-    cost: solution.cost.total, fitness: solution.fitness, feasible: fits, dropped: solution.dropped.length > 0,
+    cost: solution.cost.total, glue: solution.cost.glue, fitness: solution.fitness, feasible: fits, dropped: solution.dropped.length > 0,
     ascent: line.ascent, leading: line.leading,
   };
   // Costs from running totals may differ in their last bits (fast.js).
   const close = (a, b) => Object.is(a, b) || Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
   for (const key of Object.keys(general)) {
-    if (key === "cost" ? close(general.cost, measured.cost) : Object.is(general[key], measured[key])) continue;
+    if (key === "cost" || key === "glue" ? close(general[key], measured[key]) : Object.is(general[key], measured[key])) continue;
     const { paragraphIndex, i, candidate, span } = where;
     throw new Error(`Fast path differs on ${key}: ${measured[key]}, solver ${general[key]}. `
       + `Paragraph ${paragraphIndex}, items ${i} to ${candidate.end} (${candidate.kind}), span ${span.x0} to ${span.x1}; `

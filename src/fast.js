@@ -355,8 +355,9 @@ function solveSums(line, groups, pointOf, rag, isLastLine, span) {
       segment = distributed(whole, length - whole.natural);
       unused = Math.max(width - length, 0);
     }
+    const glue = badness(segment);
     return {
-      feasible, cost: badness(segment) + ragged(unused) + (dropped ? edges.dropCost : 0), fitness: fitnessOf([segment]), dropped,
+      feasible, cost: glue + ragged(unused) + (dropped ? edges.dropCost : 0), glue, fitness: fitnessOf([segment]), dropped,
     };
   }
 
@@ -398,7 +399,7 @@ function solveSums(line, groups, pointOf, rag, isLastLine, span) {
     let glue = 0;
     for (const s of segments) glue += badness(s);
     return {
-      feasible, cost: glue + ragged(unused) + (dropped ? axis.edges.dropCost : 0), fitness: fitnessOf(segments), dropped,
+      feasible, cost: glue + ragged(unused) + (dropped ? axis.edges.dropCost : 0), glue, fitness: fitnessOf(segments), dropped,
     };
   }
 
@@ -519,7 +520,7 @@ function solveSums(line, groups, pointOf, rag, isLastLine, span) {
 
   let glue = 0;
   for (const s of segments) glue += badness(s);
-  return { feasible, cost: glue + ragged(unused) + droppedCost, fitness: fitnessOf(segments), dropped };
+  return { feasible, cost: glue + ragged(unused) + droppedCost, glue, fitness: fitnessOf(segments), dropped };
 }
 
 // A segment from sums a to sums b, natural long, as solve's segment has it.

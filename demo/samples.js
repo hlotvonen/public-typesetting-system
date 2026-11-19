@@ -19,6 +19,11 @@ export const ARABIC_WITH_NUMBERS = "اعتُمد بموجب قرار الجمع�
 const MIXED = "Article 1 of the Universal Declaration of Human Rights, adopted in 1948, begins in Arabic «يولد جميع الناس أحرارًا متساوين في الكرامة والحقوق» and in English “All human beings are born free and equal in dignity and rights.”\n"
   + ARABIC_WITH_NUMBERS;
 
+// The Universal Declaration of Human Rights in Korean, from the same project
+// (data/udhr/udhr_kor.xml): the first three paragraphs of its preamble, then
+// Articles 1 and 2.
+const KOREAN = "모든 인류 구성원의 천부의 존엄성과 동등하고 양도할 수 없는 권리를 인정하는 것이 세계의 자유, 정의 및 평화의 기초이며,\n인권에 대한 무시와 경멸이 인류의 양심을 격분시키는 만행을 초래하였으며, 인간이 언론과 신앙의 자유, 그리고 공포와 결핍으로부터의 자유를 누릴 수 있는 세계의 도래가 모든 사람들의 지고한 열망으로서 천명되어 왔으며,\n인간이 폭정과 억압에 대항하는 마지막 수단으로서 반란을 일으키도록 강요받지 않으려면, 법에 의한 통치에 의하여 인권이 보호되어야 하는 것이 필수적이며,\n모든 인간은 태어날 때부터 자유로우며 그 존엄과 권리에 있어 동등하다. 인간은 천부적으로 이성과 양심을 부여받았으며 서로 형제애의 정신으로 행동하여야 한다.\n모든 사람은 인종, 피부색, 성, 언어, 종교, 정치적 또는 기타의 견해, 민족적 또는 사회적 출신, 재산, 출생 또는 기타의 신분과 같은 어떠한 종류의 차별이 없이, 이 선언에 규정된 모든 권리와 자유를 향유할 자격이 있다.\n더 나아가 개인이 속한 국가 또는 영토가 독립국, 신탁통치지역, 비자치지역이거나 또는 주권에 대한 여타의 제약을 받느냐에 관계없이, 그 국가 또는 영토의 정치적, 법적 또는 국제적 지위에 근거하여 차별이 있어서는 아니된다.";
+
 // Emily Dickinson, "Hope" is the thing with feathers (Poems, Second Series,
 // 1891): a paragraph a stanza, an empty one between them, its lines ended by
 // forced line breaks (U+2028), for Center verse.
@@ -31,6 +36,7 @@ const VERSE = [
 export const SAMPLES = {
   english: { label: "English", text: ENGLISH, font: "fonts/EBGaramond.ttf", direction: "ltr", language: "en" },
   arabic: { label: "Arabic", text: ARABIC, font: "fonts/NotoNaskhArabic-wght.ttf", direction: "rtl", language: "ar" },
+  korean: { label: "Korean", text: KOREAN, font: "fonts/NotoSerifKR-wght.ttf", direction: "ltr", language: "ko" },
   mixed: { label: "Mixed", text: MIXED, font: "fonts/EBGaramond.ttf", direction: "auto", language: "" },
   verse: { label: "Verse", text: VERSE, font: "fonts/EBGaramond.ttf", direction: "ltr", language: "en" },
 };

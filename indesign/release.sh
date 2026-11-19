@@ -9,13 +9,13 @@
 #
 # PTS_SIGN_IDENTITY overrides the certificate (default: the keychain's one
 # "Developer ID Application"), PTS_NOTARY_PROFILE the notarytool keychain
-# profile (default: pts-notary, made with `xcrun notarytool store-credentials`).
+# profile (default: untext-notary, made with `xcrun notarytool store-credentials`).
 
 set -eu
 
 here="$(cd "$(dirname "$0")" && pwd)"
 identity="${PTS_SIGN_IDENTITY:-Developer ID Application}"
-profile="${PTS_NOTARY_PROFILE:-pts-notary}"
+profile="${PTS_NOTARY_PROFILE:-untext-notary}"
 indesign="Adobe InDesign 2026"
 notarize=yes
 [ "${1:-}" = "--no-notarize" ] && notarize=no

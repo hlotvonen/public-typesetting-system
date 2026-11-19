@@ -130,9 +130,9 @@ int main(int argc, char** argv)
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 27 && ids[0] == "align-left" && ids[1] == "align-right" && ids[2] == "align-center" && ids[3] == "justify" && ids[4] == "semi-justify" &&
+		Ok(ids.size() == 28 && ids[0] == "align-left" && ids[1] == "align-right" && ids[2] == "align-center" && ids[3] == "justify" && ids[4] == "semi-justify" &&
 		   ids[5] == "soft-justify" && ids[6] == "rag-shaper" && ids[7] == "rag-pattern" && ids[12] == "short-last-line-to-end" && ids[13] == "center-verse" && ids[14] == "kashida" &&
-		   ids[15] == "paragraph-direction" && ids[21] == "avoid-runts" && ids[23] == "max-chars" && ids[25] == "size-justify" && ids[26] == "shift-paragraph-ends" &&
+		   ids[15] == "paragraph-direction" && ids[21] == "avoid-runts" && ids[23] == "max-chars" && ids[24] == "korean-breaks" && ids[26] == "size-justify" && ids[27] == "shift-paragraph-ends" &&
 		   std::find(ids.begin(), ids.end(), "run-in-paragraphs") == ids.end(), "ids, without the web's run-in");
 	});
 

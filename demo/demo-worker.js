@@ -35,7 +35,7 @@ const bidi = bidiOf(bidiFactory());
 const PATTERNS = "hyphenation/hyph-en-us.pat.txt";
 const EXCEPTIONS = "hyphenation/hyph-en-us.hyp.txt";
 // The bundled fonts, for text the chosen font has no glyphs for.
-const FALLBACKS = ["fonts/EBGaramond.ttf", "fonts/NotoNaskhArabic-wght.ttf"];
+const FALLBACKS = ["fonts/EBGaramond.ttf", "fonts/NotoNaskhArabic-wght.ttf", "fonts/NotoSerifKR-wght.ttf"];
 // CSS pixels a point.
 const PX = 96 / 72;
 
