@@ -57,6 +57,30 @@ export function isUnspacedScript(script) {
   return UNSPACED.has(script);
 }
 
+// Letters hang from a headline (Devanagari's shirorekha, Bengali's and
+// Gurmukhi's matra) that joins them into words, so nothing may come between
+// them but more headline: no letter spacing.
+const HEADLINE = new Set(["Deva", "Beng", "Guru"]);
+
+export function hasHeadline(script) {
+  return HEADLINE.has(script);
+}
+
+// Viramas that join the consonant before them to the one after into a
+// conjunct, unseen (स्व): those of Devanagari, Bengali, Gurmukhi, Gujarati,
+// Oriya, Telugu, Kannada and Malayalam, and Myanmar's and Khmer's stackers.
+// Tamil's and Sinhala's show, so they part letters.
+const VIRAMA = /[्্੍્୍్್്္្]‍?$/u;
+const LETTER_AT = /^\p{L}/u;
+
+// Whether the letter starting at text[at] is part of the syllable before it,
+// which it's joined to by a virama (स्|व): one cluster, never split, as
+// Unicode's grapheme clusters keep it (UAX #29, GB9c). HarfBuzz gives each
+// its own.
+export function continuesSyllable(text, at) {
+  return at > 0 && LETTER_AT.test(text.slice(at, at + 2)) && VIRAMA.test(text.slice(Math.max(at - 2, 0), at));
+}
+
 // Chinese and Japanese letters: kanji (hanzi), kana, and the marks that go
 // with them (々, ー), but not their punctuation, nor Hangul (Korean is set
 // with spaces between its words).

@@ -374,6 +374,41 @@ namespace
 		return from;
 	}
 
+	/** Whether a character is Hangul, and whether it starts a syllable: a
+		syllable's own character, a standalone letter or a leading consonant
+		jamo, not a vowel or a trailing consonant joining one. */
+	bool IsHangul(uint32 c)
+	{
+		return (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0x1100 && c <= 0x11FF) || (c >= 0x3130 && c <= 0x318F) ||
+			   (c >= 0xA960 && c <= 0xA97F) || (c >= 0xD7B0 && c <= 0xD7FF);
+	}
+
+	bool StartsHangulSyllable(uint32 c)
+	{
+		return (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0x1100 && c <= 0x115F) || (c >= 0x3130 && c <= 0x318F) ||
+			   (c >= 0xA960 && c <= 0xA97F);
+	}
+
+	/** Where the text's items may end a line inside a word, after from and
+		before to: between two Hangul syllables, which Korean allows, as
+		engine.js's inside breaks; not inside a ligature. The composers take
+		them only when a word doesn't fit or every line without them
+		stretches past the tolerance (PtsParagraph::isInside).
+		@return item indices, in order. */
+	std::vector<int32> InsideEnds(const PtsText& text, int32 from, int32 to)
+	{
+		std::vector<int32> ends;
+		for (int32 k = from + 1; k < to; k++)
+		{
+			if (IsHangul(text.GetItem(k - 1).character) && StartsHangulSyllable(text.GetItem(k).character) &&
+				!text.GetItem(k).component)
+			{
+				ends.push_back(k);
+			}
+		}
+		return ends;
+	}
+
 	/** Where the text's items may end a line at a hyphen, after from and up
 		to count: the paragraph's hyphenation points, but not inside a ligature.
 		@return item indices, in order. */
@@ -448,12 +483,23 @@ namespace
 			{
 				ends.push_back(end);
 			}
-			std::sort(ends.begin(), ends.end());
-			ends.erase(std::unique(ends.begin(), ends.end()), ends.end());
 		}
+		// Between Hangul syllables, up to a line end too.
+		const std::vector<int32> inside = InsideEnds(text, from, endsLine ? ends.back() : count);
+		ends.insert(ends.end(), inside.begin(), inside.end());
+		std::sort(ends.begin(), ends.end());
+		ends.erase(std::unique(ends.begin(), ends.end()), ends.end());
 		if (ends.empty())
 		{
 			return from;
+		}
+		// Those that are only inside ones.
+		std::vector<bool> isInside(ends.size(), false);
+		for (size_t n = 0; n < ends.size(); n++)
+		{
+			const int32 end = ends[n];
+			isInside[n] = std::binary_search(inside.begin(), inside.end(), end) && !PtsHyphenAt(text, end, settings) &&
+						  !PtsDashAt(text, end) && !PtsTabBreakAt(text, end);
 		}
 
 		// Natural widths up to each end, trailing spaces left out, for a first guess.
@@ -492,7 +538,7 @@ namespace
 				{
 					unhyphenated[n] = last;
 				}
-				else
+				else if (!isInside[n])
 				{
 					last = static_cast<int>(n);
 				}
@@ -514,7 +560,7 @@ namespace
 		};
 		const int best = PtsBestLine(static_cast<int>(ends.size()),
 									 [&visibleWidth](int n) { return ::ToDouble(visibleWidth[n]); },
-									 ::ToDouble(width), evaluate);
+									 ::ToDouble(width), evaluate, [&isInside](int n) { return static_cast<bool>(isInside[n]); });
 		if (best < 0)
 		{
 			return from;
@@ -1048,6 +1094,14 @@ bool16 PtsLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 	}
 	const std::vector<int32> hyphenEnds = HyphenEnds(text, 0, count, start.settings);
 	candidates.insert(candidates.end(), hyphenEnds.begin(), hyphenEnds.end());
+	// Between Hangul syllables: inside ones (PtsParagraph::isInside), unless
+	// also a hyphenation point.
+	std::vector<bool> isInside(count + 1, false);
+	for (int32 end : InsideEnds(text, 0, count))
+	{
+		isInside[end] = !std::binary_search(hyphenEnds.begin(), hyphenEnds.end(), end);
+		candidates.push_back(end);
+	}
 	std::sort(candidates.begin(), candidates.end());
 	candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
 	std::vector<PMReal> hyphenWidth(count + 1, 0.0);
@@ -1080,6 +1134,7 @@ bool16 PtsLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 		return visibleEnd[end] > from ? ::ToDouble(widthBefore[visibleEnd[end]] - widthBefore[from] + hyphenWidth[end]) : 0.0;
 	};
 	paragraph.isHyphen = [&text, &settings](int end) { return PtsHyphenAt(text, end, settings) == kTrue; };
+	paragraph.isInside = [&isInside](int end) { return static_cast<bool>(isInside[end]); };
 	paragraph.hyphenLimit = settings.hyphenation.limit;
 	paragraph.sharesAcrossLines = PtsSharesAcrossLines(settings.stack);
 	paragraph.span = [&](int from, int slot, const PtsLineStart& at)

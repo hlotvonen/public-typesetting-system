@@ -201,6 +201,11 @@ const lineBreaks = lineBreaksOf(linebreak);
 const notoKR = loadFont(read(SAMPLES.korean.font), "Noto Serif KR");
 const notoThai = loadFont(read(SAMPLES.thai.font), "Noto Serif Thai");
 const notoJP = loadFont(read(SAMPLES.japanese.font), "Noto Serif JP");
+const notoSC = loadFont(read(SAMPLES.chinese.font), "Noto Serif SC");
+const notoLao = loadFont(read(SAMPLES.lao.font), "Noto Serif Lao");
+const notoKhmer = loadFont(read(SAMPLES.khmer.font), "Noto Serif Khmer");
+const notoMyanmar = loadFont(read(SAMPLES.burmese.font), "Noto Serif Myanmar");
+const notoDeva = loadFont(read(SAMPLES.hindi.font), "Noto Serif Devanagari");
 const uaxCases = {
   "english, justify": [[M("justify")], { font: garamond, text: SAMPLES.english.text }],
   "english, hyphenation + justify": [[M("justify")], { font: garamond, hyphenation: { enabled: true }, text: SAMPLES.english.text }],
@@ -212,11 +217,12 @@ const uaxCases = {
   "korean, line breaks (korean) + avoid runts + justify": [[M("justify"), M("korean-breaks"), M("avoid-runts")], { font: notoKR, language: "ko", text: SAMPLES.korean.text }],
 };
 
-// Thai and Japanese, which break only at spaces without UAX #14, so aren't
-// compared below.
+// Thai, Lao, Khmer, Burmese, Japanese and Chinese, which break only at
+// spaces without UAX #14, so aren't compared below; and Hindi.
 const thaiCases = {
   "thai": [[], { font: notoThai, language: "th", text: SAMPLES.thai.text }],
   "thai, justify": [[M("justify")], { font: notoThai, language: "th", text: SAMPLES.thai.text }],
+  "thai, word gaps distributed + justify": [[M("thai-word-gaps", { distribute: true }), M("justify")], { font: notoThai, language: "th", text: SAMPLES.thai.text }],
   "thai, semi": [[M("semi-justify")], { font: notoThai, language: "th", text: SAMPLES.thai.text, wordSpacing: { min: 0.8, desired: 1, max: 1.5 } }],
   "japanese": [[], { font: notoJP, language: "ja", text: SAMPLES.japanese.text }],
   "japanese, justify": [[M("justify")], { font: notoJP, language: "ja", text: SAMPLES.japanese.text }],
@@ -224,6 +230,13 @@ const thaiCases = {
   "japanese, japanese hang + half em on first lines + jis + justify": [
     [M("justify"), M("japanese", { hang: true, lineHead: "first-half", lineEnd: "jis" })], { font: notoJP, language: "ja", text: SAMPLES.japanese.text },
   ],
+  "chinese, justify": [[M("justify")], { font: notoSC, language: "zh-Hans", text: SAMPLES.chinese.text }],
+  "lao, justify": [[M("justify")], { font: notoLao, language: "lo", text: SAMPLES.lao.text }],
+  "khmer, justify": [[M("justify")], { font: notoKhmer, language: "km", text: SAMPLES.khmer.text }],
+  "burmese, justify": [[M("justify")], { font: notoMyanmar, language: "my", text: SAMPLES.burmese.text }],
+  "hindi, justify": [[M("justify")], { font: notoDeva, language: "hi", text: SAMPLES.hindi.text }],
+  "hindi, headline + justify": [[M("headline"), M("justify")], { font: notoDeva, language: "hi", text: SAMPLES.hindi.text }],
+  "hindi, justify + headline after word spaces": [[M("justify"), M("headline", { order: "after", max: 0.1 })], { font: notoDeva, language: "hi", text: SAMPLES.hindi.text }],
 };
 
 for (const composer of ["single-line", "paragraph"]) {
@@ -264,6 +277,13 @@ test("japanese: Noto Serif JP has every glyph; justified lines keep kinsoku, and
     assert.ok(!"、。」）ーぁぃぅぇぉっゃゅょァィゥェォッャュョ".includes(first), `a line starts with ${first}`);
     assert.ok(!"「（".includes(last), `a line ends with ${last}`);
   }
+  // Kanji and kana each an em, never kerned (Noto Serif JP kerns あ。).
+  for (const line of lines) {
+    for (const item of line.items) {
+      const char = paragraphs[line.paragraph][item.char];
+      if (/[\p{sc=Hani}\p{sc=Hira}\p{sc=Kana}]/u.test(char) && !/[ーぁぃぅぇぉっゃゅょァィゥェォッャュョ]/u.test(char)) assert.equal(item.width, 12, char);
+    }
+  }
   assert.ok(lines.some((line) => line.meta.mixedSpace > 0), "Japanese–Western spacing");
   assert.ok(lines.some((line) => line.meta.cjkGap > 0), "gaps between kanji and kana");
   assert.ok(lines.some((line) => line.meta.aki > 0), "punctuation's aki tightened");
@@ -275,6 +295,59 @@ test("japanese: Noto Serif JP has every glyph; justified lines keep kinsoku, and
     const last = line.items.filter((item) => !item.isSpace).at(-1);
     const gap = line.span.x1 - (last.x + last.width);
     assert.ok(Math.abs(gap) < 0.01, `line ${line.start} ends ${gap} short`);
+  }
+});
+
+test("new samples: each font has every glyph of its sample, and Lao, Khmer and Burmese break between words", () => {
+  for (const [name, font] of [["chinese", notoSC], ["lao", notoLao], ["khmer", notoKhmer], ["burmese", notoMyanmar], ["hindi", notoDeva]]) {
+    const style = { font, fontSize: 12, leading: 18, language: SAMPLES[name].language, composer: "paragraph", modifiers: [M("justify")] };
+    const story = { paragraphs: SAMPLES[name].text.split("\n").map((t) => ({ text: t, style })) };
+    const { lines } = compose(story, createFrame(24, 24, 200, 4000), { checkFast: true, shape, lineBreaks, modifiers: registry });
+    assert.ok(lines.every((line) => line.items.every((item) => item.gid !== 0)), `${name}: no missing glyphs`);
+    assert.ok(lines.every((line) => !line.meta.dropped), `${name}: every line set`);
+    if (["lao", "khmer", "burmese"].includes(name)) assert.ok(lines.some((line) => line.break === "char" && line.meta.wordGap > 0), `${name}: gaps between words`);
+  }
+});
+
+test("hindi: no letter spacing under the headline, and Headline draws it across every gap it stretches", () => {
+  const style = {
+    font: notoDeva, fontSize: 12, leading: 18, language: "hi", composer: "paragraph", modifiers: [M("headline"), M("justify")],
+    letterSpacing: { min: 0, desired: 0, max: 0.2 },
+  };
+  const text = SAMPLES.hindi.text;
+  const story = { paragraphs: text.split("\n").map((t) => ({ text: t, style })) };
+  const { lines } = compose(story, createFrame(24, 24, 200, 2000), { checkFast: true, shape, lineBreaks, modifiers: registry });
+  const band = notoDeva.headline("Deva");
+  assert.deepEqual(band, { bottom: 555, top: 622 });
+  let bars = 0;
+  for (const line of lines) {
+    const deva = (item) => item?.kind === "glyph" && /\p{sc=Deva}/u.test(text.split("\n")[line.paragraph][item.char] ?? "");
+    for (const e of line.expansions) {
+      if (e.kind === "letter") assert.ok(!(deva(line.items[e.after]) && deva(line.items[e.after + 1])), "letter spacing between two Devanagari letters");
+    }
+    line.items.forEach((item, k) => {
+      if (item.kind !== "rule") return;
+      bars++;
+      const [before, next] = [line.items[k - 1], line.items[k + 1]];
+      assert.ok(Math.abs(before.x + before.width - item.x) < 0.01 && Math.abs(item.x + item.width - next.x) < 0.01, "a bar fills its gap");
+      assert.ok(Math.abs(item.top - 622 * 0.012) < 1e-9 && Math.abs(item.bottom - 555 * 0.012) < 1e-9);
+    });
+  }
+  assert.ok(bars > 0 && lines.some((line) => line.meta.headline > 0));
+  // Without the modifier, nothing stretches it.
+  const plain = compose({ paragraphs: story.paragraphs.map((p) => ({ ...p, style: { ...style, modifiers: [M("justify")] } })) },
+    createFrame(24, 24, 200, 2000), { shape, lineBreaks, modifiers: registry }).lines;
+  assert.ok(plain.every((line) => !line.items.some((item) => item.kind === "rule") && !(line.meta.headline > 0)));
+});
+
+test("hindi: a word too long for its line breaks between syllables, never inside a conjunct", () => {
+  const style = { font: notoDeva, fontSize: 12, leading: 18, language: "hi", composer: "paragraph" };
+  const text = "स्वतन्त्रता प्राप्त क्षत्रिय";
+  const { lines } = compose({ paragraphs: [{ text, style }] }, createFrame(24, 24, 14, 2000), { shape, lineBreaks, modifiers: registry });
+  const starts = lines.map((line) => line.items[0].char);
+  assert.ok(starts.some((char) => char > 0 && /\S/u.test(text[char - 1])), "a word is broken");
+  for (const char of starts) {
+    assert.ok(text[char - 1] !== "\u094D" && !/\p{M}/u.test(text[char]), `a line starts at ${text.slice(char)}`);
   }
 });
 

@@ -23,10 +23,10 @@ export function isWordSpace(expansion) {
 
 // What a justified line stretches past its limits when everything is at its
 // maximum: its word spaces, the gaps between words written without spaces
-// (Thai) and the gaps between kanji and kana (Chinese, Japanese), which may be
-// all a line has.
+// (Thai, and with Thai Distributed the gaps inside them) and the gaps
+// between kanji and kana (Chinese, Japanese), which may be all a line has.
 export function overstretches(expansion) {
-  return isWordSpace(expansion) || expansion.kind === "word" || expansion.kind === "cjk";
+  return isWordSpace(expansion) || expansion.kind === "word" || expansion.kind === "cluster" || expansion.kind === "cjk";
 }
 
 // Lets an expansion shrink and stretch as far as the paragraph's

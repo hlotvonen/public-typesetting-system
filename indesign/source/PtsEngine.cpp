@@ -373,8 +373,34 @@ namespace
 		const auto evaluate = [&](int n) -> const PtsEvaluation& { return fitted(n).line->evaluation; };
 		const auto fits = [&fitted](int n) { return fitted(n).fits; };
 		const auto naturalWidth = [&](int n) { return paragraph.naturalWidth(from, ends[n]); };
-		const int longest = count == 0 ? -1 : LongestFitting(count, fits, GuessIndex(count, naturalWidth, span.x1 - span.x0));
-		if (longest < 0)
+		const int fittingAt = count == 0 ? -1 : LongestFitting(count, fits, GuessIndex(count, naturalWidth, span.x1 - span.x0));
+		// The longest end that isn't inside a word (paragraph.isInside); the
+		// breaks inside the word after it are only taken when that word
+		// doesn't fit or every line stretches past the tolerance.
+		const auto inside = [&](int n) { return paragraph.isInside && paragraph.isInside(ends[n]); };
+		int longest = fittingAt;
+		while (longest >= 0 && inside(longest))
+		{
+			longest--;
+		}
+		// The longest allowed break inside that word that fits, else (any) the
+		// longest that fits; -1 if none.
+		const auto broken = [&](bool any)
+		{
+			for (int n = fittingAt; n > longest; n--)
+			{
+				if (fits(n) && (any || evaluate(n).allowed))
+				{
+					return n;
+				}
+			}
+			return -1;
+		};
+		if (longest < 0 && fittingAt >= 0)
+		{
+			longest = broken(true); // not even the first word fits: broken inside it
+		}
+		else if (longest < 0)
 		{
 			if (paragraph.maySkip(slot))
 			{
@@ -392,15 +418,20 @@ namespace
 			return TentativeLine{ends[n], e.solution.cost.total, e.penalty, e.solution.fitness, false,
 								 paragraph.isHyphen && paragraph.isHyphen(ends[n]), NextState(paragraph, *f.line), f.slot, f.span};
 		};
+		if (inside(longest))
+		{
+			return {line(longest)};
+		}
 		std::vector<TentativeLine> accepted;
 		std::vector<TentativeLine> fitting;
+		bool loose = true; // every line so far stretched past the tolerance
 		for (int n = longest, allowed = 0; n >= 0 && allowed <= kShorterLines; n--)
 		{
 			if (!fits(n))
 			{
 				break;
 			}
-			if (!evaluate(n).allowed)
+			if (inside(n) || !evaluate(n).allowed)
 			{
 				continue;
 			}
@@ -413,6 +444,7 @@ namespace
 				continue;
 			}
 			fitting.push_back(line(n));
+			loose = loose && solution.cost.glue > paragraph.tolerance;
 			if (fitting.back().cost <= paragraph.tolerance)
 			{
 				accepted.push_back(fitting.back());
@@ -425,6 +457,14 @@ namespace
 		if (!accepted.empty())
 		{
 			return accepted;
+		}
+		// Every line stretched too far: the next word may be broken, where
+		// that's allowed. The stretched lines stay, for when a later line
+		// can't be set without them.
+		const int inWord = loose ? broken(false) : -1;
+		if (inWord >= 0)
+		{
+			fitting.push_back(line(inWord));
 		}
 		return !fitting.empty() ? fitting : std::vector<TentativeLine>{line(longest)};
 	}
@@ -1508,35 +1548,66 @@ bool PtsInHyphenationZone(const PtsEvaluation& line, double zone)
 }
 
 int PtsBestLine(int count, const std::function<double(int)>& naturalWidth, double width,
-				const std::function<const PtsEvaluation&(int)>& evaluate)
+				const std::function<const PtsEvaluation&(int)>& evaluate, const std::function<bool(int)>& isInside, double tolerance)
 {
 	if (count <= 0)
 	{
 		return -1;
 	}
 	const auto fits = [&evaluate](int n) { return evaluate(n).fits; };
+	const auto inside = [&isInside](int n) { return isInside && isInside(n); };
 	const int longest = LongestFitting(count, fits, GuessIndex(count, naturalWidth, width));
 	if (longest < 0)
 	{
 		return -1;
 	}
+	// The longest end that isn't inside a word, and the breaks inside the
+	// word after it, from the longest: the longest allowed one that fits,
+	// else (any) the longest that fits.
+	int regular = longest;
+	while (regular >= 0 && inside(regular))
+	{
+		regular--;
+	}
+	const auto broken = [&](bool any)
+	{
+		for (int n = longest; n > regular; n--)
+		{
+			if (evaluate(n).fits && (any || evaluate(n).allowed))
+			{
+				return n;
+			}
+		}
+		return -1;
+	};
+	if (regular < 0)
+	{
+		return broken(true); // not even the first word fits: broken inside it
+	}
 	// The longest allowed break, and the allowed one before it.
 	const auto allowedBelow = [&](int n)
 	{
-		while (n >= 0 && !(evaluate(n).fits && evaluate(n).allowed))
+		while (n >= 0 && (inside(n) || !(evaluate(n).fits && evaluate(n).allowed)))
 		{
 			n--;
 		}
 		return n;
 	};
-	const int best = allowedBelow(longest);
+	const int best = allowedBelow(regular);
 	if (best < 0)
 	{
-		return longest;
+		return regular;
 	}
 	const int before = allowedBelow(best - 1);
 	const auto total = [&evaluate](int n) { return evaluate(n).solution.cost.total + evaluate(n).penalty; };
-	return before >= 0 && total(before) < total(best) ? before : best;
+	const int line = before >= 0 && total(before) < total(best) ? before : best;
+	if (evaluate(line).solution.cost.glue <= tolerance)
+	{
+		return line;
+	}
+	// Stretched too far: the next word may be broken, if that's allowed and better.
+	const int inWord = broken(false);
+	return inWord >= 0 && total(inWord) < total(line) ? inWord : line;
 }
 
 bool PtsSharesAcrossLines(const PtsModifierStack& stack)

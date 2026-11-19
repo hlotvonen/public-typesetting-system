@@ -919,6 +919,46 @@ int main()
 		Ok(PtsBreakParagraph(Paragraph("a bbbbbbbb", {}, 50, bind))[0].end == 2, "paragraph composer too");
 	});
 
+	Test("a word breaks inside (between Hangul syllables) only if it doesn't fit or every line without stretches too far", []
+	{
+		// As hangul.test.mjs, with k for a Hangul syllable, 10 wide: "aa aa"
+		// in 80, justified, would stretch its one space by 35; "aa aa kkk"
+		// fills the line. A word of k breaks between any two of them.
+		const auto hangul = [](const std::string& text, double width)
+		{
+			PtsParagraph paragraph = Paragraph(text, {"justify"}, width);
+			const std::function<std::vector<int>(int)> words = paragraph.ends;
+			paragraph.ends = [words, text](int from)
+			{
+				std::vector<int> ends = words(from);
+				for (int k = from + 1; k < static_cast<int>(text.size()); k++)
+				{
+					if (text[k - 1] == 'k' && text[k] == 'k')
+					{
+						ends.push_back(k);
+					}
+				}
+				std::sort(ends.begin(), ends.end());
+				return ends;
+			};
+			paragraph.isInside = [text](int end) { return end > 0 && end < static_cast<int>(text.size()) && text[end - 1] == 'k' && text[end] == 'k'; };
+			return paragraph;
+		};
+		for (const bool single : {true, false})
+		{
+			const char* composer = single ? "single-line: " : "paragraph: ";
+			const auto lines = [single](const PtsParagraph& paragraph) { return single ? SingleLines(paragraph) : PtsBreakParagraph(paragraph); };
+			const std::vector<PtsBreak> loose = lines(hangul("aa aa kkkkkk", 80));
+			Ok(loose.size() == 2 && loose[0].end == 9, std::string(composer) + "aa aa kkk / kkk");
+			// Spaces within the tolerance: no break inside.
+			const std::vector<PtsBreak> words = lines(hangul("aa aa aa kkkkkk", 80));
+			Ok(!words.empty() && words[0].end == 9, std::string(composer) + "aa aa aa / kkkkkk");
+			// A word too long for the line breaks inside it, as far as fits.
+			const std::vector<PtsBreak> lone = lines(hangul("kkkkkkkkkk", 75));
+			Ok(!lone.empty() && lone[0].end == 7, std::string(composer) + "kkkkkkk / kkk");
+		}
+	});
+
 	Test("forbidden breaks don't count toward the paragraph composer's shorter lines", []
 	{
 		// As engine.test.mjs: no line over 7 characters, in a frame 1000 wide:

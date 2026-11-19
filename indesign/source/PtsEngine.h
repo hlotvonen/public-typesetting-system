@@ -517,16 +517,22 @@ bool PtsHasParagraphState(const PtsModifierStack& stack);
 /** The single-line composer's choice among a line's possible ends, in
 	order: the longest allowed break that fits, or the allowed one before it,
 	whichever costs less with its penalty. A forbidden break is still taken
-	if no other fits.
+	if no other fits. Ends inside a word (isInside: between Hangul
+	syllables) are taken only when no word fits, or when that line stretches
+	past the tolerance and the longest allowed one inside the next word
+	costs less: engine.js's bestLine.
 	@param count IN how many ends there are.
 	@param naturalWidth IN the natural width of the line up to end n, to
 		guess where to start looking.
 	@param width IN the span's width.
 	@param evaluate IN the tentative line up to end n.
+	@param isInside IN whether end n is inside a word; none are if null.
+	@param tolerance IN TeX's \tolerance, for the line's glue.
 	@return the chosen end's index, or -1 if none fits.
 */
 int PtsBestLine(int count, const std::function<double(int)>& naturalWidth, double width,
-				const std::function<const PtsEvaluation&(int)>& evaluate);
+				const std::function<const PtsEvaluation&(int)>& evaluate,
+				const std::function<bool(int)>& isInside = nullptr, double tolerance = 200);
 
 /** Sets the width of each tab on the line (PtsSolverItem::isTab) from its
 	tab stops (line.tabs), at natural spacing from the span's start, and pins
@@ -605,6 +611,11 @@ struct PtsParagraph
 	std::function<int(int from, const PtsSpan& span)> overflow;
 	/** Whether a line ending at end ends at a hyphen; none do if null. */
 	std::function<bool(int end)> isHyphen;
+	/** Whether end is inside a word, between two Hangul syllables, which
+		ends(from) may give: a line ends there only when its first word
+		doesn't fit, or every line from its start stretches past the
+		tolerance (engine.js's inside breaks). None are if null. */
+	std::function<bool(int end)> isInside;
 	/** Hyphenated lines in a row at most; 0 for no limit. */
 	int hyphenLimit = 0;
 	/** TeX's \tolerance. */

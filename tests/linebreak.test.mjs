@@ -220,6 +220,36 @@ for (const composer of ["paragraph", "single-line"]) {
     assert.deepEqual(pieces(stop, "あいう。えお"), ["あい", "う。え", "お"]);
   });
 
+  test(`${composer}: justified, word spaces shrink before a line's end drops its punctuation's half em`, () => {
+    // あい うえ、 is 55 wide, its space 5, shrinking by 1 (to 80%).
+    const text = "あい うえ、おか";
+    const at = (width, justified) => set(text, composer, { width, justified })[0];
+    assert.equal(at(54, true).edge, "keep");
+    assert.equal(at(53, true).edge, "drop");
+    // Ragged, nothing shrinks.
+    assert.equal(at(54, false).edge, "drop");
+  });
+
+  test(`${composer}: a middle dot at a line's end keeps a quarter em each side, or drops both`, () => {
+    // あいう・ is 40 wide, the dot's ink in the middle 5 of its 10.
+    const text = "あいう・えお";
+    const kept = set(text, composer, { width: 40 });
+    assert.deepEqual(pieces(kept, text), ["あいう・", "えお"]);
+    assert.equal(kept[0].naturalWidth, 40);
+    const dropped = set(text, composer, { width: 36 });
+    assert.deepEqual(pieces(dropped, text), ["あいう・", "えお"]);
+    assert.equal(dropped[0].edge, "drop");
+    assert.equal(dropped[0].naturalWidth, 35);
+    // Its ink right after う, at 30: the glyph drawn 2.5 back, its ink 2.5
+    // into it. Nothing before it to shrink, justified.
+    const dot = dropped[0].items[3];
+    assert.equal(dot.x, 30);
+    assert.equal(dot.x + dot.dx, 27.5);
+    assert.equal(dot.width, 5);
+    const justified = set(text, composer, { width: 36, justified: true });
+    assert.ok(!justified[0].expansions.some((e) => e.kind === "aki" && e.after === 2));
+  });
+
   test(`${composer}: an opening bracket starting a line is set solid, keeps its half em, or keeps it on first lines`, () => {
     // 「あい」 then 「うえ」: each line one of them, 40 wide with their aki.
     const text = "「あい」「うえ」";
@@ -290,6 +320,20 @@ for (const composer of ["paragraph", "single-line"]) {
     assert.ok(set(text, composer, { width: 104, language: "th" }).every((line) => gaps(line).every((w) => Math.abs(w) < 0.01)));
   });
 
+  test(`${composer}: Thai Distributed widens the gaps between letters as much as between words`, () => {
+    // ภาษาไทยง่าย: ten graphemes of 10, so nine gaps, two between words, in
+    // 104: 4/9 each.
+    const text = "ภาษาไทยง่ายมาก ภาษาไทยง่ายมาก";
+    const lines = set(text, composer, { width: 104, language: "th", justified: true, thai: { distribute: true } });
+    assert.deepEqual(pieces(lines, text)[0], "ภาษาไทยง่าย");
+    const all = [...gaps(lines[0]), ...widths(lines[0], "cluster")];
+    assert.equal(all.length, 9);
+    for (const w of all) assert.ok(Math.abs(w - 4 / 9) < 1e-6, w);
+    assert.ok(Math.abs(inkEnd(lines[0]) - 104) < 0.01);
+    // Off, as before: no gaps inside words.
+    assert.deepEqual(widths(set(text, composer, { width: 104, language: "th", justified: true })[0], "cluster"), []);
+  });
+
   test(`${composer}: a Thai line's word space stretches before its word gaps`, () => {
     // ภาษา ไทยง่าย: 105 wide, the space 5, which stretches a third of itself.
     const text = "ภาษา ไทยง่าย มาก";
@@ -333,6 +377,17 @@ for (const composer of ["paragraph", "single-line"]) {
     }
   });
 }
+
+test("push in first: neither composer pushes out a character a line takes by shrinking", () => {
+  // くけこさ あい is 65 wide, 64 with its space shrunk to 80%.
+  const text = "くけこさ あい かき かき";
+  const at = (adjust, composer = "paragraph") => pieces(set(text, composer, { width: 64, justified: true, japanese: adjust ? { adjust } : {} }), text);
+  assert.deepEqual(at("push-in-first"), ["くけこさ あい ", "かき かき"]);
+  assert.deepEqual(at(), ["くけこさ あい ", "かき かき"], "the modifier's default");
+  assert.deepEqual(at("cost"), ["くけこさ あ", "い かき かき"]);
+  assert.deepEqual(at("push-in-first", "single-line"), ["くけこさ あい ", "かき かき"]);
+  assert.deepEqual(at("cost", "single-line"), ["くけこさ あ", "い かき かき"]);
+});
 
 test("without options.lineBreaks, nothing changes: no break after a slash", () => {
   // aa/bb is 50 wide: it breaks only as a last resort, as far in as fits.

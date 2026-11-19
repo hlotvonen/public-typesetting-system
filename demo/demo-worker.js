@@ -38,7 +38,9 @@ const lineBreaks = lineBreaksOf(linebreak);
 const PATTERNS = "hyphenation/hyph-en-us.pat.txt";
 const EXCEPTIONS = "hyphenation/hyph-en-us.hyp.txt";
 // The bundled fonts, for text the chosen font has no glyphs for.
-const FALLBACKS = ["fonts/EBGaramond.ttf", "fonts/NotoNaskhArabic-wght.ttf", "fonts/NotoSerifKR-wght.ttf", "fonts/NotoSerifThai-wdth-wght.ttf", "fonts/NotoSerifJP-wght.ttf"];
+const FALLBACKS = ["fonts/EBGaramond.ttf", "fonts/NotoNaskhArabic-wght.ttf", "fonts/NotoSerifKR-wght.ttf", "fonts/NotoSerifThai-wdth-wght.ttf", "fonts/NotoSerifJP-wght.ttf",
+  "fonts/NotoSerifSC-wght.ttf", "fonts/NotoSerifLao-wdth-wght.ttf", "fonts/NotoSerifKhmer-wdth-wght.ttf", "fonts/NotoSerifMyanmar-Regular.ttf",
+  "fonts/NotoSerifDevanagari-wdth-wght.ttf"];
 // CSS pixels a point.
 const PX = 96 / 72;
 

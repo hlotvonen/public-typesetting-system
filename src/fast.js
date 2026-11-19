@@ -26,8 +26,10 @@ const EPSILON = 1e-6;
 // part's clamped to 0 and, in an expansion holding items, the shrink to
 // what's left of its natural width: modelOf), how many stretch without limit
 // (left out of stretch), how many may overstretch and their natural widths,
-// and shrink and stretch as glue left them, which hooks see (light lines,
-// engine.js).
+// shrink and stretch as glue left them, which hooks see (light lines,
+// engine.js), and the shrink of parts before a priority (setting.early:
+// word spaces', which shrink before a line drops punctuation's aki at its
+// end).
 class Sums {
   constructor() {
     this.natural = 0;
@@ -39,6 +41,7 @@ class Sums {
     this.softNatural = 0;
     this.rawShrink = 0;
     this.rawStretch = 0;
+    this.early = 0;
   }
 
   // Adds f of other.
@@ -52,14 +55,16 @@ class Sums {
     this.softNatural += other.softNatural * f;
     this.rawShrink += other.rawShrink * f;
     this.rawStretch += other.rawStretch * f;
+    this.early += other.early * f;
     return this;
   }
 }
-const FIELDS = 9;
+const FIELDS = 10;
 const ZERO = Object.freeze(new Sums());
 
-// One glued expansion's values.
-function valuesOf(e, held) {
+// One glued expansion's values; early, the priority the parts counted in
+// values.early are below.
+function valuesOf(e, held, early) {
   let room = e.count > 0 ? Math.max(e.natural, 0) : Infinity;
   const values = new Sums();
   values.natural = e.natural;
@@ -68,6 +73,7 @@ function valuesOf(e, held) {
     const shrink = Math.min(Math.max(part.shrink ?? 0, 0), room);
     room -= shrink;
     values.shrink += shrink;
+    if ((part.priority ?? 0) < early) values.early += shrink;
     const stretch = Math.max(part.stretch ?? 0, 0);
     if (stretch === Infinity) values.infinite = 1;
     else values.stretch += stretch;
@@ -94,11 +100,12 @@ function valuesOf(e, held) {
 //   the expansion glued, sameLast() whether the last line's glue is the
 //   others', tailOf(candidate) → the expansions a candidate's added items
 //   make with the line's last item, headTrim(first, i) → how much narrower
-//   item first is starting a line from item i (punctuation's aki) }. A
+//   item first is starting a line from item i (punctuation's aki), early:
+//   the priority below which parts' shrink is counted in sums.early }. A
 //   candidate's edge.trim is how much narrower its line's last visible item
 //   is. Both as makeLine (engine.js) makes them.
 export function fastLines(setting) {
-  const { items, text, levels, level, expansions, glue, sameLast, tailOf, headTrim = () => 0 } = setting;
+  const { items, text, levels, level, expansions, glue, sameLast, tailOf, headTrim = () => 0, early = -Infinity } = setting;
   const n = items.length;
   const slots = 2 * n + 1;
   const slotOf = (e) => 2 * (e.after + 1) + (e.count > 0 ? 1 : 0);
@@ -117,7 +124,7 @@ export function fastLines(setting) {
     let pair = values.get(e);
     if (!pair) values.set(e, (pair = [null, null]));
     const k = isLastLine && !sameLast() ? 1 : 0;
-    pair[k] ??= valuesOf(glue(e, k === 1), heldOf(e));
+    pair[k] ??= valuesOf(glue(e, k === 1), heldOf(e), early);
     return pair[k];
   };
   // Running totals by slot, FIELDS to a slot, in Sums' order: for lines
@@ -141,6 +148,7 @@ export function fastLines(setting) {
       totals[to + 6] = totals[at + 6] + sum.softNatural;
       totals[to + 7] = totals[at + 7] + sum.rawShrink;
       totals[to + 8] = totals[at + 8] + sum.rawStretch;
+      totals[to + 9] = totals[at + 9] + sum.early;
     }
     return totals;
   };
@@ -162,6 +170,7 @@ export function fastLines(setting) {
     sum.softNatural = from[b + 6] - from[a + 6];
     sum.rawShrink = from[b + 7] - from[a + 7];
     sum.rawStretch = from[b + 8] - from[a + 8];
+    sum.early = from[b + 9] - from[a + 9];
     return sum;
   };
   // One slot's values, for half of it either side of an anchor on it.
@@ -221,7 +230,7 @@ export function fastLines(setting) {
         tail.ascent = Math.max(tail.ascent, item.ascent);
         tail.leading = Math.max(tail.leading, item.leading);
       }
-      for (const e of tailOf(candidate)) tail.sums.add(valuesOf(glue(e, k === 1), e.held));
+      for (const e of tailOf(candidate)) tail.sums.add(valuesOf(glue(e, k === 1), e.held, early));
     }
     tails[k].set(candidate, tail);
     return tail;
@@ -239,10 +248,12 @@ export function fastLines(setting) {
     const visible = Math.max(visibleEnd[end], i);
     const last = tail ? end : visible; // spaces before a hyphen are inside the line
     // Its first and last visible items made narrower; built, if either has an
-    // expansion of its own, which would hold its whole width.
+    // expansion of its own, which would hold its whole width, or if the last
+    // drops aki before it too (a middle dot's), whose gap then has none.
     const head = first < last ? headTrim(first, i) : 0;
     const trim = !tail && last > first ? candidate.edge?.trim ?? 0 : 0;
     if ((head > 0 && bySlot[2 * first + 1].length > 0) || (trim > 0 && bySlot[2 * last - 1].length > 0)) return null;
+    if (trim > 0 && candidate.edge.before > 0) return null;
     const from = 2 * first + 1;
     const total = sumOf(from, Math.max(2 * last, from), isLastLine);
     let natural = width[last] - width[i] + total.natural - total.held - head - trim;

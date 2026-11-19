@@ -41,7 +41,9 @@
 // }
 
 import { findExpansions, solve } from "./solver.js";
-import { cjkClassAt, directionOf, isJoiningScript, isRtlScript, isUnspacedScript, scriptRuns } from "./scripts.js";
+import {
+  cjkClassAt, continuesSyllable, directionOf, hasHeadline, isJoiningScript, isRtlScript, isUnspacedScript, scriptRuns,
+} from "./scripts.js";
 import { kashidaPoints } from "./arabic.js";
 import { fastLines } from "./fast.js";
 import { eachNaturalCenter } from "../modifiers/util.js";
@@ -66,8 +68,10 @@ export const DEFAULT_KASHIDA = { enabled: false, max: 1 };
 // Gaps between words in a script written without spaces between them (Thai,
 // Lao, Khmer, Myanmar), where options.lineBreaks finds the words: nothing at
 // first, stretching up to max ems of the letter's size after word spaces
-// have. A justified line with no word spaces stretches them further.
-export const DEFAULT_WORD_GAP = { max: 0.25 };
+// have. A justified line with no word spaces stretches them further. With
+// distribute, so do the gaps between the letters' clusters inside words, as
+// much as those between words (Thai Distributed).
+export const DEFAULT_WORD_GAP = { max: 0.25, distribute: false };
 
 // Chinese and Japanese (JLReq 3.2.6, 3.8): autospace puts a quarter em
 // between a kanji or kana and a Latin letter or digit beside it, as CSS's
@@ -85,8 +89,12 @@ export const DEFAULT_WORD_GAP = { max: 0.25 };
 //   otherwise) or "jis" (JIS X 4051's: full stops keep theirs, the others are
 //   set solid);
 // - hang: a comma or full stop may hang past the line's end when the line
-//   won't fit with it set solid (ぶら下げ).
-export const DEFAULT_CJK = { autospace: true, max: 0.25, lineHead: "solid", lineEnd: "jlreq", hang: false };
+//   won't fit with it set solid (ぶら下げ);
+// - adjust, how the composers choose between pushing in (a longer line,
+//   shrunk) and pushing out (a shorter one, stretched), JLReq 3.8.2: "cost"
+//   weighs them as any lines; "push-in-first" never pushes out a line that
+//   fits by shrinking, as InDesign's Push In First.
+export const DEFAULT_CJK = { autospace: true, max: 0.25, lineHead: "solid", lineEnd: "jlreq", hang: false, adjust: "cost" };
 const MIXED_SPACE = { min: 1 / 8, desired: 1 / 4, max: 1 / 2 };
 
 // Indents, in points, as InDesign's: left and right come off every line's
@@ -117,13 +125,14 @@ export const DEFAULT_TAB_INTERVAL = 36;
 // spaces first, then letter spacing, then the width axis, glyph scaling last.
 // Kashida comes before word spaces, as in InDesign's Arabic justification;
 // it's below 0 so an expansion a modifier makes without a priority (0) stays
-// with the word spaces. Gaps between words written without spaces (Thai) come
+// with the word spaces. So does Devanagari's headline, stretched as kashida
+// is (the Headline modifier, which may put it after them). Gaps between words written without spaces (Thai) come
 // right after word spaces, before letter spacing; so do Japanese–Western
 // spacing and then the gaps between kanji and kana, JLReq's order (3.8.4).
 // Punctuation's aki only shrinks, the space around middle dots first, then
 // beside brackets and commas, then Japanese–Western spacing (3.8.3).
 export const PRIORITY = {
-  kashida: -1, space: 0, word: 0.5, akiDot: 0.52, aki: 0.55, mixed: 0.6, cjk: 0.7, letter: 1, width: 2, scale: 3,
+  kashida: -1, headline: -1, space: 0, word: 0.5, cluster: 0.5, akiDot: 0.52, aki: 0.55, mixed: 0.6, cjk: 0.7, letter: 1, width: 2, scale: 3,
 };
 
 // What a modifier's languageSettings hook may set, for its language.
@@ -323,7 +332,9 @@ export function compose(story, frame, options) {
       runs.map((run, r) => `${run.start},${run.end},${cache.id(run.font)},${run.fontSize},${run.leading},${givenRuns[r].leading}`).join(";"),
       JSON.stringify(paragraph.objects ?? []),
     ].join("|");
-    const items = cache.remember(`items|${shapeKey}`, () => markAki(shapeRuns(paragraph, info, runs, style, shape, givenRuns), paragraph.text, shape, style.language));
+    const items = cache.remember(`items|${shapeKey}`, () => markAki(
+      joinSyllables(shapeRuns(paragraph, info, runs, style, shape, givenRuns), paragraph.text), paragraph.text, shape, style.language,
+    ));
     const spaceWidth = spaceWidthsOf(usesLetterSpacing(style), runs, shapeText);
     // Its tab stops, from the frame's edge (the mirrored frame's, right to
     // left), in order; past them, left stops every tabInterval.
@@ -526,6 +537,7 @@ export function compose(story, frame, options) {
       glue: (e, isLastLine) => glued(e, e.held === undefined ? items[e.after + 1].char : -1, isLastLine),
       sameLast: () => !readsLast,
       headTrim: (first, i) => headTrimOf(items[first], i, style.cjk),
+      early: PRIORITY.akiDot,
       // A hyphen's expansions: its letter gap after the line's last item,
       // and its glyph's, with the width it holds.
       tailOf: ({ end, pre }) => {
@@ -822,6 +834,7 @@ export function compose(story, frame, options) {
           return {
             i, line, ctx, lineState, lineIndex, slot, setup, solution: was.solution,
             cost: was.cost, glue: was.glue, fitness: was.fitness, dropped: was.dropped, fits: was.fits, allowed: was.allowed, penalty: was.penalty,
+            shrunk: was.shrunk,
             candidate, next: null, height: was.height, fast: was.fast, owned: deepCopies, // a deep copy has its own items
           };
         }
@@ -856,14 +869,17 @@ export function compose(story, frame, options) {
         callEach(stack, "breakPenalty", (hook, params) => {
           penalty += hook(candidate, ctx, params) ?? 0;
         });
-        const edgeOk = endsAsAllowed(candidate.edge, measured ? sums.natural : line.naturalWidth, span.x1 - span.x0);
+        const natural = measured ? sums.natural : line.naturalWidth;
+        const edgeOk = !candidate.edge || endsAsAllowed(
+          candidate.edge, natural, measured ? sums.total.early : earlyShrink(line.expansions), span.x1 - span.x0,
+        );
         const entry = {
           i, line, ctx, lineState, lineIndex, slot, setup, solution,
           cost: measured ? measured.cost : solution.cost.total,
           glue: measured ? measured.glue : solution.cost.glue,
           fitness: measured ? measured.fitness : solution.fitness,
           dropped: measured ? measured.dropped : solution.dropped.length > 0,
-          fits, allowed: penalty < FORBIDDEN && edgeOk, penalty, candidate, next: null,
+          fits, allowed: penalty < FORBIDDEN && edgeOk, penalty, candidate, next: null, shrunk: natural > span.x1 - span.x0 + EPSILON,
           height: measured ?? { ascent: line.ascent, leading: line.leading }, fast: Boolean(measured),
         };
         if (line && (sharing || shifts)) settle(line, "baseline", reads);
@@ -922,7 +938,7 @@ export function compose(story, frame, options) {
         for (let n = firstAfter(lastResort, i); n < lastResort.length && lastResort[n].end < to; n++) within.push(lastResort[n]);
         return { ends: within, guess: guessIndex(within, widthOf, width) };
       };
-      return { ends, guess, evaluate, inside, anywhere };
+      return { ends, guess, evaluate, inside, anywhere, pushIn: style.cjk.adjust === "push-in-first" };
     };
 
     // A tentative line's solution with positions, applied to it.
@@ -1001,12 +1017,16 @@ export function compose(story, frame, options) {
     state = Object.freeze(Object.assign({}, ...results));
     for (const line of paragraphLines) {
       line.direction = direction;
+      // The letters each stretched headline join is between, which kashidas
+      // and leaders inserted move along in the items.
+      const joins = line.headlines?.map(({ after, width }) => ({ before: line.items[after], next: line.items[after + 1], width }));
       if (line.leaders?.length) insertLeaders(line, shapeText);
       insertKashidas(line, tatweelOf, (item) => Boolean(line.solvedVisually && bidiLevels
         && (bidiLevels.levels[item.char] - bidiLevels.level) % 2));
       if (bidiLevels) reorderLine(line, info, bidiLevels.level, bidi.trailing);
       if (rtl) flipLine(line, axis);
       if (line.kashidas) spreadKashidas(line);
+      if (joins) insertHeadlines(line, joins);
     }
     if (paragraphKey) {
       cache.keep(paragraphKey, {
@@ -1310,7 +1330,8 @@ function bestLine(setup, tolerance) {
   const before = allowedBelow(best - 1);
   const previous = before >= 0 ? evaluate(ends[before]) : null;
   const total = (entry) => entry.cost + entry.penalty;
-  const line = previous && below(total(previous), total(chosen)) ? previous : chosen;
+  // Pushing in first (cjk.adjust), a line that fits by shrinking is kept.
+  const line = previous && !(setup.pushIn && chosen.shrunk) && below(total(previous), total(chosen)) ? previous : chosen;
   if (line.glue <= tolerance) return line;
   // Stretched too far: the next word may be broken, if that's allowed and better.
   const broken = longestInside(setup, longest);
@@ -1474,6 +1495,9 @@ function placedAgain({ lineFrom, finish, start }, chosen) {
 // line costs no more: dropping pins is for when longer lines are worse, as a
 // one-word line can be beside a justified line stretched far, not for cutting
 // a line short, with room for more words, so that fewer lines are ragged.
+// With setup.pushIn (cjk.adjust), a longest line that fits by shrinking is
+// the only one: nothing is pushed out to the next line. bestLine does the
+// same.
 function linesFrom(setup, tolerance) {
   const { ends, guess, evaluate } = setup;
   const longest = longestFitting(ends, (n) => evaluate(ends[n]).fits, guess);
@@ -1485,6 +1509,7 @@ function linesFrom(setup, tolerance) {
     if (!entry.fits) break;
     if (!entry.allowed) continue;
     allowed++;
+    if (setup.pushIn && allowed === 1 && entry.shrunk) return [entry];
     const { cost } = entry;
     if (entry.dropped && fitting.some((longer) => longer.cost <= cost)) continue;
     fitting.push(entry);
@@ -1837,6 +1862,9 @@ export const OBJECT_CHARACTER = "\uFFFC";
 // script and direction, with the text around it as context, so letters join
 // across the segment's ends. Items are in logical order, char an index into
 // text, each with its script.
+// Scripts set solid, each letter its em (JLReq 3.1.1): Chinese and Japanese.
+const SOLID_SCRIPTS = new Set(["Hani", "Hira", "Kana"]);
+
 function shapeSpan({ text, scripts, levels, direction }, start, end, runStyle, style, shape, withAxis) {
   const items = [];
   const shapeSegment = (from, to, script) => {
@@ -1850,8 +1878,9 @@ function shapeSpan({ text, scripts, levels, direction }, start, end, runStyle, s
       script,
       language: style.language,
       context: { text, start: from },
-      // Consecutive CJK punctuation set solid as the font says (JLReq 3.1.4).
-      features: ["chws"],
+      // Consecutive CJK punctuation set solid as the font says (JLReq 3.1.4);
+      // kanji and kana not kerned, on their em grid (Noto Serif JP kerns あ。).
+      features: SOLID_SCRIPTS.has(script) ? ["chws", "-kern"] : ["chws"],
     };
     for (const item of shapeAt(segment, style, shape, withAxis)) items.push({ ...item, char: item.char + from, script });
   };
@@ -1903,6 +1932,21 @@ function shapeRuns(paragraph, info, runs, style, shape, given) {
     shapeText(start, run.end);
     return items;
   });
+}
+
+// A conjunct as one cluster: each item of a letter a virama joins to the
+// syllable before it (continuesSyllable) takes that syllable's char, as
+// HarfBuzz merges clusters, so nothing that goes between clusters (letter
+// spacing, breaks, gaps) splits it: स्व is one, not स् and व. The items, changed.
+function joinSyllables(items, text) {
+  for (let j = 1; j < items.length; j++) {
+    const [a, b] = [items[j - 1], items[j]];
+    if (a.kind === "glyph" && b.kind === "glyph" && b.char > a.char && continuesSyllable(text, b.char)) {
+      const own = b.char;
+      for (let k = j; k < items.length && items[k].char === own; k++) items[k].char = a.char;
+    }
+  }
+  return items;
 }
 
 export const TAB = "\t";
@@ -2158,7 +2202,15 @@ function makeLine(paragraph, items, start, candidate, baseline, span, style, spa
     const head = first < tailAt ? headTrimOf(lineItems[first], start, style.cjk) : 0;
     if (head > 0) lineItems[first] = { ...lineItems[first], width: lineItems[first].width - head, dx: (lineItems[first].dx ?? 0) - head };
     const trim = candidate.pre.length === 0 ? candidate.edge?.trim ?? 0 : 0;
-    if (trim > 0 && tailAt > 0) lineItems[tailAt - 1] = { ...lineItems[tailAt - 1], width: lineItems[tailAt - 1].width - trim };
+    const before = trim > 0 ? candidate.edge.before ?? 0 : 0;
+    if (trim > 0 && tailAt > 0) {
+      const item = lineItems[tailAt - 1];
+      // Aki dropped before its ink too: the ink moved back, and no gap
+      // before it to shrink by that aki again.
+      lineItems[tailAt - 1] = {
+        ...item, width: item.width - trim, ...(before > 0 ? { dx: (item.dx ?? 0) - before, aki: { ...item.aki, before: 0 } } : {}),
+      };
+    }
   }
   if (atEnd) lineItems.splice(tailAt, 0, ...lead.items);
   const indent = !(lead.space > 0 || lead.items.length > 0) ? []
@@ -2304,10 +2356,11 @@ function wordSpaces(items, { wordSpacing: { min, desired, max } }) {
   });
 }
 
-// Between two letters that aren't in one cluster (a base and its mark), and
-// not both in a script whose letters join (Arabic), where spacing would
-// break the joins. Each in the unit of the letter before it: its font's
-// space width.
+// Between two letters that aren't in one cluster (a base and its mark, a
+// conjunct), and not both in a script whose letters join (Arabic) or hang
+// from a headline (Devanagari), where spacing would break the joins or the
+// headline. Each in the unit of the letter before it: its font's space
+// width.
 function letterSpaces(items, { letterSpacing: { min, desired, max } }, spaceWidth, fixedGaps) {
   const expansions = [];
   for (let k = 0; k + 1 < items.length; k++) {
@@ -2315,6 +2368,7 @@ function letterSpaces(items, { letterSpacing: { min, desired, max } }, spaceWidt
     if (a.isSpace || b.isSpace || b.width === 0 || (a.char === b.char && b.char >= 0)) continue;
     if (a.kind === "box" || b.kind === "box" || a.kind === "tab" || b.kind === "tab") continue; // an anchored object or a tab isn't a letter
     if (isJoiningScript(a.script) && isJoiningScript(b.script)) continue;
+    if (hasHeadline(a.script) && hasHeadline(b.script)) continue;
     if (fixedGaps.includes(k)) continue; // lineStart text's own space is there
     const unit = spaceWidth(a);
     expansions.push({
@@ -2365,24 +2419,33 @@ function kashidas(items, leadLength, start, end, kashidaAt, style) {
 // items) that's on the line, not at its start, of the kind it names:
 // - "word": between two words of a script written without spaces (Thai).
 //   Nothing at first, stretching up to the style's wordGap.max ems of the
-//   letter after it.
+//   letter after it. With wordGap.distribute, "cluster" too, between two
+//   clusters in such a word, the same.
 // - "mixed": between a kanji or kana and a Latin letter or digit, with the
 //   style's cjk.autospace: MIXED_SPACE's ems of the kanji or kana.
 // - "cjk": between two kanji or kana. Nothing at first, stretching up to the
 //   style's cjk.max ems of the letter after it.
+// - "headline": between two syllables the headline joins (Devanagari).
+//   Nothing, and no limit: only a modifier stretches it (Headline), with
+//   the headline drawn across it (insertHeadlines).
 // And "aki" (akiSpace) beside punctuation with aki.
 function gaps(items, leadLength, start, end, gapAt, style) {
   const expansions = [];
   for (let k = leadLength + 1; k < leadLength + end - start; k++) {
     const kind = gapAt.get(start + k - leadLength);
-    if (kind === "word" || kind === "cjk") {
+    if (kind === "word" || kind === "cjk" || (kind === "cluster" && style.wordGap.distribute)) {
       const em = items[k].size;
-      const max = kind === "word" ? style.wordGap.max : style.cjk.max;
+      const max = kind === "cjk" ? style.cjk.max : style.wordGap.max;
       expansions.push({
         after: k - 1, count: 0, kind, natural: 0, shrink: 0, stretch: 0, priority: PRIORITY[kind], em,
         limits: { shrink: 0, stretch: max * em },
       });
-    } else if (kind && style.cjk.autospace) {
+    } else if (kind === "headline") {
+      expansions.push({
+        after: k - 1, count: 0, kind, natural: 0, shrink: 0, stretch: 0, priority: PRIORITY.headline, em: items[k].size,
+        limits: { shrink: 0, stretch: 0 },
+      });
+    } else if ((kind === "mixed-before" || kind === "mixed-after") && style.cjk.autospace) {
       const em = items[kind === "mixed-before" ? k - 1 : k].size;
       const { min, desired, max } = MIXED_SPACE;
       expansions.push({
@@ -2461,7 +2524,8 @@ function headTrimOf(item, i, cjk) {
 
 // The candidates, each whose line would end with punctuation with aki after
 // it (not before a hyphen) made one for each way it may be set there, by the
-// style's cjk: keeping its aki, dropping it ("drop", by edge.trim) or, a
+// style's cjk: keeping its aki, dropping it ("drop", by edge.trim, a middle
+// dot's edge.before of it before its ink) or, a
 // comma or full stop with cjk.hang, hanging past the line's end (all of its
 // width trimmed). In each, edge: { kind, trim, wider, narrowest }: wider is
 // how much wider the next wider way is (null for the widest). The narrowest
@@ -2483,7 +2547,9 @@ function endWays(candidates, items, cjk) {
     const keeps = cjk.lineEnd === "jis" ? aki.cls === "stop" : true;
     const drops = cjk.lineEnd === "jis" ? aki.cls !== "stop" : aki.after > 0;
     if (keeps) ways.push({ kind: "keep", trim: 0 });
-    if (drops && aki.after > 0) ways.push({ kind: "drop", trim: aki.after });
+    // A middle dot drops its quarters on both sides together (3.1.9): it's
+    // solid, or as it is.
+    if (drops && aki.after > 0) ways.push(aki.cls === "dot" ? { kind: "drop", trim: aki.after + aki.before, before: aki.before } : { kind: "drop", trim: aki.after });
     if (cjk.hang && (aki.cls === "comma" || aki.cls === "stop") && item.width > 0) ways.push({ kind: "hang", trim: item.width });
     if (ways.length === 0) ways.push({ kind: "keep", trim: 0 });
     const made = ways.map((way, k) => ({
@@ -2496,25 +2562,69 @@ function endWays(candidates, items, cjk) {
 }
 
 // Whether a line ending in one of endWays' ways may end so, natural wide
-// in a span width wide: the widest way that fits at its natural width, or
-// the narrowest if none does (it shrinks).
-function endsAsAllowed(edge, natural, width) {
-  if (!edge) return true;
-  if (!edge.narrowest && natural > width + EPSILON) return false;
-  if (edge.wider !== null && natural + edge.wider <= width + EPSILON) return false;
+// in a span width wide: the widest way that fits with its word spaces
+// shrunk as far as they may (early, earlyShrink), which JLReq shrinks first
+// (3.8.3), or the narrowest if none does (it shrinks more).
+function endsAsAllowed(edge, natural, early, width) {
+  if (!edge.narrowest && natural - early > width + EPSILON) return false;
+  if (edge.wider !== null && natural + edge.wider - early <= width + EPSILON) return false;
   return true;
+}
+
+// How far a built line's parts that shrink before punctuation's aki (word
+// spaces) may shrink, as glued: fast.js's sums.early.
+function earlyShrink(expansions) {
+  let total = 0;
+  for (const e of expansions) {
+    let room = e.count > 0 ? Math.max(e.natural, 0) : Infinity;
+    for (const part of [e, ...(e.more ?? [])]) {
+      const shrink = Math.min(Math.max(part.shrink ?? 0, 0), room);
+      room -= shrink;
+      if ((part.priority ?? 0) < PRIORITY.akiDot) total += shrink;
+    }
+  }
+  return total;
+}
+
+const HEADLINE_TEXT = /[\p{sc=Deva}\p{sc=Beng}\p{sc=Guru}]/u;
+
+// Whether the headline runs on from the syllable before items[k] into the
+// one it starts, in one word: the syllable's last glyph with a width (not a
+// mark above) has it at its right edge and items[k] at its left, in the
+// same font and size (font.headlineEdges). Not after ध, open on the left.
+function headlineJoins(items, k) {
+  const [a, b] = [items[k - 1], items[k]];
+  if (a.kind !== "glyph" || b.kind !== "glyph" || a.isSpace || b.isSpace || !(b.char > a.char) || !(b.width > 0)) return false;
+  if (!hasHeadline(a.script) || !hasHeadline(b.script) || !b.font.headlineEdges) return false;
+  let j = k - 1;
+  while (j > 0 && !(items[j].width > 0) && items[j - 1].char === a.char) j--;
+  const before = items[j];
+  if (!(before.width > 0) || before.font !== b.font || before.size !== b.size) return false;
+  return before.font.headlineEdges(before.gid, before.script, before.variations).right
+    && b.font.headlineEdges(b.gid, b.script, b.variations).left;
 }
 
 // The paragraph's gaps that aren't spaces, by the index of the item after
 // each: "word" where a line may break (kind "char", from options.lineBreaks)
-// between two glyphs in a script written without spaces; "cjk" between two
-// kanji or kana; "mixed-before" between a kanji or kana and a Latin letter or
+// between two glyphs in a script written without spaces, "cluster" between
+// two of its clusters elsewhere; "headline" between
+// two syllables the headline joins (headlineJoins); "cjk" between two kanji
+// or kana; "mixed-before" between a kanji or kana and a Latin letter or
 // digit after it, "mixed-after" the other way round.
 function gapItems(text, items, candidates) {
   const at = new Map();
   for (const { end, kind } of candidates) {
     const [a, b] = [items[end - 1], items[end]];
     if (kind === "char" && b && a.kind === "glyph" && b.kind === "glyph" && isUnspacedScript(a.script) && isUnspacedScript(b.script)) at.set(end, "word");
+  }
+  // Between clusters inside a word of those scripts, for wordGap.distribute.
+  for (let k = 1; k < items.length; k++) {
+    const [a, b] = [items[k - 1], items[k]];
+    if (at.has(k) || a.kind !== "glyph" || b.kind !== "glyph" || a.isSpace || b.isSpace || !(b.char > a.char)) continue;
+    if (isUnspacedScript(a.script) && isUnspacedScript(b.script) && !/\p{M}/u.test(text[b.char])) at.set(k, "cluster");
+  }
+  if (HEADLINE_TEXT.test(text)) {
+    for (let k = 1; k < items.length; k++) if (headlineJoins(items, k)) at.set(k, "headline");
   }
   if (!/[\p{scx=Hani}\p{scx=Hira}\p{scx=Kana}]/u.test(text)) return at;
   for (let k = 1; k < items.length; k++) {
@@ -2652,6 +2762,35 @@ function insertKashidas(line, tatweelOf, reversed) {
   }
   if (added.length === 0) return;
   insertAfter(line, added);
+}
+
+// A line's stretched headline joins ({ before, next, width }: the letters
+// on either side and how wide it is), each as a bar across its gap at the
+// headline's height in their font (font.headline): an item of kind "rule",
+// { x, width, bottom, top }, bottom and top above the baseline. Added once
+// the line is where it's drawn, reordered and flipped, after the letter
+// before it; the gap is beside the next letter, on whichever side of it the
+// letter before is.
+function insertHeadlines(line, joins) {
+  delete line.headlines;
+  const { items } = line;
+  const added = [];
+  for (const { before, next, width } of joins) {
+    const band = before.font.headline?.(before.script, before.variations);
+    const after = items.indexOf(before);
+    if (!band || after < 0) continue;
+    const unit = before.size / before.font.upem;
+    added.push({
+      after,
+      item: {
+        kind: "rule", headline: true, char: -1, font: before.font, size: before.size, script: before.script, leading: before.leading,
+        x: next.x >= before.x ? next.x - width : next.x + (next.drawnWidth ?? next.width), width, drawnWidth: width,
+        bottom: band.bottom * unit, top: band.top * unit, ascent: band.top * unit, descent: 0, isSpace: false,
+        ...(before.baselineShift ? { baselineShift: before.baselineShift } : {}),
+      },
+    });
+  }
+  if (added.length > 0) insertAfter(line, added.sort((a, b) => a.after - b.after));
 }
 
 // A word a kashida breaks the ligature of (ligature, see kashidaItems), its
@@ -3081,6 +3220,8 @@ function describe(line, solution, style) {
   const kashidas = { total: 0, flexible: false, drawn: [] };
   const gapsOf = () => ({ sum: 0, count: 0, flexible: false });
   const ems = { word: gapsOf(), mixed: gapsOf(), cjk: gapsOf() };
+  ems.cluster = ems.word; // Thai Distributed's gaps inside words count as word gaps
+  const headlines = { ...gapsOf(), drawn: [] };
   let aki = 0;
   line.expansions.forEach((e, i) => {
     const width = solution.widths[i];
@@ -3104,6 +3245,11 @@ function describe(line, solution, style) {
       kashidas.flexible ||= flexible(e);
     } else if (e.kind === "aki") {
       aki -= e.em > 0 ? width / e.em : 0;
+    } else if (e.kind === "headline") {
+      if (width > 0.01) headlines.drawn.push({ after: e.after, width });
+      headlines.sum += e.em > 0 ? width / e.em : 0;
+      headlines.count++;
+      headlines.flexible ||= flexible(e);
     } else if (ems[e.kind]) {
       const gaps = ems[e.kind];
       gaps.sum += e.em > 0 ? width / e.em : 0;
@@ -3120,6 +3266,10 @@ function describe(line, solution, style) {
   if (ems.word.flexible) line.meta.wordGap = ems.word.sum / ems.word.count;
   if (ems.mixed.flexible) line.meta.mixedSpace = ems.mixed.sum / ems.mixed.count;
   if (ems.cjk.flexible) line.meta.cjkGap = ems.cjk.sum / ems.cjk.count;
+  // The headline's stretch at its joins, their average in ems; those with a
+  // width, to be drawn (insertHeadlines).
+  if (headlines.flexible) line.meta.headline = headlines.sum / headlines.count;
+  if (headlines.drawn.length > 0) line.headlines = headlines.drawn;
   // Punctuation's aki taken out, in ems in all; how punctuation ending it is
   // set, if not as it is.
   if (aki > 1e-9) line.meta.aki = aki;

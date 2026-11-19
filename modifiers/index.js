@@ -25,6 +25,7 @@ import shiftParagraphEnds from "./shift-paragraph-ends.js";
 import shortLastLineToEnd from "./short-last-line-to-end.js";
 import paragraphDirection from "./paragraph-direction.js";
 import kashida from "./kashida.js";
+import headline from "./headline.js";
 import centerVerse from "./center-verse.js";
 import maxChars from "./max-chars.js";
 import koreanBreaks from "./korean-breaks.js";
@@ -38,7 +39,7 @@ import sizeJustify from "./size-justify.js";
 export default [
   alignLeft, alignRight, alignCenter, justify, semiJustify, softJustify, ragShaper, ragPattern, texJustify, stretchSentenceSpaces,
   alternateJustifiedRag, alternateLeftRightRag, shortLastLineToEnd, centerVerse,
-  kashida, paragraphDirection,
+  kashida, headline, paragraphDirection,
   centerOnWordSpace, centerOnLetter, mesostic,
   relativeIndent, runInParagraphs,
   bindShortWords, avoidRunts, ragNoWordOnAir, maxChars, koreanBreaks, japanese, thaiWordGaps,

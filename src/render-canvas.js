@@ -50,6 +50,12 @@ export function drawCanvas(canvas, result, frame, scale) {
       ctx.stroke();
       return;
     }
+    if (item.kind === "rule") {
+      // A bar: Devanagari's headline across a gap the line stretched.
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      ctx.fillRect(item.x, baseline - item.top, item.drawnWidth ?? item.width, item.top - item.bottom);
+      return;
+    }
     const path = pathOf(item.font, item.gid, item.variations);
     if (!path) return;
     const unit = item.size / item.font.upem;

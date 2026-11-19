@@ -13,7 +13,8 @@ export function render(result, story, frame, overlayMarkup = "") {
   const marks = [];
 
   // Glyph items are drawn from their font's outline; box items (inline
-  // images, drop caps) as an outline of their box until they get content.
+  // images, drop caps) as an outline of their box until they get content;
+  // rule items as a bar from their bottom to their top above the baseline.
   // A placeLine hook's item.baselineShift moves it up (positive) or down,
   // without changing the line.
   const drawItem = (item, lineBaseline) => {
@@ -24,6 +25,11 @@ export function render(result, story, frame, overlayMarkup = "") {
       const [x1, y1] = [item.x + item.width, baseline + item.descent];
       marks.push(`<rect x="${n(x0)}" y="${n(y0)}" width="${n(x1 - x0)}" height="${n(y1 - y0)}" fill="none" stroke="currentColor" stroke-width="0.5"/>`
         + `<path d="M${n(x0)} ${n(y0)}L${n(x1)} ${n(y1)}M${n(x0)} ${n(y1)}L${n(x1)} ${n(y0)}" stroke="currentColor" stroke-width="0.25"/>`);
+      return;
+    }
+    if (item.kind === "rule") {
+      // A bar: Devanagari's headline across a gap the line stretched.
+      marks.push(`<rect x="${n(item.x)}" y="${n(baseline - item.top)}" width="${n(item.drawnWidth ?? item.width)}" height="${n(item.top - item.bottom)}"/>`);
       return;
     }
     // Each set of axis values (a width-axis instance) gets its own paths.

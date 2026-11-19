@@ -28,6 +28,11 @@
 //   the line be tightened to fit it (ぶら下げ).
 // Inside a line, justifying tightens the space around middle dots, then
 // beside brackets and commas, to solid; never a full stop's.
+//
+// Line adjustment (JLReq 3.8.2): Push in first (InDesign's default) never
+// sends a character to the next line when the line can take it by
+// shrinking; Best for the paragraph weighs pushing in and pushing out as
+// the composer weighs any lines.
 export default {
   id: "japanese",
   name: "Japanese",
@@ -61,6 +66,14 @@ export default {
       label: "Punctuation at line end",
     },
     hang: { type: "boolean", default: false, label: "Hang commas and full stops" },
+    adjust: {
+      type: "select", default: "push-in-first",
+      options: [
+        { value: "push-in-first", label: "Push in first" },
+        { value: "cost", label: "Best for the paragraph" },
+      ],
+      label: "Line adjustment",
+    },
   },
 
   languageSettings(ctx, params) {
@@ -68,6 +81,7 @@ export default {
       lineBreak: params.strictness,
       cjk: {
         autospace: params.mixedSpacing, max: params.gapMax, lineHead: params.lineHead, lineEnd: params.lineEnd, hang: params.hang,
+        adjust: params.adjust,
       },
     };
   },

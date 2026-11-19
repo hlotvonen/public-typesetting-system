@@ -13,7 +13,9 @@
 // A Font here is the engine's font: ascender and descender in em, its
 // variation axes, plus what the shaper and renderer need. The engine reads
 // only ascender, descender, axes and covers(text), whether the font has a
-// glyph for each of the text's characters, for fallback fonts.
+// glyph for each of the text's characters, for fallback fonts; and, if the
+// font has them, headline() and headlineEdges(), for where Devanagari's
+// headline may stretch.
 
 import { joiningType } from "./arabic.js";
 
@@ -65,6 +67,8 @@ export function shaperOf(hb) {
     };
 
     const covered = new Map();
+    const headlines = new Map();
+    const edges = new Map();
     return {
       name,
       upem,
@@ -103,7 +107,62 @@ export function shaperOf(hb) {
         }
         return left <= right ? { left, right } : null;
       },
+      // The headline of a script whose letters hang from one (Devanagari's,
+      // Bengali's, Gurmukhi's; HEADLINE_LETTERS): { bottom, top } in font
+      // units, y up, where each of the script's plainest letters (क न म त)
+      // is ink from one side of its advance to the other, all of them. Null
+      // if the font has none of them, or they share no such band.
+      headline(script, variations) {
+        const key = `${script}|${variationKey(variations)}`;
+        if (!headlines.has(key)) headlines.set(key, measureHeadline(script, variations));
+        return headlines.get(key);
+      },
+      // Whether a glyph's ink is on the headline at its left and right edges
+      // (its origin and its advance), so the headline joins the letter before
+      // or after it: { left, right }, both false with no headline. ध is open
+      // on the left.
+      headlineEdges(gid, script, variations) {
+        const key = `${gid}|${script}|${variationKey(variations)}`;
+        if (!edges.has(key)) {
+          const band = this.headline(script, variations);
+          if (!band) edges.set(key, { left: false, right: false });
+          else {
+            const font = instance(variations);
+            const advance = font.glyphHAdvance(gid);
+            const near = upem * EDGE;
+            const ink = inkAlong(font, gid, (band.bottom + band.top) / 2);
+            edges.set(key, {
+              left: ink.some(([a, b]) => a <= near && b > near),
+              right: ink.some(([a, b]) => a < advance - near && b >= advance - near),
+            });
+          }
+        }
+        return edges.get(key);
+      },
     };
+
+    function measureHeadline(script, variations) {
+      const font = instance(variations);
+      const letters = [...(HEADLINE_LETTERS[script] ?? "")].map((char) => hbFont.nominalGlyph(char.codePointAt(0))).filter(Boolean);
+      if (letters.length === 0) return null;
+      const near = upem * EDGE;
+      const across = (gid, y) => {
+        const advance = font.glyphHAdvance(gid);
+        return inkAlong(font, gid, y).some(([a, b]) => a <= near && b >= advance - near);
+      };
+      // Down from the ascender a unit at a time, to the band's top, then on to
+      // its bottom.
+      let top = null;
+      let bottom = null;
+      for (let y = Math.ceil(ascender); y >= 0; y--) {
+        const all = letters.every((gid) => across(gid, y));
+        if (all) {
+          top ??= y;
+          bottom = y;
+        } else if (top !== null) break;
+      }
+      return top === null ? null : { bottom, top };
+    }
   }
 
   // Shapes a segment: text in one font, size, script and direction.
@@ -186,6 +245,78 @@ export function shaperOf(hb) {
 }
 
 const MAX_INSTANCES = 256;
+
+// The plainest letters of each script with a headline, which carry it from
+// one side to the other: its band is where they all do.
+const HEADLINE_LETTERS = { Deva: "कनमत", Beng: "কনমত", Guru: "ਕਨਮਤ" };
+// How near a glyph's edge its ink must reach to be at it, in ems: a
+// headline reaches its edges, or past them (Noto Serif Devanagari's by
+// 0.023 em), and a letter open there ends well short.
+const EDGE = 0.02;
+
+// A glyph's outline as straight edges [x0, y0, x1, y1], its curves cut into
+// eight each, in font units; made once per harfbuzz font and glyph.
+const outlines = new WeakMap();
+function outlineOf(font, gid) {
+  if (!outlines.has(font)) outlines.set(font, new Map());
+  const cache = outlines.get(font);
+  if (cache.has(gid)) return cache.get(gid);
+  const edges = [];
+  let start = null;
+  let x = 0;
+  let y = 0;
+  const to = (x1, y1) => {
+    edges.push([x, y, x1, y1]);
+    [x, y] = [x1, y1];
+  };
+  const close = () => { if (start && (x !== start[0] || y !== start[1])) to(...start); };
+  for (const { type, values: v } of font.glyphToJson(gid)) {
+    if (type === "M") {
+      close();
+      [x, y] = [v[0], v[1]];
+      start = [x, y];
+    } else if (type === "L") to(v[0], v[1]);
+    else if (type === "Q" || type === "C") {
+      const [x0, y0] = [x, y];
+      for (let n = 1; n <= 8; n++) {
+        const t = n / 8;
+        const u = 1 - t;
+        if (type === "Q") to(u * u * x0 + 2 * u * t * v[0] + t * t * v[2], u * u * y0 + 2 * u * t * v[1] + t * t * v[3]);
+        else {
+          to(u * u * u * x0 + 3 * u * u * t * v[0] + 3 * u * t * t * v[2] + t * t * t * v[4],
+            u * u * u * y0 + 3 * u * u * t * v[1] + 3 * u * t * t * v[3] + t * t * t * v[5]);
+        }
+      }
+    } else if (type === "Z") {
+      close();
+      start = null;
+    }
+  }
+  close();
+  cache.set(gid, edges);
+  return edges;
+}
+
+// Where a glyph's ink is along the horizontal line at y (font units): its
+// intervals [from, to], left to right, by the nonzero rule, as it's filled.
+function inkAlong(font, gid, y) {
+  const crossings = [];
+  for (const [x0, y0, x1, y1] of outlineOf(font, gid)) {
+    if ((y0 <= y) === (y1 <= y)) continue;
+    crossings.push([x0 + ((y - y0) / (y1 - y0)) * (x1 - x0), y1 > y0 ? 1 : -1]);
+  }
+  crossings.sort((a, b) => a[0] - b[0]);
+  const ink = [];
+  let winding = 0;
+  let from = 0;
+  for (const [x, direction] of crossings) {
+    const was = winding;
+    winding += direction;
+    if (was === 0 && winding !== 0) from = x;
+    else if (was !== 0 && winding === 0) ink.push([from, x]);
+  }
+  return ink;
+}
 
 function round(value) {
   return Math.round(value * 10) / 10;
