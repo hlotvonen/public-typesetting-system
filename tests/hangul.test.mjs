@@ -148,11 +148,12 @@ for (const composer of ["paragraph", "single-line"]) {
     assert.deepEqual(pieces(set(long, composer, { modifiers: { "korean-breaks": keepAll } }), long), ["가나다라", "마바사아", "자차"]);
   });
 
-  test(`${composer}: a long Latin word still overflows`, () => {
+  test(`${composer}: a Latin word too long for a line breaks between letters only as a last resort`, () => {
     const text = "abcdefghij";
     const lines = set(text, composer);
-    assert.deepEqual(pieces(lines, text), [text]);
-    assert.equal(lines[0].meta.overflow, true);
+    assert.deepEqual(pieces(lines, text), ["abcd", "efgh", "ij"]);
+    assert.ok(lines.every((line) => !line.meta.overflow));
+    assert.deepEqual(lines.map((line) => line.break), ["inside", "inside", "end"]);
   });
 }
 

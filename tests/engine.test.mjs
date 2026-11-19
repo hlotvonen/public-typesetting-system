@@ -194,7 +194,7 @@ test("hyphenation: the last word kept whole unless lastWord", () => {
   const text = "aaaa bbbbbbbbbb.";
   const set = (lastWord) => setLines(text, { hyphenate: () => [10], hyphenation: { enabled: true, lastWord } }).map((l) => lineText(text, l));
   assert.ok(set(true).some((line) => line.endsWith("-")), `hyphenated: ${set(true)}`);
-  assert.deepEqual(set(false), ["aaaa", "bbbbbbbbbb."]);
+  assert.ok(set(false).every((line) => !line.endsWith("-")), `not hyphenated: ${set(false)}`);
 });
 
 test("no hyphen break inside a ligature", () => {
@@ -208,8 +208,34 @@ test("the hyphen limit stops a run of hyphenated lines", () => {
   const hyphenate = () => [8, 16, 24, 32];
   const breaks = (limit) => setLines(text, { width: 90, hyphenate, hyphenation: { enabled: true, limit } }).map((l) => l.break);
   assert.deepEqual(breaks(0), ["hyphen", "hyphen", "hyphen", "hyphen", "end"]);
-  assert.deepEqual(breaks(2), ["hyphen", "hyphen", "end"]);
+  // Then the word, too long for a line, breaks without a hyphen.
+  assert.deepEqual(breaks(2).slice(0, 3), ["hyphen", "hyphen", "inside"]);
 });
+
+for (const composer of ["single-line", "paragraph"]) {
+  test(`${composer}: a word too long for its line breaks between clusters, as a last resort`, () => {
+    // The URL is 300 wide: it starts its own line, and fills each it's on.
+    const text = "see example.com/a/very/long/path.";
+    const lines = setLines(text, { composer });
+    const pieces = lines.map((line) => lineText(text, line));
+    assert.equal(pieces.join(""), text.replace(" ", ""));
+    assert.equal(pieces[0], "see");
+    assert.ok(lines.every((line) => !line.meta.overflow));
+    assert.ok(lines.slice(1, -1).every((line) => line.break === "inside" && line.items.length === 10), pieces.join("|"));
+    // Not before the full stop, which isn't left alone on the last line.
+    assert.notEqual(pieces.at(-1), ".");
+  });
+
+  test(`${composer}: last-resort breaks keep a ligature, and joining letters, whole`, () => {
+    // 12 a's, the 6th joined to the 5th: the first line ends before it.
+    const ligated = setLines("aaaaaaaaaaaa", { composer, width: 50, shape: shapeWith(new Set([5])) });
+    assert.deepEqual(ligated.map((line) => line.items.map((item) => item.char)[0]), [0, 4, 9]);
+    // Arabic letters join: the word overflows rather than break.
+    const arabic = setLines("كتابكتابكتاب", { composer, width: 50 });
+    assert.equal(arabic.length, 1);
+    assert.equal(arabic[0].meta.overflow, true);
+  });
+}
 
 test("a break penalty of 10000 forbids the break unless nothing else fits", () => {
   // "a b cc dd": without Bind short words the first line ends at "b".

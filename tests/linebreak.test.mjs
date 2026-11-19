@@ -129,16 +129,20 @@ for (const composer of ["paragraph", "single-line"]) {
     assert.ok(starts.every((c) => !"」。ァ".includes(c)), starts.join(""));
     assert.ok(lines.slice(0, -1).some((line) => line.break === "char"));
     // Normal lets small kana start a line.
-    const normal = pieces(set("ンァァァ", composer, { width: 20, lineBreak: "normal" }), "ンァァァ");
-    assert.deepEqual(normal, ["ンァ", "ァァ"]);
-    const strict = pieces(set("ンァァァ", composer, { width: 20 }), "ンァァァ");
-    assert.deepEqual(strict, ["ンァァァ"]);
+    const normal = pieces(set("あいンァ", composer, { width: 30, lineBreak: "normal" }), "あいンァ");
+    assert.deepEqual(normal, ["あいン", "ァ"]);
+    const strict = pieces(set("あいンァ", composer, { width: 30 }), "あいンァ");
+    assert.deepEqual(strict, ["あい", "ンァ"]);
+    // A run too long for a line breaks anyway, as a last resort: inside.
+    const run = set("ンァァァ", composer, { width: 20 });
+    assert.deepEqual(pieces(run, "ンァァァ"), ["ンァ", "ァァ"]);
+    assert.equal(run[0].break, "inside");
   });
 
   test(`${composer}: the Japanese modifier sets the strictness, over the paragraph's`, () => {
-    const text = "ンァァァ";
-    assert.deepEqual(pieces(set(text, composer, { width: 20, japanese: { strictness: "normal" } }), text), ["ンァ", "ァァ"]);
-    assert.deepEqual(pieces(set(text, composer, { width: 20, lineBreak: "normal", japanese: {} }), text), [text]);
+    const text = "あいンァ";
+    assert.deepEqual(pieces(set(text, composer, { width: 30, japanese: { strictness: "normal" } }), text), ["あいン", "ァ"]);
+    assert.deepEqual(pieces(set(text, composer, { width: 30, lineBreak: "normal", japanese: {} }), text), ["あい", "ンァ"]);
   });
 
   test(`${composer}: a quarter em between kanji or kana and Latin letters or digits, not at spaces or full width ones`, () => {
@@ -331,9 +335,11 @@ for (const composer of ["paragraph", "single-line"]) {
 }
 
 test("without options.lineBreaks, nothing changes: no break after a slash", () => {
+  // aa/bb is 50 wide: it breaks only as a last resort, as far in as fits.
   const text = "aa/bb cc";
-  const frame = createFrame(0, 0, 30, 1000);
+  const frame = createFrame(0, 0, 40, 1000);
   const style = { font, fontSize: 10, leading: 12, composer: "single-line", modifiers: [] };
   const lines = compose({ paragraphs: [{ text, style }] }, frame, { shape }).lines;
-  assert.deepEqual(pieces(lines, text), ["aa/bb ", "cc"]);
+  assert.deepEqual(pieces(lines, text), ["aa/b", "b cc"]);
+  assert.equal(lines[0].break, "inside");
 });

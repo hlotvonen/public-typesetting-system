@@ -336,10 +336,11 @@ export function compose(story, frame, options) {
     // Kashida points, even with the paragraph's kashida off, as a modifier
     // may turn it on (the Kashida modifier).
     const breaksKey = `${shapeKey}|${cache.id(hyphenate)}|${JSON.stringify(style.hyphenation)}|${cache.id(lineBreaks)}|${style.lineBreak}`;
-    const { candidates: breaks, insideBreaks, kashidaAt, gapAt } = cache.remember(`breaks|${breaksKey}`, () => {
+    const { candidates: breaks, insideBreaks, lastResort, kashidaAt, gapAt } = cache.remember(`breaks|${breaksKey}`, () => {
       const breaks = breakCandidates(paragraph, items, runs, info.scripts, style, shapeText, hyphenate, lineBreaks);
       return {
         candidates: breaks.candidates, insideBreaks: breaks.inside, kashidaAt: kashidaItems(info.text, items, shapeText),
+        lastResort: lastResortBreaks(info.text, items, breaks.candidates, breaks.inside),
         gapAt: gapItems(paragraph.text, items, breaks.candidates),
       };
     });
@@ -913,7 +914,15 @@ export function compose(story, frame, options) {
         }
         return { ends: within, guess: guessIndex(within, widthOf, width) };
       };
-      return { ends, guess, evaluate, inside };
+      // The breaks between any two clusters of the line's first word, for
+      // when not even part of it fits otherwise (lastResortBreaks).
+      const anywhere = () => {
+        const to = ends[0]?.end ?? i;
+        const within = [];
+        for (let n = firstAfter(lastResort, i); n < lastResort.length && lastResort[n].end < to; n++) within.push(lastResort[n]);
+        return { ends: within, guess: guessIndex(within, widthOf, width) };
+      };
+      return { ends, guess, evaluate, inside, anywhere };
     };
 
     // A tentative line's solution with positions, applied to it.
@@ -947,7 +956,7 @@ export function compose(story, frame, options) {
     // the same spans, while no hook reads a line's number or baseline.
     const rowsAlike = Boolean(fast) && paragraphFrame.uniform === true;
     const composer = {
-      items, candidates, insideBreaks, style, lineFrom, finish, start, stats, rowsAlike, sharing: () => !evaluated.off,
+      items, candidates, insideBreaks, lastResort, style, lineFrom, finish, start, stats, rowsAlike, sharing: () => !evaluated.off,
     };
     const entries = (style.composer === "paragraph" && items.length > 0 && composeParagraph(composer))
       || composeSingleLines(composer);
@@ -1321,11 +1330,20 @@ function longestInside({ inside, evaluate }, k) {
   return longest >= 0 ? evaluate(within.ends[longest]) : null;
 }
 
-// The line when its first word doesn't fit: broken inside the word; if it
-// can't be, the whole word, flagged as overflowing.
+// The line when its first word doesn't fit: broken inside the word, where
+// the script allows (Hangul); failing that, anywhere between its clusters, as
+// InDesign breaks a word wider than its column (lastResortBreaks); if not even
+// its first cluster fits, the whole word, flagged as overflowing.
 function lineWithNoEndFitting(setup) {
   const broken = longestInside(setup, -1);
   if (broken) return broken;
+  const within = setup.anywhere();
+  const longest = within.ends.length === 0 ? -1 : longestFitting(within.ends, (n) => setup.evaluate(within.ends[n]).fits, within.guess);
+  for (let n = longest; n >= 0; n--) {
+    const entry = setup.evaluate(within.ends[n]);
+    if (entry.fits && entry.allowed) return entry;
+  }
+  if (longest >= 0) return setup.evaluate(within.ends[longest]);
   const overflow = setup.evaluate(setup.ends[0]);
   overflow.overflow = true;
   return overflow;
@@ -1342,7 +1360,7 @@ function lineWithNoEndFitting(setup) {
 // again without. Returns the chosen tentative lines, or null to fall back to
 // the single-line composer.
 function composeParagraph(composer, alike = composer.rowsAlike) {
-  const { items, candidates, insideBreaks, style, lineFrom, finish, start: cursor, stats } = composer;
+  const { items, candidates, insideBreaks, lastResort, style, lineFrom, finish, start: cursor, stats } = composer;
   const start = {
     i: 0, lineIndex: 0, lineState: NO_LINE_STATE, hyphens: 0, fitness: 1, cursor,
     demerits: 0, previous: null, entry: null,
@@ -1364,7 +1382,8 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
     return shared.get(key);
   };
 
-  const positions = [0, ...candidates.map((c) => c.end), ...insideBreaks.map((c) => c.end)].sort((a, b) => a - b);
+  const positions = [...new Set([0, ...candidates.map((c) => c.end), ...insideBreaks.map((c) => c.end), ...lastResort.map((c) => c.end)])]
+    .sort((a, b) => a - b);
   for (const position of positions) {
     if (position === items.length) break;
     // A hook read a line's number or baseline: rows aren't alike after all.
@@ -2085,6 +2104,27 @@ function breaksInsideWords(text, items) {
       breaks.push({ end: j, kind: "inside", char: item.char, penalty: 0, pre: [] });
     }
   });
+  return breaks;
+}
+
+// Where a word may break as a last resort, when not even part of it fits on
+// a line otherwise (lineWithNoEndFitting), in order: between any two
+// clusters of visible glyphs, kind "inside", as InDesign's breaks inside a
+// word are: not before a mark, a joiner or a variation selector, nor after
+// a joiner, nor between letters that join (Arabic), and not where there's a
+// break already; nor before closing punctuation (a full stop, a closing
+// bracket or quote), nor after an opening bracket or quote, so none is left
+// on its own.
+function lastResortBreaks(text, items, candidates, inside) {
+  const taken = new Set([...candidates, ...inside].map((c) => c.end));
+  const breaks = [];
+  for (let j = 1; j < items.length; j++) {
+    const [a, b] = [items[j - 1], items[j]];
+    if (a.kind !== "glyph" || b.kind !== "glyph" || a.isSpace || b.isSpace || !(b.char > a.char) || taken.has(j)) continue;
+    if (/[\p{M}\p{Pe}\p{Pf}\p{Po}\u200C\u200D\uFE00-\uFE0F\uDC00-\uDFFF]/u.test(text[b.char]) || /[\p{Ps}\p{Pi}\u200C\u200D]/u.test(text[b.char - 1])) continue;
+    if (isJoiningScript(a.script) && isJoiningScript(b.script)) continue;
+    breaks.push({ end: j, kind: "inside", char: b.char, penalty: 0, pre: [] });
+  }
   return breaks;
 }
 
