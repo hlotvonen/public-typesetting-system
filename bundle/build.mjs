@@ -3,14 +3,17 @@
 //   bundle/entry.js, src/engine.js, …  the modules, as in this repo, for
 //                         bundlers and Node. They import nothing from
 //                         outside PTS: harfbuzzjs (and bidi-js, for mixed
-//                         directions) are the user's to import and pass in,
-//                         and peer dependencies of the package
+//                         directions, and @cto.af/linebreak, for line
+//                         breaks by UAX #14) are the user's to import and
+//                         pass in, and peer dependencies of the package
 //   pts.mjs            the script version, everything in one file:
-//                         harfbuzzjs (its wasm inside, as a data: URL) and
-//                         bidi-js too, with loadFont, shape and bidi made
-//                         with them (entry-full.js)
+//                         harfbuzzjs (its wasm inside, as a data: URL),
+//                         bidi-js and @cto.af/linebreak too, with loadFont,
+//                         shape, bidi and lineBreaks made with them
+//                         (entry-full.js)
 //   pts-core.mjs       the script version, PTS's own code only, as the
-//                         package's entry.js: bring harfbuzzjs and bidi-js
+//                         package's entry.js: bring harfbuzzjs, bidi-js and
+//                         @cto.af/linebreak
 //
 // None of them has hyphenation patterns or fonts in it. README.md is the
 // package's guide. Publish with: npm publish dist
@@ -109,8 +112,11 @@ async function buildPackage(outdir) {
     jsdelivr: "pts.mjs",
     unpkg: "pts.mjs",
     // The versions tested with, and later ones.
-    peerDependencies: { harfbuzzjs: `^${installed("harfbuzzjs")}`, "bidi-js": `^${installed("bidi-js")}` },
-    peerDependenciesMeta: { "bidi-js": { optional: true } },
+    peerDependencies: {
+      harfbuzzjs: `^${installed("harfbuzzjs")}`, "bidi-js": `^${installed("bidi-js")}`,
+      "@cto.af/linebreak": `^${installed("@cto.af/linebreak")}`,
+    },
+    peerDependenciesMeta: { "bidi-js": { optional: true }, "@cto.af/linebreak": { optional: true } },
   }, null, 2)}\n`);
 }
 
@@ -137,7 +143,12 @@ export async function build({ outdir, targets = ["package", "core", "full"], log
       ...common, logLevel, minify: true,
       entryPoints: ["bundle/entry-full.js"],
       outfile: `${outdir}/pts.mjs`,
-      banner: comment(PTS, licence("harfbuzzjs", "node_modules/harfbuzzjs/LICENSE"), licence("bidi-js", "node_modules/bidi-js/LICENSE.txt")),
+      banner: comment(
+        PTS, licence("harfbuzzjs", "node_modules/harfbuzzjs/LICENSE"), licence("bidi-js", "node_modules/bidi-js/LICENSE.txt"),
+        licence("@cto.af/linebreak", "node_modules/@cto.af/linebreak/LICENSE"),
+        // Its package has no licence file, only "MIT" in package.json.
+        "@cto.af/unicode-trie-runtime\n\nMIT, by Devon Govett and contributors.",
+      ),
       // harfbuzzjs's loader imports "module" only when run in Node.
       external: ["module"],
       plugins: [builtInModules, wasmInside],

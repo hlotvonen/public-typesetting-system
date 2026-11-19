@@ -16,6 +16,12 @@
 //                                // right-to-left script is set right to left
 //                                // and everything else in the paragraph's
 //                                // direction, with no reordering
+//   lineBreaks: { breaks },      // optional, linebreak.js: where lines may
+//                                // break (UAX #14, words in Thai and its
+//                                // neighbours), at style.lineBreak's
+//                                // strictness; without it, after spaces,
+//                                // tabs and dashes between words, and
+//                                // between Hangul syllables if a word must
 //   modifiers: { [id]: Modifier },
 //   fast: true,                  // optional: false evaluates every line on
 //                                // the general path (fast.js)
@@ -35,7 +41,7 @@
 // }
 
 import { findExpansions, solve } from "./solver.js";
-import { directionOf, isJoiningScript, isRtlScript, scriptRuns } from "./scripts.js";
+import { cjkClassAt, directionOf, isJoiningScript, isRtlScript, isUnspacedScript, scriptRuns } from "./scripts.js";
 import { kashidaPoints } from "./arabic.js";
 import { fastLines } from "./fast.js";
 import { eachNaturalCenter } from "../modifiers/util.js";
@@ -56,6 +62,32 @@ export const DEFAULT_WIDTH_AXIS = { enabled: false };
 // Kashida, Arabic's lengthened joins (arabic.js): off unless enabled; max is
 // how far one may stretch, in ems of its letter's size. One per word at most.
 export const DEFAULT_KASHIDA = { enabled: false, max: 1 };
+
+// Gaps between words in a script written without spaces between them (Thai,
+// Lao, Khmer, Myanmar), where options.lineBreaks finds the words: nothing at
+// first, stretching up to max ems of the letter's size after word spaces
+// have. A justified line with no word spaces stretches them further.
+export const DEFAULT_WORD_GAP = { max: 0.25 };
+
+// Chinese and Japanese (JLReq 3.2.6, 3.8): autospace puts a quarter em
+// between a kanji or kana and a Latin letter or digit beside it, as CSS's
+// text-autospace and InDesign's Japanese composer do, shrinking to an eighth
+// and stretching to a half (MIXED_SPACE); max is how far the gap between two
+// kanji or kana may stretch, in ems, after word spaces and those.
+//
+// Punctuation's own space (aki, from the font's halt feature: a bracket's
+// half em beside its ink) at a line's edges (JLReq 3.1.5, 3.1.9):
+// - lineHead, an opening bracket starting a line: "solid" (its aki dropped,
+//   JIS X 4051's), "half" (kept) or "first-half" (kept on the paragraph's
+//   first line only, as novels set dialogue);
+// - lineEnd, a closing bracket, comma, full stop or middle dot ending a line:
+//   "jlreq" (its aki kept, or all of it dropped when the line won't fit
+//   otherwise) or "jis" (JIS X 4051's: full stops keep theirs, the others are
+//   set solid);
+// - hang: a comma or full stop may hang past the line's end when the line
+//   won't fit with it set solid (ぶら下げ).
+export const DEFAULT_CJK = { autospace: true, max: 0.25, lineHead: "solid", lineEnd: "jlreq", hang: false };
+const MIXED_SPACE = { min: 1 / 8, desired: 1 / 4, max: 1 / 2 };
 
 // Indents, in points, as InDesign's: left and right come off every line's
 // span, firstLine more off the first line's left (it may be negative).
@@ -85,8 +117,17 @@ export const DEFAULT_TAB_INTERVAL = 36;
 // spaces first, then letter spacing, then the width axis, glyph scaling last.
 // Kashida comes before word spaces, as in InDesign's Arabic justification;
 // it's below 0 so an expansion a modifier makes without a priority (0) stays
-// with the word spaces.
-export const PRIORITY = { kashida: -1, space: 0, letter: 1, width: 2, scale: 3 };
+// with the word spaces. Gaps between words written without spaces (Thai) come
+// right after word spaces, before letter spacing; so do Japanese–Western
+// spacing and then the gaps between kanji and kana, JLReq's order (3.8.4).
+// Punctuation's aki only shrinks, the space around middle dots first, then
+// beside brackets and commas, then Japanese–Western spacing (3.8.3).
+export const PRIORITY = {
+  kashida: -1, space: 0, word: 0.5, akiDot: 0.52, aki: 0.55, mixed: 0.6, cjk: 0.7, letter: 1, width: 2, scale: 3,
+};
+
+// What a modifier's languageSettings hook may set, for its language.
+const LANGUAGE_SETTINGS = ["lineBreak", "cjk", "wordGap"];
 
 // Hyphenation settings, like InDesign's: words of at least minWord letters,
 // at least minBefore letters before the hyphen and minAfter after it, at most
@@ -154,7 +195,7 @@ const EPSILON = 1e-6;
 const NO_LINE_STATE = Object.freeze({});
 
 export function compose(story, frame, options) {
-  const { shape, hyphenate, bidi = null, modifiers = {} } = options;
+  const { shape, hyphenate, bidi = null, lineBreaks = null, modifiers = {} } = options;
   const stats = options.stats ?? null;
   if (stats) for (const key of ["evaluated", "fast", "copied", "nodes", "built", "cached", "reused", "moved"]) stats[key] ??= 0;
   const cache = cacheOf(options.cache, stats);
@@ -192,6 +233,20 @@ export function compose(story, frame, options) {
         directed = true;
       }
     });
+    // A language's settings (LANGUAGE_SETTINGS): the paragraph's, unless a
+    // modifier's languageSettings hook says otherwise, the earliest that does,
+    // setting by setting.
+    const settings = {};
+    callEach(stack, "languageSettings", (hook, params) => {
+      const value = hook({ paragraphIndex, text: paragraph.text, style: paragraph.style, state }, params);
+      for (const key of LANGUAGE_SETTINGS) {
+        const given = value?.[key];
+        if (given === undefined || given === null) continue;
+        if (typeof given === "object") settings[key] = { ...given, ...settings[key] };
+        else settings[key] ??= given;
+      }
+    });
+    const lineBreak = ["strict", "normal"].includes(settings.lineBreak) ? settings.lineBreak : paragraph.style.lineBreak;
     // The text's bidi levels and script runs.
     const textKey = `${cache.id(bidi)}|${asked}|${paragraph.text}`;
     const { bidiLevels, scripts } = cache.remember(`text|${textKey}`, () => ({
@@ -214,11 +269,14 @@ export function compose(story, frame, options) {
       tolerance: 200,
       ...paragraph.style,
       direction,
+      lineBreak,
       wordSpacing: { ...DEFAULT_WORD_SPACING, ...paragraph.style.wordSpacing },
       letterSpacing: { ...DEFAULT_LETTER_SPACING, ...paragraph.style.letterSpacing },
       glyphScaling: { ...DEFAULT_GLYPH_SCALING, ...paragraph.style.glyphScaling },
       widthAxis: widthAxisOf(paragraph.style),
       kashida: { ...DEFAULT_KASHIDA, ...paragraph.style.kashida },
+      wordGap: { ...DEFAULT_WORD_GAP, ...paragraph.style.wordGap, ...settings.wordGap },
+      cjk: { ...DEFAULT_CJK, ...paragraph.style.cjk, ...settings.cjk },
       hyphenation: { ...DEFAULT_HYPHENATION, ...paragraph.style.hyphenation },
       indents: rtl ? { ...indents, left: indents.right, right: indents.left } : indents,
     };
@@ -265,7 +323,7 @@ export function compose(story, frame, options) {
       runs.map((run, r) => `${run.start},${run.end},${cache.id(run.font)},${run.fontSize},${run.leading},${givenRuns[r].leading}`).join(";"),
       JSON.stringify(paragraph.objects ?? []),
     ].join("|");
-    const items = cache.remember(`items|${shapeKey}`, () => shapeRuns(paragraph, info, runs, style, shape, givenRuns));
+    const items = cache.remember(`items|${shapeKey}`, () => markAki(shapeRuns(paragraph, info, runs, style, shape, givenRuns), paragraph.text, shape, style.language));
     const spaceWidth = spaceWidthsOf(usesLetterSpacing(style), runs, shapeText);
     // Its tab stops, from the frame's edge (the mirrored frame's, right to
     // left), in order; past them, left stops every tabInterval.
@@ -277,12 +335,17 @@ export function compose(story, frame, options) {
     } : null;
     // Kashida points, even with the paragraph's kashida off, as a modifier
     // may turn it on (the Kashida modifier).
-    const breaksKey = `${shapeKey}|${cache.id(hyphenate)}|${JSON.stringify(style.hyphenation)}`;
-    const { candidates, insideBreaks, kashidaAt } = cache.remember(`breaks|${breaksKey}`, () => ({
-      candidates: breakCandidates(paragraph, items, runs, info.scripts, style, shapeText, hyphenate),
-      insideBreaks: breaksInsideWords(paragraph.text, items),
-      kashidaAt: kashidaItems(info.text, items, shapeText),
-    }));
+    const breaksKey = `${shapeKey}|${cache.id(hyphenate)}|${JSON.stringify(style.hyphenation)}|${cache.id(lineBreaks)}|${style.lineBreak}`;
+    const { candidates: breaks, insideBreaks, kashidaAt, gapAt } = cache.remember(`breaks|${breaksKey}`, () => {
+      const breaks = breakCandidates(paragraph, items, runs, info.scripts, style, shapeText, hyphenate, lineBreaks);
+      return {
+        candidates: breaks.candidates, insideBreaks: breaks.inside, kashidaAt: kashidaItems(info.text, items, shapeText),
+        gapAt: gapItems(paragraph.text, items, breaks.candidates),
+      };
+    });
+    // With punctuation ending a line, a candidate for each way it may end
+    // (endWays): keeping its aki, dropping it, hanging.
+    const candidates = cache.remember(`ends|${breaksKey}|${JSON.stringify(style.cjk)}`, () => endWays(breaks, items, style.cjk));
     // The candidates at forced line breaks, by their index in candidates.
     const forced = candidates.flatMap((c, n) => (c.kind === "line-end" ? [n] : []));
     // The tatweel a kashida is drawn with, in an item's font and size.
@@ -324,7 +387,7 @@ export function compose(story, frame, options) {
     const narrows = stack.some(({ modifier }) => modifier.lineSpan);
     // Natural widths for the width search: what the spacing settings make
     // of the items.
-    const spacing = ["wordSpacing", "letterSpacing", "glyphScaling", "kashida"].map((key) => JSON.stringify(style[key])).join("|");
+    const spacing = ["wordSpacing", "letterSpacing", "glyphScaling", "kashida", "wordGap", "cjk"].map((key) => JSON.stringify(style[key])).join("|");
     const widths = cache.remember(`widths|${breaksKey}|${spacing}`, () => naturalWidths(items, style, spaceWidth));
 
     // The stack's glue, a space at a time (plan-performance.md 5.8). Its ctx
@@ -457,9 +520,11 @@ export function compose(story, frame, options) {
         ...(usesLetterSpacing(style) ? letterSpaces(items, style, spaceWidth, []) : []),
         ...(usesGlyphExpansions(style) ? glyphExpansions(items, style) : []),
         ...kashidas(items, 0, 0, items.length, kashidaAt, style),
+        ...gaps(items, 0, 0, items.length, gapAt, style),
       ],
       glue: (e, isLastLine) => glued(e, e.held === undefined ? items[e.after + 1].char : -1, isLastLine),
       sameLast: () => !readsLast,
+      headTrim: (first, i) => headTrimOf(items[first], i, style.cjk),
       // A hyphen's expansions: its letter gap after the line's last item,
       // and its glyph's, with the width it holds.
       tailOf: ({ end, pre }) => {
@@ -766,7 +831,7 @@ export function compose(story, frame, options) {
         noReads();
         const sums = fast && lead.items.length === 0 && !(lead.space > 0) ? fast.lineSums(i, candidate, isLastLine) : null;
         const measured = sums && measureLine(sums, ctx, setup, candidate);
-        const make = () => makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight, kashidaAt, tabs);
+        const make = () => makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight, kashidaAt, gapAt, tabs);
         let line = null;
         let solution = null;
         let fits;
@@ -790,13 +855,14 @@ export function compose(story, frame, options) {
         callEach(stack, "breakPenalty", (hook, params) => {
           penalty += hook(candidate, ctx, params) ?? 0;
         });
+        const edgeOk = endsAsAllowed(candidate.edge, measured ? sums.natural : line.naturalWidth, span.x1 - span.x0);
         const entry = {
           i, line, ctx, lineState, lineIndex, slot, setup, solution,
           cost: measured ? measured.cost : solution.cost.total,
           glue: measured ? measured.glue : solution.cost.glue,
           fitness: measured ? measured.fitness : solution.fitness,
           dropped: measured ? measured.dropped : solution.dropped.length > 0,
-          fits, allowed: penalty < FORBIDDEN, penalty, candidate, next: null,
+          fits, allowed: penalty < FORBIDDEN && edgeOk, penalty, candidate, next: null,
           height: measured ?? { ascent: line.ascent, leading: line.leading }, fast: Boolean(measured),
         };
         if (line && (sharing || shifts)) settle(line, "baseline", reads);
@@ -890,7 +956,7 @@ export function compose(story, frame, options) {
     // solver.
     const build = (entry) => {
       const { i, candidate, slot, setup, penalty, ctx } = entry;
-      const line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, setup.span, style, spaceWidth, setup.lead, endHeight, kashidaAt, tabs);
+      const line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, setup.span, style, spaceWidth, setup.lead, endHeight, kashidaAt, gapAt, tabs);
       ownItems(line);
       noReads();
       const { solution } = evaluateBuilt(line, ctx, candidate, slot.baseline, true);
@@ -1765,6 +1831,8 @@ function shapeSpan({ text, scripts, levels, direction }, start, end, runStyle, s
       script,
       language: style.language,
       context: { text, start: from },
+      // Consecutive CJK punctuation set solid as the font says (JLReq 3.1.4).
+      features: ["chws"],
     };
     for (const item of shapeAt(segment, style, shape, withAxis)) items.push({ ...item, char: item.char + from, script });
   };
@@ -1885,13 +1953,21 @@ function usesGlyphExpansions({ glyphScaling: { min, desired, max }, widthAxis })
   return min !== 1 || desired !== 1 || max !== 1 || widthAxis !== null;
 }
 
-// Where lines may end, in order: after each space, after a forced line
-// break, after a tab, after a dash
-// between two words ("precisely—having", "well-known"), at each hyphenation point the
-// paragraph's settings allow, and at the paragraph end. Each candidate is
-// { end, kind, char, penalty, pre }: the line takes the items before end, then
-// pre (the hyphen); char is where the next line starts in the text.
-function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyphenate) {
+// Where lines may end, in order. Each candidate is { end, kind, char,
+// penalty, pre }: the line takes the items before end, then pre (the
+// hyphen); char is where the next line starts in the text. Returns them and
+// the breaks inside words (kind "inside"), which a line takes only when it
+// must (breaksInsideWords).
+//
+// Without lineBreaks: after each space, after a forced line break, after a
+// tab, after a dash between two words ("precisely—having", "well-known"),
+// at each hyphenation point the paragraph's settings allow, and at the
+// paragraph end. With it (UAX #14, linebreak.js): where it says, after a
+// forced line break, at hyphenation points it doesn't already break at, and
+// at the end; kinds by what's before the break: "space", "tab", "hyphen"
+// (a soft hyphen, which gets a hyphen as a hyphenation point does), "dash",
+// else "char" (between ideographs, after a slash, between Thai words).
+function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyphenate, lineBreaks) {
   const { text } = paragraph;
   const charAt = (end) => (end < items.length ? items[end].char : text.length);
   const candidates = [];
@@ -1902,7 +1978,7 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
     if (index + 1 >= items.length) return;
     if (item.kind === "line-end") {
       candidates.push({ end: index + 1, kind: "line-end", char: charAt(index + 1), penalty: 0, pre: [] });
-    } else if (item.isSpace && items[index + 1].kind !== "line-end") {
+    } else if (!lineBreaks && item.isSpace && items[index + 1].kind !== "line-end") {
       candidates.push({ end: index + 1, kind: "space", char: charAt(index + 1), penalty: 0, pre: [] });
     }
   });
@@ -1914,32 +1990,63 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
     if (j > 0 && item.char !== items[j - 1].char && !items[j - 1].isSpace) itemAt.set(item.char, j);
   });
 
-  // After a tab (UAX #14's class BA), unless a space or another tab follows,
-  // which the line takes too.
-  items.forEach((item, j) => {
-    if (j > 0 && items[j - 1].kind === "tab" && !item.isSpace && item.kind !== "tab") {
-      candidates.push({ end: j, kind: "tab", char: item.char, penalty: 0, pre: [] });
-    }
-  });
+  const settings = style.hyphenation;
+  // The hyphen is shaped on its own, in the run of the letter before it, so
+  // it isn't kerned to that letter.
+  const hyphens = new Map();
+  const hyphenIn = (run) => {
+    if (!hyphens.has(run)) hyphens.set(run, { ...shapeText("-", run)[0], char: -1 });
+    return hyphens.get(run);
+  };
+  const runAt = (k) => runs.find((r) => r.start < k && k <= r.end);
+  // The slider doesn't forbid a hyphen, nor allow a forbidden one.
+  const hyphenPenalty = settings.penalty >= FORBIDDEN ? settings.penalty
+    : Math.min(settings.penalty * hyphenFactor(settings.weight), FORBIDDEN - 1);
 
-  for (const match of text.matchAll(/(?<=[\p{L}\p{N}])[-‐–—](?=[\p{L}\p{N}])/gu)) {
-    const k = match.index + 1;
-    const j = itemAt.get(k);
-    if (j !== undefined) candidates.push({ end: j, kind: "dash", char: k, penalty: 0, pre: [] });
+  let inside;
+  if (lineBreaks) {
+    inside = [];
+    // Where each item starts, after a space too.
+    const startAt = new Map();
+    items.forEach((item, j) => {
+      if (j > 0 && item.char !== items[j - 1].char && !startAt.has(item.char)) startAt.set(item.char, j);
+    });
+    for (const { at, inside: fallback } of lineBreaks.breaks(text, { strictness: style.lineBreak, language: style.language })) {
+      const j = startAt.get(at);
+      if (j === undefined) continue;
+      const before = items[j - 1];
+      if (before.kind === "line-end" || items[j].kind === "line-end") continue;
+      if (fallback) {
+        if (before.kind === "glyph" && items[j].kind === "glyph") inside.push({ end: j, kind: "inside", char: at, penalty: 0, pre: [] });
+        continue;
+      }
+      const kind = before.isSpace ? "space" : before.kind === "tab" ? "tab"
+        : text[at - 1] === SOFT_HYPHEN ? "hyphen" : /\p{Pd}/u.test(text[at - 1]) ? "dash" : "char";
+      candidates.push(kind === "hyphen"
+        ? { end: j, kind, char: at, penalty: hyphenPenalty, pre: [hyphenIn(runAt(at))] }
+        : { end: j, kind, char: at, penalty: 0, pre: [] });
+    }
+  } else {
+    inside = breaksInsideWords(text, items);
+    // After a tab (UAX #14's class BA), unless a space or another tab
+    // follows, which the line takes too.
+    items.forEach((item, j) => {
+      if (j > 0 && items[j - 1].kind === "tab" && !item.isSpace && item.kind !== "tab") {
+        candidates.push({ end: j, kind: "tab", char: item.char, penalty: 0, pre: [] });
+      }
+    });
+
+    for (const match of text.matchAll(/(?<=[\p{L}\p{N}])[-‐–—](?=[\p{L}\p{N}])/gu)) {
+      const k = match.index + 1;
+      const j = itemAt.get(k);
+      if (j !== undefined) candidates.push({ end: j, kind: "dash", char: k, penalty: 0, pre: [] });
+    }
   }
 
-  const settings = style.hyphenation;
   if (settings.enabled && hyphenate) {
-    // The hyphen is shaped on its own, in the run of the letter before it, so
-    // it isn't kerned to that letter.
-    const hyphens = new Map();
-    const hyphenIn = (run) => {
-      if (!hyphens.has(run)) hyphens.set(run, { ...shapeText("-", run)[0], char: -1 });
-      return hyphens.get(run);
-    };
-    // The slider doesn't forbid a hyphen, nor allow a forbidden one.
-    const penalty = settings.penalty >= FORBIDDEN ? settings.penalty
-      : Math.min(settings.penalty * hyphenFactor(settings.weight), FORBIDDEN - 1);
+    const penalty = hyphenPenalty;
+    // Where UAX #14 already breaks, a hyphenation point adds nothing.
+    const taken = new Set(lineBreaks ? candidates.map((c) => c.end) : []);
     // Where the last word starts, if it may not hyphenate.
     let lastWord = text.length;
     if (!settings.lastWord) {
@@ -1951,15 +2058,16 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
     const joined = (k) => isJoiningScript(scripts.find((r) => r.start < k && k <= r.end)?.script);
     for (const k of hyphenate(text)) {
       const j = itemAt.get(k);
-      if (j === undefined || k > lastWord || joined(k) || !hyphenAllowed(text, k, settings)) continue;
-      const run = runs.find((r) => r.start < k && k <= r.end);
-      candidates.push({ end: j, kind: "hyphen", char: k, penalty, pre: [hyphenIn(run)] });
+      if (j === undefined || taken.has(j) || k > lastWord || joined(k) || !hyphenAllowed(text, k, settings)) continue;
+      candidates.push({ end: j, kind: "hyphen", char: k, penalty, pre: [hyphenIn(runAt(k))] });
     }
   }
 
   candidates.push({ end: items.length, kind: "end", char: text.length, penalty: 0, pre: [] });
-  return candidates.sort((a, b) => a.end - b.end);
+  return { candidates: candidates.sort((a, b) => a.end - b.end), inside };
 }
+
+const SOFT_HYPHEN = "­";
 
 const HANGUL = /\p{Script=Hangul}/u;
 
@@ -1996,12 +2104,22 @@ function hyphenAllowed(text, k, { minWord, minBefore, minAfter, capitalized }) {
 // ending it (line.tail of them).
 // The line's height is its items' (an empty line takes endHeight, the
 // paragraph end's): their greatest ascent, descent and leading.
-function makeLine(paragraph, items, start, candidate, baseline, span, style, spaceWidth, lead, endHeight, kashidaAt, tabs) {
+function makeLine(paragraph, items, start, candidate, baseline, span, style, spaceWidth, lead, endHeight, kashidaAt, gapAt, tabs) {
   const atEnd = lead.atEnd && lead.items.length > 0;
   const leadLength = atEnd ? 0 : lead.items.length;
   const lineItems = [...(atEnd ? [] : lead.items), ...items.slice(start, candidate.end), ...candidate.pre];
   let tailAt = lineItems.length;
   while (tailAt > 0 && lineItems[tailAt - 1].isSpace) tailAt--;
+  // Punctuation's aki dropped at the line's edges: its item narrower, an
+  // opening bracket's ink moved back to where the item starts.
+  if (lead.items.length === 0 && !(lead.space > 0)) {
+    let first = 0;
+    while (first < tailAt && lineItems[first].isSpace) first++;
+    const head = first < tailAt ? headTrimOf(lineItems[first], start, style.cjk) : 0;
+    if (head > 0) lineItems[first] = { ...lineItems[first], width: lineItems[first].width - head, dx: (lineItems[first].dx ?? 0) - head };
+    const trim = candidate.pre.length === 0 ? candidate.edge?.trim ?? 0 : 0;
+    if (trim > 0 && tailAt > 0) lineItems[tailAt - 1] = { ...lineItems[tailAt - 1], width: lineItems[tailAt - 1].width - trim };
+  }
   if (atEnd) lineItems.splice(tailAt, 0, ...lead.items);
   const indent = !(lead.space > 0 || lead.items.length > 0) ? []
     : [{ after: atEnd ? tailAt - 1 : leadLength - 1, count: 0, kind: "indent", natural: lead.space, shrink: 0, stretch: 0 }];
@@ -2013,6 +2131,7 @@ function makeLine(paragraph, items, start, candidate, baseline, span, style, spa
     ...(usesLetterSpacing(style) ? letterSpaces(lineItems, style, spaceWidth, fixedGaps) : []),
     ...(usesGlyphExpansions(style) ? glyphExpansions(lineItems, style) : []),
     ...kashidas(lineItems, leadLength, start, Math.min(candidate.end, start + tailAt - leadLength), kashidaAt, style),
+    ...gaps(lineItems, leadLength, start, Math.min(candidate.end, start + tailAt - leadLength), gapAt, style),
   ];
   const ascent = lineItems.length ? Math.max(...lineItems.map((item) => item.ascent)) : endHeight.ascent;
   const descent = lineItems.length ? Math.max(...lineItems.map((item) => item.descent)) : endHeight.descent;
@@ -2041,6 +2160,8 @@ function makeLine(paragraph, items, start, candidate, baseline, span, style, spa
     penalty: 0,
     fitness: 1,
     meta: {},
+    // How punctuation ending it is set: "keep", "drop" or "hang" (endWays).
+    edge: candidate.edge?.kind ?? null,
   };
   if (tabbed) {
     line.tabs = tabs;
@@ -2198,6 +2319,176 @@ function kashidas(items, leadLength, start, end, kashidaAt, style) {
     }
   }
   return expansions;
+}
+
+// A gap before each item gapAt names (by its index in the paragraph's
+// items) that's on the line, not at its start, of the kind it names:
+// - "word": between two words of a script written without spaces (Thai).
+//   Nothing at first, stretching up to the style's wordGap.max ems of the
+//   letter after it.
+// - "mixed": between a kanji or kana and a Latin letter or digit, with the
+//   style's cjk.autospace: MIXED_SPACE's ems of the kanji or kana.
+// - "cjk": between two kanji or kana. Nothing at first, stretching up to the
+//   style's cjk.max ems of the letter after it.
+// And "aki" (akiSpace) beside punctuation with aki.
+function gaps(items, leadLength, start, end, gapAt, style) {
+  const expansions = [];
+  for (let k = leadLength + 1; k < leadLength + end - start; k++) {
+    const kind = gapAt.get(start + k - leadLength);
+    if (kind === "word" || kind === "cjk") {
+      const em = items[k].size;
+      const max = kind === "word" ? style.wordGap.max : style.cjk.max;
+      expansions.push({
+        after: k - 1, count: 0, kind, natural: 0, shrink: 0, stretch: 0, priority: PRIORITY[kind], em,
+        limits: { shrink: 0, stretch: max * em },
+      });
+    } else if (kind && style.cjk.autospace) {
+      const em = items[kind === "mixed-before" ? k - 1 : k].size;
+      const { min, desired, max } = MIXED_SPACE;
+      expansions.push({
+        after: k - 1, count: 0, kind: "mixed", natural: desired * em, shrink: 0, stretch: 0, priority: PRIORITY.mixed, em,
+        limits: { shrink: (desired - min) * em, stretch: (max - desired) * em },
+      });
+    }
+    // Punctuation's aki on either side of the gap: the one after the item
+    // before it (not a full stop's, which parts sentences: JLReq 3.8.3), the
+    // one before the item after it.
+    const before = items[k - 1].aki;
+    if (before && before.after > 0 && before.cls !== "stop") expansions.push(akiSpace(k - 1, before.after, before.cls, items[k - 1].size));
+    const after = items[k].aki;
+    if (after && after.before > 0) expansions.push(akiSpace(k - 1, after.before, after.cls, items[k].size));
+  }
+  return expansions;
+}
+
+// Punctuation's aki in the gap after item k: none at first, shrinking by up
+// to the aki, the ink of the punctuation beside it moving into it.
+function akiSpace(k, aki, cls, em) {
+  return {
+    after: k, count: 0, kind: "aki", natural: 0, shrink: 0, stretch: 0, priority: cls === "dot" ? PRIORITY.akiDot : PRIORITY.aki, em,
+    limits: { shrink: aki, stretch: 0 },
+  };
+}
+
+// JLReq's classes of punctuation with aki (3.9): opening brackets (cl-01),
+// closing brackets (cl-02), middle dots (cl-05), full stops (cl-06) and
+// commas (cl-07), by a character. Others (? and !, cl-04) have none.
+function punctuationClass(char) {
+  if ("。．｡".includes(char)) return "stop";
+  if ("、，､".includes(char)) return "comma";
+  if ("・：；･".includes(char)) return "dot";
+  if (/[\p{Ps}\p{Pi}]/u.test(char)) return "open";
+  if (/[\p{Pe}\p{Pf}]/u.test(char)) return "close";
+  return null;
+}
+
+// Gives each item that is punctuation with aki item.aki: { before, after,
+// cls }, the space beside its ink in its advance, before and after it,
+// which the font's halt feature takes out: the item shaped on its own with
+// halt, its width less, its ink moved back by the aki before it. Shaped in
+// context, with chws, the font may have taken some out already: a full stop
+// before a closing bracket has none.
+function markAki(items, text, shape, language) {
+  const halted = new Map();
+  for (const item of items) {
+    if (item.kind !== "glyph" || item.char < 0) continue;
+    const char = text[item.char];
+    const cls = punctuationClass(char);
+    if (!cls) continue;
+    const key = [char, item.size, JSON.stringify(item.variations ?? null)].join("|");
+    if (!halted.has(item.font)) halted.set(item.font, new Map());
+    const byFont = halted.get(item.font);
+    if (!byFont.has(key)) {
+      const shaped = shape({ text: char, style: { font: item.font, fontSize: item.size }, language, features: ["halt"] }, item.variations ?? undefined);
+      byFont.set(key, shaped.length === 1 ? shaped[0] : null);
+    }
+    const half = byFont.get(key);
+    if (!half || half.gid !== item.gid || half.width >= item.width - EPSILON) continue;
+    const before = Math.max((item.dx ?? 0) - (half.dx ?? 0), 0);
+    const after = Math.max(item.width - half.width - before, 0);
+    if (before > EPSILON || after > EPSILON) item.aki = { before, after, cls };
+  }
+  return items;
+}
+
+// How much of an opening bracket's aki is dropped when it starts a line
+// from item i (0: the paragraph's first): the style's cjk.lineHead.
+function headTrimOf(item, i, cjk) {
+  if (item?.aki?.cls !== "open" || !(item.aki.before > 0)) return 0;
+  if (cjk.lineHead === "half" || (cjk.lineHead === "first-half" && i === 0)) return 0;
+  return item.aki.before;
+}
+
+// The candidates, each whose line would end with punctuation with aki after
+// it (not before a hyphen) made one for each way it may be set there, by the
+// style's cjk: keeping its aki, dropping it ("drop", by edge.trim) or, a
+// comma or full stop with cjk.hang, hanging past the line's end (all of its
+// width trimmed). In each, edge: { kind, trim, wider, narrowest }: wider is
+// how much wider the next wider way is (null for the widest). The narrowest
+// comes first, so lines that fit come before those that don't, as the
+// composers expect. Only one is allowed for a line (endsAsAllowed).
+function endWays(candidates, items, cjk) {
+  if (!items.some((item) => item.aki)) return candidates;
+  const out = [];
+  for (const candidate of candidates) {
+    let last = candidate.end - 1;
+    while (last >= 0 && items[last].isSpace) last--;
+    const item = items[last];
+    const aki = candidate.pre.length === 0 && item?.aki;
+    if (!aki || aki.cls === "open") {
+      out.push(candidate);
+      continue;
+    }
+    const ways = []; // widest first
+    const keeps = cjk.lineEnd === "jis" ? aki.cls === "stop" : true;
+    const drops = cjk.lineEnd === "jis" ? aki.cls !== "stop" : aki.after > 0;
+    if (keeps) ways.push({ kind: "keep", trim: 0 });
+    if (drops && aki.after > 0) ways.push({ kind: "drop", trim: aki.after });
+    if (cjk.hang && (aki.cls === "comma" || aki.cls === "stop") && item.width > 0) ways.push({ kind: "hang", trim: item.width });
+    if (ways.length === 0) ways.push({ kind: "keep", trim: 0 });
+    const made = ways.map((way, k) => ({
+      ...candidate,
+      edge: { ...way, wider: k === 0 ? null : way.trim - ways[k - 1].trim, narrowest: k === ways.length - 1 },
+    }));
+    out.push(...made.reverse());
+  }
+  return out;
+}
+
+// Whether a line ending in one of endWays' ways may end so, natural wide
+// in a span width wide: the widest way that fits at its natural width, or
+// the narrowest if none does (it shrinks).
+function endsAsAllowed(edge, natural, width) {
+  if (!edge) return true;
+  if (!edge.narrowest && natural > width + EPSILON) return false;
+  if (edge.wider !== null && natural + edge.wider <= width + EPSILON) return false;
+  return true;
+}
+
+// The paragraph's gaps that aren't spaces, by the index of the item after
+// each: "word" where a line may break (kind "char", from options.lineBreaks)
+// between two glyphs in a script written without spaces; "cjk" between two
+// kanji or kana; "mixed-before" between a kanji or kana and a Latin letter or
+// digit after it, "mixed-after" the other way round.
+function gapItems(text, items, candidates) {
+  const at = new Map();
+  for (const { end, kind } of candidates) {
+    const [a, b] = [items[end - 1], items[end]];
+    if (kind === "char" && b && a.kind === "glyph" && b.kind === "glyph" && isUnspacedScript(a.script) && isUnspacedScript(b.script)) at.set(end, "word");
+  }
+  if (!/[\p{scx=Hani}\p{scx=Hira}\p{scx=Kana}]/u.test(text)) return at;
+  for (let k = 1; k < items.length; k++) {
+    const [a, b] = [items[k - 1], items[k]];
+    if (a.kind !== "glyph" || b.kind !== "glyph" || !(b.char > a.char) || at.has(k)) continue;
+    // The character just before b's, which ends a's cluster.
+    const last = b.char - (b.char >= 2 && /[\uDC00-\uDFFF]/.test(text[b.char - 1]) ? 2 : 1);
+    const before = cjkClassAt(text, last);
+    const after = cjkClassAt(text, b.char);
+    if (before === "cjk" && after === "cjk") at.set(k, "cjk");
+    else if (before === "cjk" && after === "western") at.set(k, "mixed-before");
+    else if (before === "western" && after === "cjk") at.set(k, "mixed-after");
+  }
+  return at;
 }
 
 // The paragraph's kashidas, by the index of the item each goes before (or
@@ -2743,11 +3034,14 @@ function describe(line, solution, style) {
   const average = (values) => values.reduce((sum, v) => sum + v, 0) / values.length;
   // Word spaces' widths over their natural widths at 100%; letter spacing's
   // average, in its units; kashidas with a width, to be drawn
-  // (insertKashidas), and their total. In one pass, in the expansions' order.
+  // (insertKashidas), and their total; gaps' averages, in ems. In one pass, in the expansions' order.
   const desired = style.wordSpacing.desired;
   const words = { width: 0, natural: 0, flexible: false };
   const letters = { sum: 0, count: 0, shown: false };
   const kashidas = { total: 0, flexible: false, drawn: [] };
+  const gapsOf = () => ({ sum: 0, count: 0, flexible: false });
+  const ems = { word: gapsOf(), mixed: gapsOf(), cjk: gapsOf() };
+  let aki = 0;
   line.expansions.forEach((e, i) => {
     const width = solution.widths[i];
     if (e.kind === "space" || e.kind === "sentence") {
@@ -2768,12 +3062,28 @@ function describe(line, solution, style) {
       else if (tatweel > 0.01 && e.count === 0) kashidas.drawn.push({ after: e.after, width: tatweel });
       kashidas.total += tatweel;
       kashidas.flexible ||= flexible(e);
+    } else if (e.kind === "aki") {
+      aki -= e.em > 0 ? width / e.em : 0;
+    } else if (ems[e.kind]) {
+      const gaps = ems[e.kind];
+      gaps.sum += e.em > 0 ? width / e.em : 0;
+      gaps.count++;
+      gaps.flexible ||= flexible(e) || e.natural !== 0;
     }
   });
   if (words.flexible) line.meta.wordSpace = words.width / words.natural;
   if (letters.shown) line.meta.letterSpace = letters.sum / letters.count;
   if (kashidas.drawn.length > 0) line.kashidas = kashidas.drawn;
   if (kashidas.flexible) line.meta.kashida = kashidas.total;
+  // Gaps between words written without spaces (Thai), Japanese–Western
+  // spacing and gaps between kanji and kana: their averages, in ems.
+  if (ems.word.flexible) line.meta.wordGap = ems.word.sum / ems.word.count;
+  if (ems.mixed.flexible) line.meta.mixedSpace = ems.mixed.sum / ems.mixed.count;
+  if (ems.cjk.flexible) line.meta.cjkGap = ems.cjk.sum / ems.cjk.count;
+  // Punctuation's aki taken out, in ems in all; how punctuation ending it is
+  // set, if not as it is.
+  if (aki > 1e-9) line.meta.aki = aki;
+  if (line.edge === "drop" || line.edge === "hang") line.meta.lineEnd = line.edge;
   if (scales.length > 0 && scales.some((scale) => Math.abs(scale - 1) > 1e-4)) line.meta.glyphScale = average(scales);
   if (axisValues.length > 0) line.meta.wdth = average(axisValues);
   if (solution.dropped.length > 0) {

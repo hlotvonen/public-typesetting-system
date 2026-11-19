@@ -1,4 +1,4 @@
-import { applyLimits, isWordSpace } from "./util.js";
+import { applyLimits, overstretches } from "./util.js";
 
 // Justifies with everything the paragraph's justification settings allow, in
 // their order: word spaces, letter spacing, the width axis, glyph scaling.
@@ -8,6 +8,11 @@ import { applyLimits, isWordSpace } from "./util.js";
 // The line is pinned at both ends. The last line isn't pinned, so it follows
 // align (Center, Alternate left–right rag), flush left by default, unless Last line too
 // is on: then it's justified as the others.
+//
+// Thai (and Lao, Khmer, Myanmar) widens the gaps between its words after its
+// word spaces, which it has few of; Chinese and Japanese widen the spacing
+// between kanji or kana and Latin, then the gaps between kanji and kana.
+// Those gaps stretch further with the spaces.
 //
 // Arabic lengthens joins with kashida before its word spaces stretch, if the
 // paragraph's justification settings turn it on (InDesign's Naskh methods,
@@ -21,7 +26,7 @@ export default {
 
   glue(space) {
     applyLimits(space);
-    if (isWordSpace(space)) space.overstretch = true;
+    if (overstretches(space)) space.overstretch = true;
   },
 
   pins(line, ctx, params) {

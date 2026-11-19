@@ -78,11 +78,11 @@ test("the package's modifiers are the ones its users' modifiers import as public
   assert.equal(builds.package.builtInModules["util.js"].applyLimits, util.applyLimits);
 });
 
-test("the demo imports the harfbuzzjs and bidi-js installed here, at the package's peer versions", () => {
+test("the demo imports the harfbuzzjs, bidi-js and @cto.af/linebreak installed here, at the package's peer versions", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(outdir, "package.json"), "utf8"));
   const devDependencies = JSON.parse(read("package.json")).devDependencies;
   for (const file of ["demo/demo-worker.js"]) {
-    const urls = [...read(file).toString().matchAll(/https:\/\/cdn\.jsdelivr\.net\/npm\/([^@/"]+)@([^/"]+)\//g)];
+    const urls = [...read(file).toString().matchAll(/https:\/\/cdn\.jsdelivr\.net\/npm\/((?:@[^/"]+\/)?[^@/"]+)@([^/"]+)\//g)];
     assert.ok(urls.length > 0, file);
     for (const [url, name, version] of urls) {
       assert.equal(version, devDependencies[name], `${file}: ${url}`);

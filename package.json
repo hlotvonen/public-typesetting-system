@@ -13,6 +13,7 @@
     "bench": "node bench/compose.mjs"
   },
   "devDependencies": {
+    "@cto.af/linebreak": "5.0.0",
     "bidi-js": "1.0.3",
     "esbuild": "0.24.2",
     "harfbuzzjs": "1.6.3"

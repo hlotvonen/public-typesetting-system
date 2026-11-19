@@ -133,7 +133,8 @@ int main(int argc, char** argv)
 		Ok(ids.size() == 28 && ids[0] == "align-left" && ids[1] == "align-right" && ids[2] == "align-center" && ids[3] == "justify" && ids[4] == "semi-justify" &&
 		   ids[5] == "soft-justify" && ids[6] == "rag-shaper" && ids[7] == "rag-pattern" && ids[12] == "short-last-line-to-end" && ids[13] == "center-verse" && ids[14] == "kashida" &&
 		   ids[15] == "paragraph-direction" && ids[21] == "avoid-runts" && ids[23] == "max-chars" && ids[24] == "korean-breaks" && ids[26] == "size-justify" && ids[27] == "shift-paragraph-ends" &&
-		   std::find(ids.begin(), ids.end(), "run-in-paragraphs") == ids.end(), "ids, without the web's run-in");
+		   std::find(ids.begin(), ids.end(), "run-in-paragraphs") == ids.end() && std::find(ids.begin(), ids.end(), "japanese") == ids.end() &&
+		   std::find(ids.begin(), ids.end(), "thai-word-gaps") == ids.end(), "ids, without the web's run-in, Japanese and Thai word gaps");
 	});
 
 	Test("justify, semi justify and center set lines as the C++ ones do", []

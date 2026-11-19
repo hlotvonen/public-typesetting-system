@@ -2,7 +2,7 @@
 // item 10 wide, spaces 5. Lines break at spaces; a word too long for a line of
 // its own breaks between syllables.
 
-import { test } from "node:test";
+import { test as testOf } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as hb from "harfbuzzjs";
@@ -12,6 +12,8 @@ import { SAMPLES } from "../demo/samples.js";
 import justify from "../modifiers/justify.js";
 import koreanBreaks from "../modifiers/korean-breaks.js";
 import avoidRunts from "../modifiers/avoid-runts.js";
+import * as linebreak from "@cto.af/linebreak";
+import { lineBreaksOf } from "../src/linebreak.js";
 
 const font ={ ascender: 0.8, descender: -0.2, upem: 1000 };
 const graphemes = new Intl.Segmenter("ko", { granularity: "grapheme" });
@@ -24,18 +26,25 @@ function shape({ text }) {
   }));
 }
 
+const lineBreaks = lineBreaksOf(linebreak);
+// Each case is set with the engine's own breaks and with UAX #14's
+// (options.lineBreaks), which must agree on Korean.
+let breaking = null;
+
 function set(text, composer, { width = 40, modifiers = {}, ...more } = {}) {
   const style = {
     font, fontSize: 10, leading: 12, composer, ...more,
     modifiers: Object.keys(modifiers).map((id) => ({ id, enabled: true, params: {} })),
   };
   const frame = createFrame(0, 0, width, 1000);
-  return compose({ paragraphs: [{ text, style }] }, frame, { checkFast: true, shape, modifiers }).lines;
+  return compose({ paragraphs: [{ text, style }] }, frame, { checkFast: true, shape, modifiers, lineBreaks: breaking }).lines;
 }
 
 // Each line's text, up to where the next line starts.
 const pieces = (lines, text) => lines.map((line, k) => text.slice(line.items[0].char, lines[k + 1]?.items[0].char ?? text.length));
 
+for (const [label, given] of [["", null], ["UAX #14, ", lineBreaks]]) {
+const test = (name, run) => testOf(`${label}${name}`, () => { breaking = given; try { run(); } finally { breaking = null; } });
 for (const composer of ["paragraph", "single-line"]) {
   test(`${composer}: words that fit break at spaces only`, () => {
     const text = "가나 다라 마바 사아";
@@ -157,8 +166,9 @@ test("the paragraph composer may stretch a line rather than break a word, for th
   assert.deepEqual(pieces(set(text, "paragraph", { width: 100, modifiers }), text),
     ["바다 나마 자카 ", "타다사사 바하차 사다", "마라 카타파라,"]);
 });
+}
 
-test("the bundled Korean font sets the sample, composed or decomposed, at any weight", () => {
+testOf("the bundled Korean font sets the sample, composed or decomposed, at any weight", () => {
   const real = shaperOf(hb);
   const korean = real.loadFont(fs.readFileSync(new URL(`../${SAMPLES.korean.font}`, import.meta.url)), "Noto Serif KR");
   assert.deepEqual([korean.axes.wght.min, korean.axes.wght.max], [200, 900]);

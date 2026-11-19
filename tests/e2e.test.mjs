@@ -18,6 +18,8 @@ import { createHyphenator } from "../src/hyphenator.js";
 import modifierList from "../modifiers/index.js";
 import { ARABIC_WITH_NUMBERS, SAMPLES } from "../demo/samples.js";
 import { bidiOf } from "../src/bidi.js";
+import * as linebreak from "@cto.af/linebreak";
+import { lineBreaksOf } from "../src/linebreak.js";
 
 const { loadFont, shape } = shaperOf(hb);
 const bidi = bidiOf(bidiFactory());
@@ -192,6 +194,111 @@ test("mixed: the paragraphs' directions, Arabic in the fallback font, the Englis
   assert.ok(lines.some((line) => line.meta.reordered));
 });
 
+// Line breaks by UAX #14 (options.lineBreaks), as the demo sets them: each
+// sample in its font, justified, the English hyphenated too, and Korean with
+// its modifiers.
+const lineBreaks = lineBreaksOf(linebreak);
+const notoKR = loadFont(read(SAMPLES.korean.font), "Noto Serif KR");
+const notoThai = loadFont(read(SAMPLES.thai.font), "Noto Serif Thai");
+const notoJP = loadFont(read(SAMPLES.japanese.font), "Noto Serif JP");
+const uaxCases = {
+  "english, justify": [[M("justify")], { font: garamond, text: SAMPLES.english.text }],
+  "english, hyphenation + justify": [[M("justify")], { font: garamond, hyphenation: { enabled: true }, text: SAMPLES.english.text }],
+  "verse": [[M("align-center")], { font: garamond, text: SAMPLES.verse.text }],
+  "arabic, justify + kashida": [[M("justify")], { font: naskh, direction: "rtl", language: "ar", kashida: { enabled: true, max: 1 }, text: SAMPLES.arabic.text }],
+  "mixed, fallback + justify": [[M("justify")], { font: garamond, fallbackFonts: [naskh], direction: "auto", text: MIXED_TEXT }],
+  "arabic with numbers + justify": [[M("justify")], { font: naskh, direction: "rtl", text: ARABIC_WITH_NUMBERS, width: 150 }],
+  "korean, justify": [[M("justify")], { font: notoKR, language: "ko", text: SAMPLES.korean.text }],
+  "korean, line breaks (korean) + avoid runts + justify": [[M("justify"), M("korean-breaks"), M("avoid-runts")], { font: notoKR, language: "ko", text: SAMPLES.korean.text }],
+};
+
+// Thai and Japanese, which break only at spaces without UAX #14, so aren't
+// compared below.
+const thaiCases = {
+  "thai": [[], { font: notoThai, language: "th", text: SAMPLES.thai.text }],
+  "thai, justify": [[M("justify")], { font: notoThai, language: "th", text: SAMPLES.thai.text }],
+  "thai, semi": [[M("semi-justify")], { font: notoThai, language: "th", text: SAMPLES.thai.text, wordSpacing: { min: 0.8, desired: 1, max: 1.5 } }],
+  "japanese": [[], { font: notoJP, language: "ja", text: SAMPLES.japanese.text }],
+  "japanese, justify": [[M("justify")], { font: notoJP, language: "ja", text: SAMPLES.japanese.text }],
+  "japanese, japanese normal + justify": [[M("justify"), M("japanese", { strictness: "normal" })], { font: notoJP, language: "ja", text: SAMPLES.japanese.text }],
+  "japanese, japanese hang + half em on first lines + jis + justify": [
+    [M("justify"), M("japanese", { hang: true, lineHead: "first-half", lineEnd: "jis" })], { font: notoJP, language: "ja", text: SAMPLES.japanese.text },
+  ],
+};
+
+for (const composer of ["single-line", "paragraph"]) {
+  for (const [name, [modifiers, { text, width = 200, ...style }]] of Object.entries({ ...uaxCases, ...thaiCases })) {
+    const key = `uax14, ${composer}: ${name}`;
+    test(key, () => {
+      const paragraphStyle = { fontSize: 12, leading: 18, composer, modifiers, ...style };
+      const story = { paragraphs: text.split("\n").map((t) => ({ text: t, style: paragraphStyle })) };
+      const { lines } = compose(story, createFrame(24, 24, width, 2000), { checkFast: true, shape, hyphenate, bidi, lineBreaks, modifiers: registry });
+      checkLines(key, lines);
+      const snapshot = lines.map(describe);
+      written[key] = snapshot;
+      if (!update && stored[key]) assert.deepEqual(snapshot, stored[key], `${key}: lines differ from the snapshot`);
+    });
+  }
+}
+
+test("thai: Noto Serif Thai has every glyph; justified lines widen the gaps between words, and every one is set", () => {
+  const style = { font: notoThai, fontSize: 12, leading: 18, language: "th", composer: "paragraph", modifiers: [M("justify")] };
+  const story = { paragraphs: SAMPLES.thai.text.split("\n").map((t) => ({ text: t, style })) };
+  const { lines } = compose(story, createFrame(24, 24, 200, 2000), { checkFast: true, shape, lineBreaks, modifiers: registry });
+  assert.ok(lines.every((line) => line.items.every((item) => item.gid !== 0)), "no missing glyphs");
+  assert.ok(lines.filter((line) => line.break === "char").length > lines.length / 2, "most lines end between words");
+  assert.ok(lines.some((line) => line.meta.wordGap > 0));
+  assert.ok(lines.every((line) => !line.meta.dropped));
+});
+
+test("japanese: Noto Serif JP has every glyph; justified lines keep kinsoku, and every one is set", () => {
+  const style = { font: notoJP, fontSize: 12, leading: 18, language: "ja", composer: "paragraph", modifiers: [M("justify")] };
+  const text = SAMPLES.japanese.text;
+  const story = { paragraphs: text.split("\n").map((t) => ({ text: t, style })) };
+  const { lines } = compose(story, createFrame(24, 24, 200, 2000), { checkFast: true, shape, lineBreaks, modifiers: registry });
+  assert.ok(lines.every((line) => line.items.every((item) => item.gid !== 0)), "no missing glyphs");
+  const paragraphs = text.split("\n");
+  for (const line of lines) {
+    const first = paragraphs[line.paragraph][line.items[0].char];
+    const last = paragraphs[line.paragraph][line.items.at(-1).char];
+    assert.ok(!"、。」）ーぁぃぅぇぉっゃゅょァィゥェォッャュョ".includes(first), `a line starts with ${first}`);
+    assert.ok(!"「（".includes(last), `a line ends with ${last}`);
+  }
+  assert.ok(lines.some((line) => line.meta.mixedSpace > 0), "Japanese–Western spacing");
+  assert.ok(lines.some((line) => line.meta.cjkGap > 0), "gaps between kanji and kana");
+  assert.ok(lines.some((line) => line.meta.aki > 0), "punctuation's aki tightened");
+  assert.ok(lines.some((line) => line.meta.lineEnd === "drop"), "a comma or full stop at a line's end set solid");
+  assert.ok(lines.every((line) => !line.meta.dropped));
+  // Every justified line's last item ends at the span's end: punctuation
+  // keeping its aki there has it inside its advance.
+  for (const line of lines.filter((l, k) => lines[k + 1]?.paragraph === l.paragraph)) {
+    const last = line.items.filter((item) => !item.isSpace).at(-1);
+    const gap = line.span.x1 - (last.x + last.width);
+    assert.ok(Math.abs(gap) < 0.01, `line ${line.start} ends ${gap} short`);
+  }
+});
+
+// Where UAX #14 breaks as the engine's own rules do, the lines are the same.
+// It differs on the samples only where uaxDiffers says, by how many lines:
+// the engine's own rules break "(د-3)" after its hyphen, leaving "3)" to
+// start a line; UAX #14 keeps a hyphen with the number after it (LB25).
+const uaxDiffers = { "single-line: mixed, fallback + justify": 2, "paragraph: mixed, fallback + justify": 2 };
+test("uax14: the samples set as without it, but where it breaks elsewhere", () => {
+  const differ = {};
+  for (const composer of ["single-line", "paragraph"]) {
+    for (const [name, [modifiers, { text, width = 200, ...style }]] of Object.entries(uaxCases)) {
+      const story = { paragraphs: text.split("\n").map((t) => ({ text: t, style: { fontSize: 12, leading: 18, composer, modifiers, ...style } })) };
+      const frame = createFrame(24, 24, width, 2000);
+      const ends = (options) => compose(story, frame, { shape, hyphenate, bidi, modifiers: registry, ...options }).lines.map((line) => `${line.paragraph}:${line.end}`);
+      const own = ends({});
+      const uax = ends({ lineBreaks });
+      const changed = uax.filter((end) => !own.includes(end)).length;
+      if (changed > 0) differ[`${composer}: ${name}`] = changed;
+    }
+  }
+  assert.deepEqual(differ, uaxDiffers);
+});
+
 // No line leaves its span and no glyphs overlap. A right-to-left line is
 // checked mirrored around its span, where it runs from x0 like any other; a
 // line bidi reordered, by its items left to right as set.
@@ -209,10 +316,12 @@ function checkLines(key, lines) {
     if (visible.length === 0 || line.meta.overflow) continue;
     assert.ok(start(line.items[0]) >= line.span.x0 - 0.01, `${key}: line ${line.start} starts before its span`);
     assert.ok(right(visible.at(-1)) <= line.span.x1 + 0.01, `${key}: line ${line.start} ends after its span`);
-    // Negative letter spacing may tighten letters up to its shrink.
-    const tightening = new Map(line.expansions
-      .filter((e) => e.kind === "letter")
-      .map((e) => [e.after, Math.max(e.shrink - e.natural, 0)]));
+    // Negative letter spacing may tighten letters up to its shrink, and
+    // punctuation's aki (Japanese) up to its own, its ink inside its advance.
+    const tightening = new Map();
+    for (const e of line.expansions) {
+      if (e.kind === "letter" || e.kind === "aki") tightening.set(e.after, (tightening.get(e.after) ?? 0) + Math.max(e.shrink - e.natural, 0));
+    }
     line.items.forEach((item, k) => {
       const before = line.items[k - 1];
       if (k === 0 || before.isSpace) return;

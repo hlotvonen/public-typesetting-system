@@ -19,10 +19,12 @@
 
 import * as hb from "https://cdn.jsdelivr.net/npm/harfbuzzjs@1.6.3/dist/index.mjs";
 import bidiFactory from "https://cdn.jsdelivr.net/npm/bidi-js@1.0.3/dist/bidi.mjs";
+import * as linebreak from "https://cdn.jsdelivr.net/npm/@cto.af/linebreak@5.0.0/+esm";
 import { compose, createFrame } from "../src/engine.js";
 import { shaperOf } from "../src/shaper.js";
 import { createHyphenator } from "../src/hyphenator.js";
 import { bidiOf } from "../src/bidi.js";
+import { lineBreaksOf } from "../src/linebreak.js";
 import { render } from "../src/render.js";
 import { drawCanvas } from "../src/render-canvas.js";
 import { overlays } from "./overlays.js";
@@ -31,11 +33,12 @@ import { loadModifierFiles } from "../src/modifier-files.js";
 
 const { loadFont, shape } = shaperOf(hb);
 const bidi = bidiOf(bidiFactory());
+const lineBreaks = lineBreaksOf(linebreak);
 
 const PATTERNS = "hyphenation/hyph-en-us.pat.txt";
 const EXCEPTIONS = "hyphenation/hyph-en-us.hyp.txt";
 // The bundled fonts, for text the chosen font has no glyphs for.
-const FALLBACKS = ["fonts/EBGaramond.ttf", "fonts/NotoNaskhArabic-wght.ttf", "fonts/NotoSerifKR-wght.ttf"];
+const FALLBACKS = ["fonts/EBGaramond.ttf", "fonts/NotoNaskhArabic-wght.ttf", "fonts/NotoSerifKR-wght.ttf", "fonts/NotoSerifThai-wdth-wght.ttf", "fonts/NotoSerifJP-wght.ttf"];
 // CSS pixels a point.
 const PX = 96 / 72;
 
@@ -120,7 +123,7 @@ function composeAndDraw({ paragraphs, style, frame: frameOptions, overlays: show
   const t0 = performance.now();
   let result;
   try {
-    result = compose(story, frame, { shape, hyphenate, bidi, modifiers: registry, cache });
+    result = compose(story, frame, { shape, hyphenate, bidi, lineBreaks, modifiers: registry, cache });
   } catch (error) {
     postMessage({ type: "error", message: error.message });
     console.error(error);

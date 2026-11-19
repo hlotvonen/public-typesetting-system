@@ -28,6 +28,8 @@ import kashida from "./kashida.js";
 import centerVerse from "./center-verse.js";
 import maxChars from "./max-chars.js";
 import koreanBreaks from "./korean-breaks.js";
+import japanese from "./japanese.js";
+import thaiWordGaps from "./thai-word-gaps.js";
 import sizeJustify from "./size-justify.js";
 
 // Grouped by what they do: alignment and justification; what justifying may
@@ -39,7 +41,7 @@ export default [
   kashida, paragraphDirection,
   centerOnWordSpace, centerOnLetter, mesostic,
   relativeIndent, runInParagraphs,
-  bindShortWords, avoidRunts, ragNoWordOnAir, maxChars, koreanBreaks,
+  bindShortWords, avoidRunts, ragNoWordOnAir, maxChars, koreanBreaks, japanese, thaiWordGaps,
   cascadingWordSizes, sizeJustify,
   shiftParagraphEnds,
 ];

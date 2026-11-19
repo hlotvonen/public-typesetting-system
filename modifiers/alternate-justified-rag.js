@@ -1,4 +1,4 @@
-import { applyLimits, isWordSpace } from "./util.js";
+import { applyLimits, overstretches } from "./util.js";
 
 // Odd lines (1st, 3rd, …) justified, even lines left ragged.
 // The last line of a paragraph isn't justified.
@@ -19,7 +19,7 @@ export default {
   // Every line's spaces as Justify's.
   glue(space) {
     applyLimits(space);
-    if (isWordSpace(space)) space.overstretch = true;
+    if (overstretches(space)) space.overstretch = true;
   },
 
   // A justified line's ends at the span's. A ragged one has no pins, so it

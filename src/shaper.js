@@ -25,6 +25,13 @@ const SPACE = /[ \u2000-\u2006\u2008-\u200A\u205F\u3000]/;
 const NO_GLYPH_NEEDED = /[\p{Z}\p{Cc}\p{Cf}\uFFFC]/u;
 
 export function shaperOf(hb) {
+  // harfbuzzjs's Feature for a tag ("chws"), made once.
+  const features = new Map();
+  const featureOf = (tag) => {
+    if (!features.has(tag)) features.set(tag, hb.Feature.fromString(tag));
+    return features.get(tag);
+  };
+
   // A font from an OpenType or TrueType file's bytes; name, for menus
   // and error messages.
   function loadFont(data, name) {
@@ -109,6 +116,7 @@ export function shaperOf(hb) {
   //   context,    // optional { text, start }: the text the segment is part of
   //               // and where it starts in it, so letters join across the
   //               // segment's ends (Arabic split by a font or size change)
+  //   features,   // optional: OpenType features to turn on, e.g. ["chws"]
   // }
   // variations: axis values to shape at, e.g. { wdth: 80 }; the font's
   // defaults if left out.
@@ -125,7 +133,7 @@ export function shaperOf(hb) {
   // spans the join (a ligature, a contextual form, cursive attachment), so a
   // kashida there would break what the font made.
   function shape(segment, variations) {
-    const { text, style: { font, fontSize }, direction, script, language, context } = segment;
+    const { text, style: { font, fontSize }, direction, script, language, context, features } = segment;
     const buffer = new hb.Buffer();
     const offset = context ? context.start : 0;
     // UTF-16, so clusters are indices into the text given.
@@ -136,7 +144,7 @@ export function shaperOf(hb) {
     if (language) buffer.setLanguage(language);
     buffer.guessSegmentProperties(); // whatever wasn't set
     buffer.setFlags(hb.BufferFlag.PRODUCE_SAFE_TO_INSERT_TATWEEL);
-    hb.shape(font.instance(variations), buffer);
+    hb.shape(font.instance(variations), buffer, (features ?? []).map((tag) => featureOf(tag)));
 
     let infos = buffer.getGlyphInfos();
     let positions = buffer.getGlyphPositions();

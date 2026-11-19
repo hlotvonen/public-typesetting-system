@@ -4,13 +4,14 @@ By Heikki Lotvonen.
 
 A paragraph composer for the web: it breaks text into lines and places them, the way InDesign's composers do, except that every step can be changed by *modifiers*: small JavaScript objects that decide how spaces stretch, where lines may break and how each line is aligned. It's the engine of the PTS plug-in for InDesign, and the same modifier files work in both.
 
-It shapes text with [HarfBuzz](https://github.com/harfbuzz/harfbuzzjs) and, for mixed left-to-right and right-to-left text, uses [bidi-js](https://github.com/lojjic/bidi-js). PTS doesn't import either one itself: you import them and pass them in, from wherever you like.
+It shapes text with [HarfBuzz](https://github.com/harfbuzz/harfbuzzjs); for mixed left-to-right and right-to-left text it uses [bidi-js](https://github.com/lojjic/bidi-js), and for line breaks in scripts without spaces [@cto.af/linebreak](https://github.com/cto-af/linebreak). PTS doesn't import any of them itself: you import them and pass them in, from wherever you like.
 
 ## With npm
 
 ```sh
 npm install public-typesetting-system harfbuzzjs
 npm install bidi-js   # only for mixed directions in a paragraph (Arabic or Hebrew with Latin, say)
+npm install @cto.af/linebreak   # only for line breaks by UAX #14 (Chinese, Japanese, Thai…)
 ```
 
 ```js
@@ -51,19 +52,30 @@ compose(story, frame, { shape, bidi: bidiOf(bidiFactory()), modifiers: registry 
 
 Without it, each paragraph is set in one direction, which is all text in one script needs.
 
+For line breaks by the Unicode Line Breaking Algorithm (UAX #14), pass `lineBreaks`, made from [@cto.af/linebreak](https://github.com/cto-af/linebreak) (`npm install @cto.af/linebreak`):
+
+```js
+import * as linebreak from "@cto.af/linebreak";
+import { lineBreaksOf } from "public-typesetting-system";
+
+compose(story, frame, { shape, lineBreaks: lineBreaksOf(linebreak), modifiers: registry });
+```
+
+Chinese and Japanese then break between characters, Thai, Lao, Khmer and Myanmar between words (by the browser's `Intl.Segmenter`), and every script around punctuation as Unicode says ("and/|or"). A paragraph's `lineBreak`, `"strict"` (the default) or `"normal"`, says whether small kana may start a line, as CSS's `line-break`. Without it, lines break after spaces, tabs and dashes between words, which is enough for most text in Latin, Greek, Cyrillic, Arabic and Hebrew.
+
 ## As a script
 
 Two files, for a page without a build step, from any npm CDN:
 
-- **`pts.mjs`**: everything in one file (about 290 KB gzipped, mostly HarfBuzz). It also exports `loadFont`, `shape` and `bidi`, ready to use.
+- **`pts.mjs`**: everything in one file (about 305 KB gzipped, mostly HarfBuzz). It also exports `loadFont`, `shape`, `bidi` and `lineBreaks`, ready to use.
 
   ```html
   <script type="module">
-    import { compose, createFrame, loadFont, shape, bidi, modifiers, render } from "https://cdn.jsdelivr.net/npm/public-typesetting-system@0.1.0/pts.mjs";
+    import { compose, createFrame, loadFont, shape, bidi, lineBreaks, modifiers, render } from "https://cdn.jsdelivr.net/npm/public-typesetting-system@0.1.0/pts.mjs";
   </script>
   ```
 
-- **`pts-core.mjs`**: PTS's code only (about 40 KB gzipped), with `shaperOf` and `bidiOf` as in the npm package. Import HarfBuzz and bidi-js from where you like:
+- **`pts-core.mjs`**: PTS's code only (about 40 KB gzipped), with `shaperOf`, `bidiOf` and `lineBreaksOf` as in the npm package. Import HarfBuzz, bidi-js and @cto.af/linebreak from where you like:
 
   ```js
   import * as hb from "https://cdn.jsdelivr.net/npm/harfbuzzjs@1.6.3/dist/index.mjs";
@@ -95,4 +107,4 @@ Their `public-typesetting-system/<file>` imports get the very modules PTS uses. 
 
 ## Licence
 
-MIT. `pts.mjs` includes harfbuzzjs and bidi-js, both MIT; their licences are at the top of the file.
+MIT. `pts.mjs` includes harfbuzzjs, bidi-js and @cto.af/linebreak (with its @cto.af/unicode-trie-runtime), all MIT; their licences are at the top of the file.

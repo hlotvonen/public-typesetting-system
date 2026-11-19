@@ -49,6 +49,28 @@ export function isJoiningScript(script) {
   return JOINING.has(script);
 }
 
+// Written without spaces between words, which a line justifies by widening
+// the gaps between them (the "word" expansion).
+const UNSPACED = new Set(["Thai", "Laoo", "Mymr", "Khmr"]);
+
+export function isUnspacedScript(script) {
+  return UNSPACED.has(script);
+}
+
+// Chinese and Japanese letters: kanji (hanzi), kana, and the marks that go
+// with them (々, ー), but not their punctuation, nor Hangul (Korean is set
+// with spaces between its words).
+const CJK_LETTER = /^(?=[\p{L}\p{Nl}])[\p{scx=Hani}\p{scx=Hira}\p{scx=Kana}]/u;
+// Letters and digits set as Latin is, not full width: Ａ is Japanese.
+const WESTERN = /^(?![＀-￯])(?=[\p{L}\p{Nd}])[^\p{scx=Hani}\p{scx=Hira}\p{scx=Kana}\p{scx=Hang}]/u;
+
+// What kind of character the one starting at text[at] is, for the spacing
+// around it: "cjk" (CJK_LETTER), "western" (WESTERN) or null.
+export function cjkClassAt(text, at) {
+  const rest = text.slice(at, at + 2);
+  return CJK_LETTER.test(rest) ? "cjk" : WESTERN.test(rest) ? "western" : null;
+}
+
 // The text's runs of one script, in order, covering it: [{ start, end,
 // script }], indices in UTF-16 units. As UAX #24 suggests, a character in no
 // script takes the script of the text before it (a combining mark always

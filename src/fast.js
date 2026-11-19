@@ -93,9 +93,12 @@ function valuesOf(e, held) {
 // setting: { items, text, levels, level, expansions, glue(e, isLastLine) →
 //   the expansion glued, sameLast() whether the last line's glue is the
 //   others', tailOf(candidate) → the expansions a candidate's added items
-//   make with the line's last item }.
+//   make with the line's last item, headTrim(first, i) → how much narrower
+//   item first is starting a line from item i (punctuation's aki) }. A
+//   candidate's edge.trim is how much narrower its line's last visible item
+//   is. Both as makeLine (engine.js) makes them.
 export function fastLines(setting) {
-  const { items, text, levels, level, expansions, glue, sameLast, tailOf } = setting;
+  const { items, text, levels, level, expansions, glue, sameLast, tailOf, headTrim = () => 0 } = setting;
   const n = items.length;
   const slots = 2 * n + 1;
   const slotOf = (e) => 2 * (e.after + 1) + (e.count > 0 ? 1 : 0);
@@ -235,15 +238,20 @@ export function fastLines(setting) {
     const first = Math.min(firstVisible[i], end);
     const visible = Math.max(visibleEnd[end], i);
     const last = tail ? end : visible; // spaces before a hyphen are inside the line
+    // Its first and last visible items made narrower; built, if either has an
+    // expansion of its own, which would hold its whole width.
+    const head = first < last ? headTrim(first, i) : 0;
+    const trim = !tail && last > first ? candidate.edge?.trim ?? 0 : 0;
+    if ((head > 0 && bySlot[2 * first + 1].length > 0) || (trim > 0 && bySlot[2 * last - 1].length > 0)) return null;
     const from = 2 * first + 1;
     const total = sumOf(from, Math.max(2 * last, from), isLastLine);
-    let natural = width[last] - width[i] + total.natural - total.held;
+    let natural = width[last] - width[i] + total.natural - total.held - head - trim;
     if (tail) {
       natural += tail.items + tail.sums.natural - tail.sums.held;
       total.add(tail.sums);
     }
     return {
-      i, end, first, last, from, natural, total, isLastLine,
+      i, end, first, last, from, natural, total, isLastLine, head, trim,
       ascent: Math.max(ascentOver(i, end), tail ? tail.ascent : -Infinity),
       leading: Math.max(leadingOver(i, end), tail ? tail.leading : -Infinity),
     };
@@ -273,22 +281,26 @@ export function fastLines(setting) {
   // Where an anchor at item a is: its natural center from the line's first
   // item; with point, also the totals of the expansions before it, half of
   // its own.
+  // An item's width on the line, and where it starts, less what's trimmed
+  // off the line's first and last visible items (lineSums).
+  const trimmedWidth = (sums, a) => width[a + 1] - width[a] - (a === sums.first ? sums.head : 0) - (a === sums.last - 1 ? sums.trim : 0);
+  const trimmedBefore = (sums, a) => (a > sums.first ? sums.head : 0);
   const centerOf = (sums, a) => {
     const { i, from, isLastLine } = sums;
     const t = 2 * a + 1;
     if (isLastLine && !sameLast()) return pointAt(sums, a).pos;
     const s = from * FIELDS;
     const b = Math.max(t, from) * FIELDS;
-    const own = bySlot[t].length > 0 ? totals[(t + 1) * FIELDS] - totals[t * FIELDS] : width[a + 1] - width[a];
-    return width[a] - width[i] + (totals[b] - totals[s]) - (totals[b + 1] - totals[s + 1]) + own / 2;
+    const own = bySlot[t].length > 0 ? totals[(t + 1) * FIELDS] - totals[t * FIELDS] : trimmedWidth(sums, a);
+    return width[a] - width[i] - trimmedBefore(sums, a) + (totals[b] - totals[s]) - (totals[b + 1] - totals[s + 1]) + own / 2;
   };
   const pointAt = (sums, a) => {
     const { i, from, isLastLine } = sums;
     const t = 2 * a + 1;
     const before = sumOf(from, Math.max(t, from), isLastLine);
     const own = slotValues(t, isLastLine);
-    const start = width[a] - width[i] + before.natural - before.held;
-    const pos = start + (bySlot[t].length > 0 ? own.natural : width[a + 1] - width[a]) / 2;
+    const start = width[a] - width[i] - trimmedBefore(sums, a) + before.natural - before.held;
+    const pos = start + (bySlot[t].length > 0 ? own.natural : trimmedWidth(sums, a)) / 2;
     return { id: t, key: t, pos, sums: before.add(own, 0.5) };
   };
 
