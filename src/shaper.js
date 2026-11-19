@@ -247,8 +247,9 @@ export function shaperOf(hb) {
 const MAX_INSTANCES = 256;
 
 // The plainest letters of each script with a headline, which carry it from
-// one side to the other: its band is where they all do.
-const HEADLINE_LETTERS = { Deva: "कनमत", Beng: "কনমত", Guru: "ਕਨਮਤ" };
+// one side to the other: its band is where they all do. Not Gurmukhi's ਮ,
+// whose headline Noto Serif Gurmukhi breaks over its middle.
+const HEADLINE_LETTERS = { Deva: "कनमत", Beng: "কনমত", Guru: "ਕਨਰਤ" };
 // How near a glyph's edge its ink must reach to be at it, in ems: a
 // headline reaches its edges, or past them (Noto Serif Devanagari's by
 // 0.023 em), and a letter open there ends well short.

@@ -2,9 +2,10 @@
 //
 // Kinsoku: Strict (the default, as InDesign's Hard kinsoku set and JLReq)
 // doesn't start a line with a small kana (ゃ, ッ) or the prolonged sound mark
-// (ー); Normal (CSS's default, InDesign's Soft set) does. Neither starts a
-// line with a closing bracket, a comma or a full stop, nor ends one with an
-// opening bracket. Needs where lines may break from Unicode's line breaking
+// (ー); Normal (CSS's default, InDesign's Soft set) does; Loose (CSS's, for
+// short lines, as in newspapers) also breaks before 々, ゝ, 〜 and ・ ： ！ ？,
+// and inside …… . None starts a line with a closing bracket, a comma or a
+// full stop, nor ends one with an opening bracket. Needs where lines may break from Unicode's line breaking
 // rules (the engine's lineBreaks option).
 //
 // Japanese–Western spacing: the quarter em between a kanji or kana and a
@@ -43,6 +44,7 @@ export default {
       options: [
         { value: "strict", label: "Strict" },
         { value: "normal", label: "Normal" },
+        { value: "loose", label: "Loose" },
       ],
       label: "Kinsoku",
     },

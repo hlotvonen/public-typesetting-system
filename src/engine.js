@@ -255,7 +255,7 @@ export function compose(story, frame, options) {
         else settings[key] ??= given;
       }
     });
-    const lineBreak = ["strict", "normal"].includes(settings.lineBreak) ? settings.lineBreak : paragraph.style.lineBreak;
+    const lineBreak = ["strict", "normal", "loose"].includes(settings.lineBreak) ? settings.lineBreak : paragraph.style.lineBreak;
     // The text's bidi levels and script runs.
     const textKey = `${cache.id(bidi)}|${asked}|${paragraph.text}`;
     const { bidiLevels, scripts } = cache.remember(`text|${textKey}`, () => ({
@@ -716,12 +716,13 @@ export function compose(story, frame, options) {
     // A setup whose span is widened by how far a line's first glyph hangs
     // past its start, unless a lead starts it, and its last past its end, its
     // hyphen if it has one, unless a lead ends it.
-    const hungSetup = (setup, i, candidate) => {
+    const hungSetup = (setup, i, candidate, head) => {
       const { span, lead } = setup;
       const leadAtStart = !lead.atEnd && (lead.items.length > 0 || lead.space > 0);
       let start = 0;
       let end = 0;
-      for (let k = i; !leadAtStart && k < candidate.end; k++) {
+      if (head && !leadAtStart) start = hangOf(head[0], false) ?? 0;
+      for (let k = i; !head && !leadAtStart && k < candidate.end; k++) {
         const hang = hangOf(items[k], false);
         if (hang !== null) {
           start = hang;
@@ -745,15 +746,20 @@ export function compose(story, frame, options) {
     // Line lineIndex of the paragraph, from item i, after cursor (where the
     // line before it went): returns its break candidates, a guess at the
     // longest that fits, and evaluate(candidate) → a tentative line.
-    const lineFrom = ({ i, lineIndex, lineState, hyphens }, after) => {
-      if (evaluated.at !== i) {
-        evaluated.at = i;
+    const lineFrom = ({ i, head = null, lineIndex, lineState, hyphens }, after) => {
+      // A line after a break inside a ligature starts with the rest of it
+      // (head), then item i; lines from there are evaluated apart from
+      // those from item i itself.
+      const at = head ?? i;
+      if (evaluated.at !== at) {
+        evaluated.at = at;
         evaluated.lines.clear();
         evaluated.ends.clear();
       }
       const stateKey = keyOfState(lineState);
       // Where the line starts in the text.
-      const startChar = i < items.length ? items[i].char : paragraph.text.length;
+      const startChar = head ? head[0].char : i < items.length ? items[i].char : paragraph.text.length;
+      const headWidth = head ? head.reduce((sum, item) => sum + item.width, 0) : 0;
       // Where the line goes and its span, asked for as if it were `height`
       // tall: { ascent, leading }.
       const setups = new Map();
@@ -767,7 +773,7 @@ export function compose(story, frame, options) {
         // items still to be set, starting with the line's first.
         let remaining = null;
         callEach(stack, "lineSpan", (hook, params) => {
-          remaining ??= items.slice(i);
+          remaining ??= [...(head ?? []), ...items.slice(i)];
           span = hook(span, remaining, spanContext({ lineState, lineIndex, startChar, span }), params) ?? span;
         });
 
@@ -820,7 +826,7 @@ export function compose(story, frame, options) {
       const fit = (candidate, setup) => {
         // With Optical Margin Alignment, the line's own span, wider by how
         // far its first and last glyphs hang. Hooks still see the slot's in ctx.span.
-        if (hangs) setup = hungSetup(setup, i, candidate);
+        if (hangs) setup = hungSetup(setup, i, candidate, head);
         const { slot, span, lead } = setup;
         const isLastLine = candidate.end === items.length;
         const sharing = !evaluated.off;
@@ -835,7 +841,7 @@ export function compose(story, frame, options) {
             i, line, ctx, lineState, lineIndex, slot, setup, solution: was.solution,
             cost: was.cost, glue: was.glue, fitness: was.fitness, dropped: was.dropped, fits: was.fits, allowed: was.allowed, penalty: was.penalty,
             shrunk: was.shrunk,
-            candidate, next: null, height: was.height, fast: was.fast, owned: deepCopies, // a deep copy has its own items
+            candidate, head, next: null, height: was.height, fast: was.fast, owned: deepCopies, // a deep copy has its own items
           };
         }
         // Tried afresh, noting whether hooks read the line's number or
@@ -843,9 +849,9 @@ export function compose(story, frame, options) {
         // and the paragraph may be moved (shifts). On the fast path, without
         // building it.
         noReads();
-        const sums = fast && lead.items.length === 0 && !(lead.space > 0) ? fast.lineSums(i, candidate, isLastLine) : null;
+        const sums = fast && !head && lead.items.length === 0 && !(lead.space > 0) ? fast.lineSums(i, candidate, isLastLine) : null;
         const measured = sums && measureLine(sums, ctx, setup, candidate);
-        const make = () => makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight, kashidaAt, gapAt, tabs);
+        const make = () => makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight, kashidaAt, gapAt, tabs, head);
         let line = null;
         let solution = null;
         let fits;
@@ -879,7 +885,7 @@ export function compose(story, frame, options) {
           glue: measured ? measured.glue : solution.cost.glue,
           fitness: measured ? measured.fitness : solution.fitness,
           dropped: measured ? measured.dropped : solution.dropped.length > 0,
-          fits, allowed: penalty < FORBIDDEN && edgeOk, penalty, candidate, next: null, shrunk: natural > span.x1 - span.x0 + EPSILON,
+          fits, allowed: penalty < FORBIDDEN && edgeOk, penalty, candidate, head, next: null, shrunk: natural > span.x1 - span.x0 + EPSILON,
           height: measured ?? { ascent: line.ascent, leading: line.leading }, fast: Boolean(measured),
         };
         if (line && (sharing || shifts)) settle(line, "baseline", reads);
@@ -899,7 +905,7 @@ export function compose(story, frame, options) {
         }
         return entry;
       };
-      const first = i < items.length ? heightOf(items[i]) : endHeight;
+      const first = head ? heightOf(head[0]) : i < items.length ? heightOf(items[i]) : endHeight;
       const evaluate = (candidate) => {
         if (!cache.has(candidate)) {
           let setup = setupFor(first);
@@ -917,7 +923,7 @@ export function compose(story, frame, options) {
       };
 
       const { span, leadWidth } = setupFor(first);
-      const widthOf = (c) => widths.between(i, c) + leadWidth;
+      const widthOf = (c) => widths.between(i, c) + leadWidth + headWidth;
       const width = span.x1 - span.x0;
       const guess = guessIndex(ends, widthOf, width);
       // The breaks inside the word after ends[k]; with k -1, the line's first.
@@ -980,8 +986,8 @@ export function compose(story, frame, options) {
     // A line chosen on the fast path, built and set with its hooks and the
     // solver.
     const build = (entry) => {
-      const { i, candidate, slot, setup, penalty, ctx } = entry;
-      const line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, setup.span, style, spaceWidth, setup.lead, endHeight, kashidaAt, gapAt, tabs);
+      const { i, candidate, head, slot, setup, penalty, ctx } = entry;
+      const line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, setup.span, style, spaceWidth, setup.lead, endHeight, kashidaAt, gapAt, tabs, head);
       ownItems(line);
       noReads();
       const { solution } = evaluateBuilt(line, ctx, candidate, slot.baseline, true);
@@ -1305,7 +1311,7 @@ function composeSingleLines({ items, style, lineFrom, finish, start }) {
     entries.push(entry);
     cursor = afterSlot(entry.slot);
     at = {
-      i: entry.candidate.end,
+      ...nextStart(entry.candidate),
       lineIndex: at.lineIndex + 1,
       lineState,
       hyphens: entry.candidate.kind === "hyphen" ? at.hyphens + 1 : 0,
@@ -1394,8 +1400,9 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
   const shared = new Map();
   const linesAt = (node) => {
     const blocked = limit > 0 && node.hyphens >= limit;
-    const key = alike ? `${node.i}|${blocked}|${keyOfState(node.lineState)}`
-      : `${node.i}|${node.lineIndex}|${blocked}|${cursorKey(node.cursor)}|${keyOfState(node.lineState)}`;
+    const at = `${node.i}|${node.head?.[0].char ?? ""}`;
+    const key = alike ? `${at}|${blocked}|${keyOfState(node.lineState)}`
+      : `${at}|${node.lineIndex}|${blocked}|${cursorKey(node.cursor)}|${keyOfState(node.lineState)}`;
     if (!shared.has(key)) {
       const setup = lineFrom(node, node.cursor);
       shared.set(key, linesFrom(setup, style.tolerance));
@@ -1403,7 +1410,7 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
     return shared.get(key);
   };
 
-  const positions = [...new Set([0, ...candidates.map((c) => c.end), ...insideBreaks.map((c) => c.end), ...lastResort.map((c) => c.end)])]
+  const positions = [...new Set([0, ...candidates.map((c) => nextStart(c).i), ...insideBreaks.map((c) => c.end), ...lastResort.map((c) => c.end)])]
     .sort((a, b) => a - b);
   for (const position of positions) {
     if (position === items.length) break;
@@ -1432,7 +1439,7 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
         if (Math.abs(fitness - node.fitness) > 1) demerits += ADJACENT_DEMERITS;
 
         const next = {
-          i: entry.candidate.end,
+          ...nextStart(entry.candidate),
           lineIndex: node.lineIndex + 1,
           lineState,
           hyphens: hyphen ? node.hyphens + 1 : 0,
@@ -1442,8 +1449,9 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
           previous: node,
           entry,
         };
-        const key = alike ? `${next.hyphens}|${fitness}|${keyOfState(lineState)}`
-          : `${next.lineIndex}|${next.hyphens}|${fitness}|${cursorKey(next.cursor)}|${keyOfState(lineState)}`;
+        const head = next.head?.[0].char ?? "";
+        const key = alike ? `${head}|${next.hyphens}|${fitness}|${keyOfState(lineState)}`
+          : `${head}|${next.lineIndex}|${next.hyphens}|${fitness}|${cursorKey(next.cursor)}|${keyOfState(lineState)}`;
         if (!nodes.has(next.i)) nodes.set(next.i, new Map());
         const there = nodes.get(next.i);
         if (!there.has(key) || below(next.demerits, there.get(key).demerits)) there.set(key, next);
@@ -1477,7 +1485,7 @@ function placedAgain({ lineFrom, finish, start }, chosen) {
     entries.push(entry);
     cursor = afterSlot(entry.slot);
     at = {
-      i: entry.candidate.end, lineIndex: at.lineIndex + 1, lineState: finish(entry),
+      ...nextStart(entry.candidate), lineIndex: at.lineIndex + 1, lineState: finish(entry),
       hyphens: entry.candidate.kind === "hyphen" ? at.hyphens + 1 : 0,
     };
   }
@@ -1594,6 +1602,12 @@ function firstAfter(candidates, i) {
     else low = mid + 1;
   }
   return low;
+}
+
+// Where the line after a candidate starts: item i, after head, the rest of
+// a ligature broken inside (breakCandidates' splitLigature), if any.
+function nextStart(candidate) {
+  return candidate.post ? { i: candidate.resume, head: candidate.post } : { i: candidate.end, head: null };
 }
 
 function cursorKey(cursor) {
@@ -2062,6 +2076,66 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
     return hyphens.get(run);
   };
   const runAt = (k) => runs.find((r) => r.start < k && k <= r.end);
+  // The hyphen at a hyphenation point k, item j starting the next line. The
+  // last cluster before it was kerned against the letter after it; shaped
+  // with the hyphen instead, it may be narrower or wider (EB Garamond kerns
+  // "r" before "a"). The difference goes to the hyphen: moved by it (dx) and
+  // its width changed by it, so the line is as wide as the text shaped to the
+  // hyphen, and the cluster is drawn as it is. Only when the cluster shapes
+  // to the same glyphs on its own, left to right.
+  const tails = new Map();
+  const hyphenAfter = (j, k) => {
+    const run = runAt(k);
+    const hyphen = hyphenIn(run);
+    const from = items[j - 1].char;
+    let first = j - 1;
+    while (first > 0 && items[first - 1].char === from) first--;
+    const script = scripts.find((r) => r.start <= from && from < r.end)?.script;
+    if (style.direction !== "ltr" || isRtlScript(script) || from < 0 || hyphen.dx || hyphen.dy) return hyphen;
+    const key = `${runs.indexOf(run)}|${text.slice(from, k)}`;
+    if (!tails.has(key)) tails.set(key, shapeText(text.slice(from, k) + "-", run));
+    const shaped = tails.get(key);
+    const letters = shaped.slice(0, -1);
+    const cluster = items.slice(first, j);
+    if (shaped.at(-1).char !== k - from || letters.length !== cluster.length || letters.some((item, n) => item.gid !== cluster[n].gid)) return hyphen;
+    const sum = (list) => list.reduce((total, item) => total + item.width, 0);
+    const kern = sum(letters) - sum(cluster);
+    const shift = kern + shaped.at(-1).width - hyphen.width;
+    if (Math.abs(shift) < 1e-9) return hyphen;
+    const range = hyphen.widthRange;
+    return { ...hyphen, width: hyphen.width + shift, dx: kern, ...(range ? { widthRange: { min: range.min + shift, max: range.max + shift } } : {}) };
+  };
+  // A hyphenation point k inside a ligature (o|ffi|ce at of-fice): its line
+  // ends before the ligature, then the ligature's text before k shaped with
+  // a hyphen (pre: "f-"); the next line starts with the rest shaped on its
+  // own (post: "fi"), then the items after the ligature (from resume). Each
+  // piece in the ligature's run and the paragraph's features, its chars the
+  // paragraph's. Null where the cluster isn't a ligature of glyphs, in a
+  // left to right run, or a piece shapes with the hyphen in a ligature.
+  const splitLigature = (k) => {
+    let first = -1;
+    for (let j = 0; j < items.length && items[j].char < k; j++) {
+      if (items[j].char >= 0 && (first < 0 || items[j].char !== items[first].char)) first = j;
+    }
+    if (first < 0) return null;
+    const from = items[first].char;
+    let resume = first;
+    while (resume < items.length && items[resume].char === from) resume++;
+    const to = resume < items.length ? items[resume].char : text.length;
+    const cluster = items.slice(first, resume);
+    const script = scripts.find((r) => r.start <= from && from < r.end)?.script;
+    if (!(from < k && k < to) || resume >= items.length || style.direction !== "ltr" || isRtlScript(script)
+      || cluster.some((item) => item.kind !== "glyph" || item.isSpace)) return null;
+    const run = runAt(k);
+    const pre = shapeText(text.slice(from, k) + "-", run);
+    if (pre.at(-1).char !== k - from || pre.slice(0, -1).some((item) => item.char >= k - from)) return null;
+    const post = shapeText(text.slice(k, to), run);
+    return {
+      end: first, resume,
+      pre: pre.map((item, n) => ({ ...item, char: n === pre.length - 1 ? -1 : from + item.char })),
+      post: post.map((item) => ({ ...item, char: k + item.char })),
+    };
+  };
   // The slider doesn't forbid a hyphen, nor allow a forbidden one.
   const hyphenPenalty = settings.penalty >= FORBIDDEN ? settings.penalty
     : Math.min(settings.penalty * hyphenFactor(settings.weight), FORBIDDEN - 1);
@@ -2121,8 +2195,13 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
     const joined = (k) => isJoiningScript(scripts.find((r) => r.start < k && k <= r.end)?.script);
     for (const k of hyphenate(text)) {
       const j = itemAt.get(k);
-      if (j === undefined || taken.has(j) || k > lastWord || joined(k) || !hyphenAllowed(text, k, settings)) continue;
-      candidates.push({ end: j, kind: "hyphen", char: k, penalty, pre: [hyphenIn(runAt(k))] });
+      if (taken.has(j) || k > lastWord || joined(k) || !hyphenAllowed(text, k, settings)) continue;
+      if (j !== undefined) {
+        candidates.push({ end: j, kind: "hyphen", char: k, penalty, pre: [hyphenAfter(j, k)] });
+        continue;
+      }
+      const split = splitLigature(k);
+      if (split) candidates.push({ ...split, kind: "hyphen", char: k, penalty });
     }
   }
 
@@ -2160,7 +2239,9 @@ function breaksInsideWords(text, items) {
 // bracket or quote), nor after an opening bracket or quote, so none is left
 // on its own.
 function lastResortBreaks(text, items, candidates, inside) {
-  const taken = new Set([...candidates, ...inside].map((c) => c.end));
+  // A break inside a ligature ends its line at the ligature, but isn't a
+  // break there.
+  const taken = new Set([...candidates.filter((c) => !c.post), ...inside].map((c) => c.end));
   const breaks = [];
   for (let j = 1; j < items.length; j++) {
     const [a, b] = [items[j - 1], items[j]];
@@ -2188,10 +2269,12 @@ function hyphenAllowed(text, k, { minWord, minBefore, minAfter, capitalized }) {
 // ending it (line.tail of them).
 // The line's height is its items' (an empty line takes endHeight, the
 // paragraph end's): their greatest ascent, descent and leading.
-function makeLine(paragraph, items, start, candidate, baseline, span, style, spaceWidth, lead, endHeight, kashidaAt, gapAt, tabs) {
+function makeLine(paragraph, items, start, candidate, baseline, span, style, spaceWidth, lead, endHeight, kashidaAt, gapAt, tabs, head = null) {
   const atEnd = lead.atEnd && lead.items.length > 0;
   const leadLength = atEnd ? 0 : lead.items.length;
-  const lineItems = [...(atEnd ? [] : lead.items), ...items.slice(start, candidate.end), ...candidate.pre];
+  // Line items from offset on are the paragraph's from start.
+  const offset = leadLength + (head?.length ?? 0);
+  const lineItems = [...(atEnd ? [] : lead.items), ...(head ?? []), ...items.slice(start, candidate.end), ...candidate.pre];
   let tailAt = lineItems.length;
   while (tailAt > 0 && lineItems[tailAt - 1].isSpace) tailAt--;
   // Punctuation's aki dropped at the line's edges: its item narrower, an
@@ -2222,8 +2305,8 @@ function makeLine(paragraph, items, start, candidate, baseline, span, style, spa
     ...wordSpaces(lineItems, style),
     ...(usesLetterSpacing(style) ? letterSpaces(lineItems, style, spaceWidth, fixedGaps) : []),
     ...(usesGlyphExpansions(style) ? glyphExpansions(lineItems, style) : []),
-    ...kashidas(lineItems, leadLength, start, Math.min(candidate.end, start + tailAt - leadLength), kashidaAt, style),
-    ...gaps(lineItems, leadLength, start, Math.min(candidate.end, start + tailAt - leadLength), gapAt, style),
+    ...kashidas(lineItems, offset, start, Math.min(candidate.end, start + tailAt - offset), kashidaAt, style),
+    ...gaps(lineItems, offset, start, Math.min(candidate.end, start + tailAt - offset), gapAt, style),
   ];
   const ascent = lineItems.length ? Math.max(...lineItems.map((item) => item.ascent)) : endHeight.ascent;
   const descent = lineItems.length ? Math.max(...lineItems.map((item) => item.descent)) : endHeight.descent;

@@ -206,6 +206,8 @@ const notoLao = loadFont(read(SAMPLES.lao.font), "Noto Serif Lao");
 const notoKhmer = loadFont(read(SAMPLES.khmer.font), "Noto Serif Khmer");
 const notoMyanmar = loadFont(read(SAMPLES.burmese.font), "Noto Serif Myanmar");
 const notoDeva = loadFont(read(SAMPLES.hindi.font), "Noto Serif Devanagari");
+const notoBeng = loadFont(read(SAMPLES.bengali.font), "Noto Serif Bengali");
+const notoGuru = loadFont(read(SAMPLES.punjabi.font), "Noto Serif Gurmukhi");
 const uaxCases = {
   "english, justify": [[M("justify")], { font: garamond, text: SAMPLES.english.text }],
   "english, hyphenation + justify": [[M("justify")], { font: garamond, hyphenation: { enabled: true }, text: SAMPLES.english.text }],
@@ -218,7 +220,8 @@ const uaxCases = {
 };
 
 // Thai, Lao, Khmer, Burmese, Japanese and Chinese, which break only at
-// spaces without UAX #14, so aren't compared below; and Hindi.
+// spaces without UAX #14, so aren't compared below; and Hindi, Bengali and
+// Punjabi.
 const thaiCases = {
   "thai": [[], { font: notoThai, language: "th", text: SAMPLES.thai.text }],
   "thai, justify": [[M("justify")], { font: notoThai, language: "th", text: SAMPLES.thai.text }],
@@ -227,6 +230,7 @@ const thaiCases = {
   "japanese": [[], { font: notoJP, language: "ja", text: SAMPLES.japanese.text }],
   "japanese, justify": [[M("justify")], { font: notoJP, language: "ja", text: SAMPLES.japanese.text }],
   "japanese, japanese normal + justify": [[M("justify"), M("japanese", { strictness: "normal" })], { font: notoJP, language: "ja", text: SAMPLES.japanese.text }],
+  "japanese, japanese loose + justify": [[M("justify"), M("japanese", { strictness: "loose" })], { font: notoJP, language: "ja", text: SAMPLES.japanese.text, width: 120 }],
   "japanese, japanese hang + half em on first lines + jis + justify": [
     [M("justify"), M("japanese", { hang: true, lineHead: "first-half", lineEnd: "jis" })], { font: notoJP, language: "ja", text: SAMPLES.japanese.text },
   ],
@@ -237,6 +241,8 @@ const thaiCases = {
   "hindi, justify": [[M("justify")], { font: notoDeva, language: "hi", text: SAMPLES.hindi.text }],
   "hindi, headline + justify": [[M("headline"), M("justify")], { font: notoDeva, language: "hi", text: SAMPLES.hindi.text }],
   "hindi, justify + headline after word spaces": [[M("justify"), M("headline", { order: "after", max: 0.1 })], { font: notoDeva, language: "hi", text: SAMPLES.hindi.text }],
+  "bengali, headline + justify": [[M("headline"), M("justify")], { font: notoBeng, language: "bn", text: SAMPLES.bengali.text }],
+  "punjabi, headline + justify": [[M("headline"), M("justify")], { font: notoGuru, language: "pa", text: SAMPLES.punjabi.text }],
 };
 
 for (const composer of ["single-line", "paragraph"]) {
@@ -253,6 +259,59 @@ for (const composer of ["single-line", "paragraph"]) {
     });
   }
 }
+
+test("a hyphenated line ends as its last letters shaped with the hyphen: no kerning across the break", () => {
+  const style = { font: garamond, fontSize: 12, leading: 15, composer: "paragraph", modifiers: [M("justify")], hyphenation: { enabled: true } };
+  const paragraphs = SAMPLES.english.text.split("\n").filter(Boolean);
+  let moved = 0;
+  for (const width of [150, 250]) {
+    const { lines } = compose({ paragraphs: paragraphs.map((text) => ({ text, style })) }, createFrame(0, 0, width, 9000),
+      { checkFast: true, shape, hyphenate, modifiers: registry });
+    for (const line of lines.filter((l) => l.break === "hyphen")) {
+      const text = paragraphs[line.paragraph];
+      const hyphen = line.items.at(-1);
+      const end = line.items.at(-2).char + 1;
+      let start = end;
+      while (start > 0 && /\p{L}/u.test(text[start - 1])) start--;
+      const alone = shape({ text: `${text.slice(start, end)}-`, style: { font: garamond, fontSize: 12 }, direction: "ltr" });
+      const fragment = line.items.filter((item) => item.char >= start && item.char < end);
+      const sum = (list) => list.reduce((total, item) => total + item.width, 0);
+      assert.ok(Math.abs(sum(fragment) + hyphen.width - sum(alone)) < 1e-9, `${text.slice(start, end)}-`);
+      if (hyphen.dx) moved++;
+    }
+  }
+  assert.ok(moved >= 2, "ac-, No- are kerned against the letter after them");
+});
+
+test("hyphenation inside a ligature: each side of the break shaped on its own, in both composers", () => {
+  const text = "The difficult office offered affluent coffee";
+  const glyphs = (piece) => shape({ text: piece, style: { font: garamond, fontSize: 12 }, direction: "ltr" }).map((item) => item.gid);
+  const broken = new Set();
+  for (const composer of ["single-line", "paragraph"]) {
+    for (let width = 60; width <= 130; width += 5) {
+      const style = { font: garamond, fontSize: 12, leading: 15, composer, modifiers: [M("justify")], hyphenation: { enabled: true } };
+      const { lines } = compose({ paragraphs: [{ text, style }] }, createFrame(0, 0, width, 900), { checkFast: true, shape, hyphenate, modifiers: registry });
+      // Characters in order, none twice: a ligature's item has its first.
+      const chars = lines.flatMap((line) => line.items.filter((item) => item.char >= 0).map((item) => item.char));
+      assert.ok(chars.every((char, n) => n === 0 || char > chars[n - 1]), `${width}: characters in order`);
+      lines.forEach((line, n) => {
+        if (line.break !== "hyphen") return;
+        const k = lines[n + 1].items.find((item) => item.char >= 0).char;
+        let start = k;
+        while (start > 0 && /\p{L}/u.test(text[start - 1])) start--;
+        let end = k;
+        while (end < text.length && /\p{L}/u.test(text[end])) end++;
+        const before = line.items.filter((item) => item.char >= start || item.char < 0).map((item) => item.gid);
+        const after = lines[n + 1].items.filter((item) => item.char >= k && item.char < end).map((item) => item.gid);
+        assert.deepEqual(before, glyphs(`${text.slice(start, k)}-`), `${text.slice(start, k)}-`);
+        assert.deepEqual(after, glyphs(text.slice(k, end)), text.slice(k, end));
+        broken.add(`${text.slice(start, k)}-${text.slice(k, end)}`);
+      });
+    }
+  }
+  // Each of these breaks inside EB Garamond's ff or ffi.
+  for (const word of ["of-fice", "cof-fee", "of-fered"]) assert.ok(broken.has(word), `${word} in ${[...broken]}`);
+});
 
 test("thai: Noto Serif Thai has every glyph; justified lines widen the gaps between words, and every one is set", () => {
   const style = { font: notoThai, fontSize: 12, leading: 18, language: "th", composer: "paragraph", modifiers: [M("justify")] };
@@ -299,7 +358,8 @@ test("japanese: Noto Serif JP has every glyph; justified lines keep kinsoku, and
 });
 
 test("new samples: each font has every glyph of its sample, and Lao, Khmer and Burmese break between words", () => {
-  for (const [name, font] of [["chinese", notoSC], ["lao", notoLao], ["khmer", notoKhmer], ["burmese", notoMyanmar], ["hindi", notoDeva]]) {
+  for (const [name, font] of [["chinese", notoSC], ["lao", notoLao], ["khmer", notoKhmer], ["burmese", notoMyanmar], ["hindi", notoDeva],
+    ["bengali", notoBeng], ["punjabi", notoGuru]]) {
     const style = { font, fontSize: 12, leading: 18, language: SAMPLES[name].language, composer: "paragraph", modifiers: [M("justify")] };
     const story = { paragraphs: SAMPLES[name].text.split("\n").map((t) => ({ text: t, style })) };
     const { lines } = compose(story, createFrame(24, 24, 200, 4000), { checkFast: true, shape, lineBreaks, modifiers: registry });
@@ -338,6 +398,26 @@ test("hindi: no letter spacing under the headline, and Headline draws it across 
   const plain = compose({ paragraphs: story.paragraphs.map((p) => ({ ...p, style: { ...style, modifiers: [M("justify")] } })) },
     createFrame(24, 24, 200, 2000), { shape, lineBreaks, modifiers: registry }).lines;
   assert.ok(plain.every((line) => !line.items.some((item) => item.kind === "rule") && !(line.meta.headline > 0)));
+});
+
+test("bengali and punjabi: their fonts' headlines are found, and Headline draws them across every gap it stretches", () => {
+  for (const [name, font, script, band] of [["bengali", notoBeng, "Beng", { bottom: 570, top: 621 }], ["punjabi", notoGuru, "Guru", { bottom: 555, top: 621 }]]) {
+    assert.deepEqual(font.headline(script), band, name);
+    const style = { font, fontSize: 12, leading: 18, language: SAMPLES[name].language, composer: "paragraph", modifiers: [M("headline"), M("justify")] };
+    const story = { paragraphs: SAMPLES[name].text.split("\n").map((t) => ({ text: t, style })) };
+    const { lines } = compose(story, createFrame(24, 24, 200, 2000), { checkFast: true, shape, lineBreaks, modifiers: registry });
+    let bars = 0;
+    for (const line of lines) {
+      line.items.forEach((item, k) => {
+        if (item.kind !== "rule") return;
+        bars++;
+        const [before, next] = [line.items[k - 1], line.items[k + 1]];
+        assert.ok(Math.abs(before.x + before.width - item.x) < 0.01 && Math.abs(item.x + item.width - next.x) < 0.01, `${name}: a bar fills its gap`);
+        assert.ok(Math.abs(item.top - band.top * 0.012) < 1e-9 && Math.abs(item.bottom - band.bottom * 0.012) < 1e-9, `${name}: at the headline`);
+      });
+    }
+    assert.ok(bars > 50, `${name}: ${bars} bars`);
+  }
 });
 
 test("hindi: a word too long for its line breaks between syllables, never inside a conjunct", () => {

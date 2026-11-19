@@ -197,10 +197,17 @@ test("hyphenation: the last word kept whole unless lastWord", () => {
   assert.ok(set(false).every((line) => !line.endsWith("-")), `not hyphenated: ${set(false)}`);
 });
 
-test("no hyphen break inside a ligature", () => {
+test("a hyphenation point inside a ligature breaks it: each side shaped on its own", () => {
+  // Characters 9 and 10 make one item, the point between them.
   const text = "aaaa bbbbbbbbbb";
-  const lines = setLines(text, { hyphenate: () => [10], hyphenation: { enabled: true }, shape: shapeWith(new Set([10])) });
-  assert.deepEqual(lines.map((l) => lineText(text, l).replace(/b+/g, (m) => m)), ["aaaa", "bbbbbbbbb"]);
+  for (const composer of ["single-line", "paragraph"]) {
+    const lines = setLines(text, { composer, hyphenate: () => [10], hyphenation: { enabled: true }, shape: shapeWith(new Set([10])) });
+    assert.deepEqual(lines.map((l) => lineText(text, l)), ["aaaa bbbbb-", "bbbbb"], composer);
+    // The pieces' characters are the paragraph's, the hyphen's -1.
+    assert.deepEqual(lines[0].items.slice(-2).map((item) => item.char), [9, -1]);
+    assert.deepEqual(lines[1].items.map((item) => item.char), [10, 11, 12, 13, 14]);
+    assert.equal(lines[1].items[0].width, 10, "no longer the ligature's width");
+  }
 });
 
 test("the hyphen limit stops a run of hyphenated lines", () => {

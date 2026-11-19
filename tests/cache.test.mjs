@@ -25,10 +25,11 @@ const naskh = loadFont(read("fonts/NotoNaskhArabic-wght.ttf"), "Noto Naskh Arabi
 const hyphenate = createHyphenator(read("hyphenation/hyph-en-us.pat.txt").toString(), read("hyphenation/hyph-en-us.hyp.txt").toString());
 
 // The shaper, counting the paragraph text it shapes (not single characters:
-// hyphens, spaces and tatweels are shaped on each compose).
+// hyphens, spaces and tatweels are shaped on each compose; nor a word's last
+// letters with a hyphen, shaped with its break candidates).
 let shaped = 0;
 const counting = (segment, variations) => {
-  if (segment.text.length > 1) shaped++;
+  if (segment.text.length > 1 && !segment.text.endsWith("-")) shaped++;
   return shape(segment, variations);
 };
 

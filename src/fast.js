@@ -91,7 +91,8 @@ function valuesOf(e, held, early) {
 
 // The paragraph's totals, and:
 //   lineSums(i, candidate, isLastLine) → the line's sums, or null for one
-//     the engine must build: text running both ways, a tab, or a tail it can't add;
+//     the engine must build: text running both ways, a tab, a tail it can't
+//     add, or a break inside a ligature;
 //   anchor(sums, pin) → the point an anchor pin holds, undefined if the line
 //     has none, null if two are too near equally near to tell;
 //   solve(sums, groups, pointOf, rag, isLastLine, span) → { cost, fitness,
@@ -241,7 +242,9 @@ export function fastLines(setting) {
   // expansions (slots from), its height, and where its next line starts.
   const lineSums = (i, candidate, isLastLine) => {
     const { end } = candidate;
-    if (end <= i || against[end] - against[i] > 0) return null;
+    // A break inside a ligature (candidate.post): its reshaped letters are
+    // built, so pins by letter find them.
+    if (end <= i || against[end] - against[i] > 0 || candidate.post) return null;
     const tail = candidate.pre.length > 0 ? tailFor(candidate, isLastLine) : null;
     if (candidate.pre.length > 0 && !tail) return null;
     const first = Math.min(firstVisible[i], end);

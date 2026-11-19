@@ -13,7 +13,12 @@
 // strictness, as CSS line-break: "strict" (the default) is UAX #14 as it is,
 // where small kana and the prolonged sound mark (class CJ) don't start a
 // line, as JLReq and InDesign's Hard kinsoku want; "normal" lets them
-// (CJ as ID). language: the paragraph's, BCP 47.
+// (CJ as ID); "loose", for short lines in Chinese and Japanese, also breaks
+// as CSS Text 3 lets it: before hyphens (‐ – 〜 ゠) and iteration marks
+// (々 〻 ゝ ゞ ヽ ヾ), between two inseparable characters (……), and after an
+// ideograph before centred punctuation (・ ： ； ！ ？ ‼ …) or a wide suffix
+// (％ ° ℃), or after a wide prefix (＄ ￥ №) before one. language: the
+// paragraph's, BCP 47.
 //
 // Words without spaces between them (Thai, Lao, Khmer, Myanmar: class SA)
 // get no breaks inside from UAX #14; they break between the words
@@ -76,12 +81,54 @@ export function lineBreaksOf(library, Segmenter = globalThis.Intl?.Segmenter) {
     return null;
   };
 
+  // The breaks loose adds to normal's (CSS Text 3, line-break: loose), where
+  // the character before isn't one no line may end with (an opening bracket
+  // or quote, a no-break space, a joiner) nor a space, after which a line
+  // may break already.
+  const LOOSE_BEFORE = new Set([..."‐–〜゠々〻ゝゞヽヾ"].map((c) => c.codePointAt(0)));
+  const CENTRED = new Set([..."・：；･‼⁇⁈⁉！？"].map((c) => c.codePointAt(0)));
+  const HOLDS = new Set([C.OP, C.QU, C.GL, C.WJ, C.ZW, C.SP, C.BK, C.CR, C.LF, C.NL]);
+  const IDEOGRAPHIC = new Set([C.ID, C.CJ]);
+  const looseBreaks = (text) => {
+    const extra = [];
+    let k = 0;
+    for (const char of text) {
+      const cp = char.codePointAt(0);
+      const cls = LineBreak.get(cp);
+      const before = k > 0 ? classBefore(text, k) : null;
+      const previous = k > 0 ? previousCodePoint(text, k) : null;
+      if (before !== null && !HOLDS.has(before) && !ATTACHED.has(cls)) {
+        const ideograph = IDEOGRAPHIC.has(before);
+        if (LOOSE_BEFORE.has(cp) || (cls === C.IN && before === C.IN)
+          || (ideograph && (CENTRED.has(cp) || (cls === C.PO && isWide(cp))))
+          || (before === C.PR && isWide(previous) && IDEOGRAPHIC.has(cls))) {
+          extra.push({ position: k, required: false });
+        }
+      }
+      k += char.length;
+    }
+    return extra;
+  };
+  // The code point before k, past the marks on it.
+  const previousCodePoint = (text, k) => {
+    while (k > 0) {
+      const j = k >= 2 && isLow(text.charCodeAt(k - 1)) && isHigh(text.charCodeAt(k - 2)) ? k - 2 : k - 1;
+      const cp = text.codePointAt(j);
+      if (!ATTACHED.has(LineBreak.get(cp))) return cp;
+      k = j;
+    }
+    return null;
+  };
+
   return {
     breaks(text, { strictness = "strict", language = "" } = {}) {
       const korean = /^ko(?:-|$)/i.test(language ?? "");
-      const rules = strictness === "normal" ? normal : strict;
+      const loose = strictness === "loose";
+      const rules = strictness === "normal" || loose ? normal : strict;
+      const allowed = [...rules.breaks(text)];
+      if (loose) allowed.push(...looseBreaks(text));
       const found = [];
-      for (const { position: at, required } of rules.breaks(text)) {
+      for (const { position: at, required } of allowed) {
         if (at >= text.length) continue;
         const before = classBefore(text, at);
         const after = LineBreak.get(text.codePointAt(at));
@@ -110,6 +157,13 @@ export function lineBreaksOf(library, Segmenter = globalThis.Intl?.Segmenter) {
     },
   };
 }
+
+// East Asian Width Ambiguous, Fullwidth or Wide, for the suffixes (PO) and
+// prefixes (PR) loose breaks beside: the fullwidth forms and the ambiguous
+// ones of those classes. JavaScript's regular expressions can't ask for
+// East_Asian_Width.
+const AMBIGUOUS_AFFIXES = new Set([..."°‰′″‴℃℉±№€∓"].map((c) => c.codePointAt(0)));
+const isWide = (cp) => cp !== null && ((cp >= 0xff01 && cp <= 0xff60) || (cp >= 0xffe0 && cp <= 0xffe6) || AMBIGUOUS_AFFIXES.has(cp));
 
 const isHigh = (unit) => unit >= 0xd800 && unit <= 0xdbff;
 const isLow = (unit) => unit >= 0xdc00 && unit <= 0xdfff;

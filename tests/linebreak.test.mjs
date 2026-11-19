@@ -42,6 +42,15 @@ test("Japanese: between characters, not before closing brackets and full stops; 
   assert.equal(marked(text, { strictness: "normal" }), "日|本|の|「文|章」|で|す。|カ|ー|ボ|ン|ァ");
 });
 
+test("Japanese, loose: also before iteration marks, CJK hyphens, centred punctuation after an ideograph, wide suffixes; inside ……", () => {
+  const text = "人々東京・大阪：一〜二……百％猫！「々」A・B 5% ￥千";
+  assert.equal(marked(text, { strictness: "normal" }), "人々|東|京・|大|阪：|一〜|二……|百％|猫！|「々」|A・|B |5% |￥千");
+  // Between the dots, not before them (二…); not after an opening bracket
+  // (「々), nor between a Latin letter and the dot (A・), nor before a narrow
+  // suffix (5%).
+  assert.equal(marked(text, { strictness: "loose" }), "人|々|東|京|・|大|阪|：|一|〜|二…|…|百|％|猫|！|「々」|A・|B |5% |￥|千");
+});
+
 test("Thai, Lao, Khmer and Myanmar: between the segmenter's words", () => {
   assert.equal(marked("ภาษาไทยง่ายมาก ภาษาไทย", { language: "th" }), "ภาษา|ไทย|ง่าย|มาก |ภาษา|ไทย");
   for (const text of ["ພາສາລາວງ່າຍ", "ខ្ញុំស្រលាញ់ភាសា", "မြန်မာဘာသာစကား"]) {
@@ -143,6 +152,10 @@ for (const composer of ["paragraph", "single-line"]) {
     const text = "あいンァ";
     assert.deepEqual(pieces(set(text, composer, { width: 30, japanese: { strictness: "normal" } }), text), ["あいン", "ァ"]);
     assert.deepEqual(pieces(set(text, composer, { width: 30, lineBreak: "normal", japanese: {} }), text), ["あい", "ンァ"]);
+    // Loose: 々 may start a line.
+    const marks = "人人々";
+    assert.deepEqual(pieces(set(marks, composer, { width: 20, japanese: { strictness: "loose" } }), marks), ["人人", "々"]);
+    assert.deepEqual(pieces(set(marks, composer, { width: 20, japanese: {} }), marks), ["人", "人々"]);
   });
 
   test(`${composer}: a quarter em between kanji or kana and Latin letters or digits, not at spaces or full width ones`, () => {
