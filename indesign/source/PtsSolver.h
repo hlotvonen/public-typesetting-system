@@ -35,7 +35,9 @@
 const double kPtsInfinity = std::numeric_limits<double>::infinity();
 
 /** Cost of each preferred group that had to be dropped, unless its pins
-	have a dropCost. */
+	have a dropCost. Spaces that may overstretch (Justify's) go past their
+	stretch only until that's as bad as dropping the pins; further, the pins
+	are dropped (solver.js's DROPPED_PENALTY). */
 const double kPtsDroppedPenalty = 1e6;
 
 /** Ragged lines cost the badness of an invisible stretch at their unpinned

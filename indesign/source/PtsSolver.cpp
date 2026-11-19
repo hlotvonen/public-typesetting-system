@@ -366,9 +366,34 @@ namespace
 		return s;
 	}
 
+	/** How long a segment may get: its natural width and stretch, or, if it
+		may overstretch, until its badness reaches limit (what dropping the pins
+		that stretch it costs; see kPtsDroppedPenalty). */
+	double LongestOf(const Segment& s, double limit)
+	{
+		if (!s.soft || s.stretch == kPtsInfinity)
+		{
+			return s.natural + s.stretch;
+		}
+		if (limit == kPtsInfinity)
+		{
+			return kPtsInfinity;
+		}
+		if (s.stretch > kEpsilon)
+		{
+			return s.natural + s.stretch * std::cbrt(std::max(limit, 0.0) / 100.0);
+		}
+		if (s.glue > kEpsilon && limit > 10000.0)
+		{
+			return s.natural + s.glue * std::cbrt((limit - 10000.0) / 100.0);
+		}
+		return s.natural;
+	}
+
 	/** Can all pins be met, with the line inside its span and no expansion
-		past its shrink or stretch? */
-	bool Check(const Model& model, const std::vector<PinPoint>& pins)
+		past its shrink or stretch? limit: how bad an overstretched segment may
+		get (LongestOf), the cost of dropping the pins being tried. */
+	bool Check(const Model& model, const std::vector<PinPoint>& pins, double limit = kPtsInfinity)
 	{
 		const PtsSpan& span = model.span;
 		const std::vector<PinPoint> points = Sorted(pins);
@@ -391,8 +416,7 @@ namespace
 			}
 			const Segment s = SegmentOf(model, a, b);
 			const double length = b.pin.x - a.pin.x;
-			const double longest = s.soft ? kPtsInfinity : s.natural + s.stretch;
-			if (length < s.natural - s.shrink - kEpsilon || length > longest + kEpsilon)
+			if (length < s.natural - s.shrink - kEpsilon || length > LongestOf(s, limit) + kEpsilon)
 			{
 				return false;
 			}
@@ -905,7 +929,7 @@ PtsSolution PtsSolve(const PtsSolverLine& line, const std::vector<PtsPinGroup>& 
 			}
 			std::vector<PinPoint> trial = kept;
 			trial.insert(trial.end(), preferred.begin(), preferred.end());
-			if (!Check(model, trial))
+			if (!Check(model, trial, DropCostOf(group)))
 			{
 				dropped.insert(dropped.end(), preferred.begin(), preferred.end());
 				droppedCost += DropCostOf(group);
@@ -1113,7 +1137,8 @@ namespace
 	}
 
 	/** Check, on sums. */
-	bool CheckSums(const SumsPoint& start, const SumsPoint& end, const PtsSpan& span, const std::vector<SumsPoint>& pins)
+	bool CheckSums(const SumsPoint& start, const SumsPoint& end, const PtsSpan& span, const std::vector<SumsPoint>& pins,
+				   double limit = kPtsInfinity)
 	{
 		const std::vector<SumsPoint> points = SortedSums(pins);
 		if (points.empty())
@@ -1135,8 +1160,7 @@ namespace
 			}
 			const Segment s = SegmentOfSums(a, b);
 			const double length = b.pin.x - a.pin.x;
-			const double longest = s.soft ? kPtsInfinity : s.natural + s.stretch;
-			if (length < s.natural - s.shrink - kEpsilon || length > longest + kEpsilon)
+			if (length < s.natural - s.shrink - kEpsilon || length > LongestOf(s, limit) + kEpsilon)
 			{
 				return false;
 			}
@@ -1222,7 +1246,7 @@ PtsSolution PtsSolveSums(const PtsSums& total, double natural, const std::vector
 			}
 			std::vector<SumsPoint> trial = kept;
 			trial.insert(trial.end(), preferred.begin(), preferred.end());
-			if (!CheckSums(start, end, span, trial))
+			if (!CheckSums(start, end, span, trial, DropCostOf(group)))
 			{
 				for (const SumsPoint& point : preferred)
 				{

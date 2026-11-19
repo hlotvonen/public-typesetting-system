@@ -17,7 +17,7 @@
 // from the solver's in its last bits (7.2), which can flip a choice between
 // lines that cost the same. options.checkFast compares both.
 
-import { DROPPED_PENALTY, badness, fitnessOf, raggedCost } from "./solver.js";
+import { DROPPED_PENALTY, badness, fitnessOf, longestOf, raggedCost } from "./solver.js";
 
 const EPSILON = 1e-6;
 
@@ -340,8 +340,7 @@ function solveSums(line, groups, pointOf, rag, isLastLine, span) {
     let dropped = false;
     if (feasible && edges.pinned) {
       const length = edges.end - edges.start;
-      const longest = whole.soft ? Infinity : whole.natural + whole.stretch;
-      held = length >= whole.natural - whole.shrink - EPSILON && length <= longest + EPSILON
+      held = length >= whole.natural - whole.shrink - EPSILON && length <= longestOf(whole, edges.dropCost) + EPSILON
         && edges.start >= span.x0 - EPSILON && edges.end <= span.x1 + EPSILON;
       dropped = !held;
     }
@@ -373,7 +372,7 @@ function solveSums(line, groups, pointOf, rag, isLastLine, span) {
     let edges = false;
     let dropped = false;
     if (feasible && axis.edges) {
-      const fits = (s, length) => length >= s.natural - s.shrink - EPSILON && length <= (s.soft ? Infinity : s.natural + s.stretch) + EPSILON;
+      const fits = (s, length) => length >= s.natural - s.shrink - EPSILON && length <= longestOf(s, axis.edges.dropCost) + EPSILON;
       edges = fits(left, x - axis.edges.start) && fits(right, axis.edges.end - x)
         && axis.edges.start >= span.x0 - EPSILON && axis.edges.end <= span.x1 + EPSILON;
       dropped = !edges;
@@ -425,7 +424,7 @@ function solveSums(line, groups, pointOf, rag, isLastLine, span) {
     }
     return list;
   };
-  const check = (list) => {
+  const check = (list, limit = Infinity) => {
     if (list.length === 0) return whole.natural - whole.shrink <= width + EPSILON;
     for (let k = 1; k < list.length; k++) {
       const a = list[k - 1];
@@ -436,8 +435,7 @@ function solveSums(line, groups, pointOf, rag, isLastLine, span) {
       }
       const s = segment(a, b);
       const length = b.x - a.x;
-      const longest = s.soft ? Infinity : s.natural + s.stretch;
-      if (length < s.natural - s.shrink - EPSILON || length > longest + EPSILON) return false;
+      if (length < s.natural - s.shrink - EPSILON || length > longestOf(s, limit) + EPSILON) return false;
     }
     const first = list[0];
     const last = list[list.length - 1];
@@ -460,7 +458,7 @@ function solveSums(line, groups, pointOf, rag, isLastLine, span) {
       points(group, false, preferred);
       if (preferred.length === 0) continue;
       const tried = sorted(kept.concat(preferred));
-      if (!check(tried)) {
+      if (!check(tried, dropCostOf(group))) {
         dropped = true;
         droppedCost += dropCostOf(group);
         continue;

@@ -789,14 +789,18 @@ int main()
 		NearAll(last.xs, {0, 10, 20, 25, 35});
 	});
 
-	Test("justify stretches word spaces past their maximum rather than drop its pins", []
+	Test("justify stretches word spaces past their maximum, until that's as bad as dropping its pins", []
 	{
-		// The space may stretch to 1.33 × 5, far short of 60.
-		const PtsSolution s = Set("ab cd", {"justify"});
+		// The space may stretch by 1.65; 30 more is about 18 times that.
+		const PtsSolution s = Set("ab cd", {"justify"}, false, 75);
 		Ok(s.kept.size() == 2, "kept");
 		Ok(s.dropped.empty(), "dropped");
-		NearAll(s.xs, {0, 10, 20, 80, 90});
+		NearAll(s.xs, {0, 10, 20, 55, 65});
 		Ok(s.fitness == 3, "very loose");
+		// 55 more is about 33 times: worse than dropping the pins, so ragged.
+		const PtsSolution far = Set("ab cd", {"justify"});
+		Ok(far.kept.empty() && far.dropped.size() == 2, "far dropped");
+		NearAll(far.xs, {0, 10, 20, 25, 35});
 	});
 
 	Test("justify lets a line fit by shrinking its word spaces", []
@@ -1712,10 +1716,10 @@ int main()
 		}
 		Near(set("ab\tcd", tabs({stop(50)}), {}, 15).solution.xs[3], 50, "from the origin, not the line's start");
 		Near(set("ab\tcd", tabs({stop(50)}), {"align-center"}).solution.xs[3], 50, "centered, still at the stop");
-		const PtsEvaluation justified = set("ab\tcd ef", tabs({stop(50)}), {"justify"});
+		const PtsEvaluation justified = set("ab\tcd ef gh ij", tabs({stop(50)}), {"justify"});
 		Ok(justified.fits, "justified fits");
 		Near(justified.solution.xs[3], 50, "justified: the tab's text at its stop");
-		Near(justified.solution.xs[7] + 10, 200, "justified: the text after the last tab to the edge");
+		Near(justified.solution.xs[13] + 10, 200, "justified: the text after the last tab to the edge");
 		Ok(set("ab\tcd", nullptr).solution.xs[3] == 25, "no tabs: as wide as itself");
 		PtsTabStop dotted = stop(100, PtsTabStop::kRight);
 		dotted.leader = U".";

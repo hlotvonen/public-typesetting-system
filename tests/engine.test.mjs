@@ -412,6 +412,32 @@ test("the paragraph composer keeps line state in order (mesostic)", () => {
   assert.ok(anchored.length >= 5, `only ${anchored.join("")}`);
 });
 
+test("justify stretches spaces past their limit only until that's as bad as giving up", () => {
+  const word = "x".repeat(12); // with the eight words before it, too wide for a line
+  const set = (text, width, composer) => setLines(text, { width, composer, modifiers: ["justify"] });
+  for (const composer of ["single-line", "paragraph"]) {
+    // Seven spaces stretched about 10 times their stretch: still justified.
+    const loose = set(`aa bb cc dd ee ff gg hh ${word}`, 310, composer)[0];
+    assert.equal(loose.meta?.dropped, undefined, composer);
+    assert.ok(Math.abs(loose.items.at(-2).x + loose.items.at(-2).width - 310) < 0.01, composer);
+    // One space across most of the line: left ragged, as one word would be,
+    // so the line holds both words rather than one.
+    const text = `aa bb ${word}${word}`;
+    const [two] = set(text, 200, composer);
+    assert.equal(lineText(text, two), "aa bb", composer);
+    assert.equal(two.meta?.dropped, "start, end", composer);
+    assert.ok(two.items.at(-1).x < 60, composer);
+  }
+});
+
+test("mesostic: a line without its letter is set as one, not as single words", () => {
+  // The "a" of "Call" isn't reachable from "mind": the words up to it go on one line, on the axis.
+  const text = "Call me Ishmael. Some years ago, never mind how long precisely, having little or no money in my purse";
+  const lines = setLines(text, { width: 320, modifiers: ["justify", { id: "mesostic", params: { position: 31 } }], composer: "paragraph" });
+  const words = lines.map((line) => lineText(text, line).split(" ").length);
+  assert.ok(words.every((count, k) => count > 1 || k === lines.length - 1), lines.map((line) => lineText(text, line)).join(" / "));
+});
+
 // A font with a width axis: at wdth w, letters are w / 10 wide (10 at 100).
 const variable = { ...font, axes: { wdth: { min: 50, default: 100, max: 150 } } };
 function variableShape({ text }, variations) {

@@ -430,8 +430,9 @@ namespace
 	}
 
 	/** Justifies with everything the paragraph's justification settings
-		allow. When all are at their maximum, word spaces stretch further
-		without limit. The line is pinned at both ends; the last line isn't,
+		allow. When all are at their maximum, word spaces stretch further,
+		until that's as bad as dropping the pins (PtsSolver.h); past that the
+		line is ragged. The line is pinned at both ends; the last line isn't,
 		so it follows align, flush left by default. modifiers/justify.js. */
 	class Justify : public PtsModifier
 	{

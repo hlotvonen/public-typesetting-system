@@ -123,7 +123,7 @@ for (const composer of ["paragraph", "single-line"]) {
     const text = "가나 다라 마바 사아자차카,";
     assert.deepEqual(pieces(set(text, composer, { width: 100, modifiers: { justify } }), text), ["가나 다라 마바 사아", "자차카,"]);
     assert.deepEqual(pieces(set(text, composer, { width: 100, modifiers: { justify, "avoid-runts": avoidRunts } }), text),
-      ["가나 ", "다라 ", "마바 사아자차카,"]);
+      ["가나 다라 ", "마바 사아자차카,"]);
     // Every break leaves part of the one word: forbidden all, the lines are as without it.
     const long = "가나다라마바사아자차";
     assert.deepEqual(pieces(set(long, composer, { modifiers: { "avoid-runts": avoidRunts } }), long), ["가나다라", "마바사아", "자차"]);
@@ -151,9 +151,9 @@ test("the paragraph composer may stretch a line rather than break a word, for th
   const text = "바다 나마 자카 타다사사 바하차 사다마라 카타파라,";
   const modifiers = { justify, "korean-breaks": koreanBreaks, "avoid-runts": avoidRunts };
   // Line by line, the first line breaks 타다사사, which fits within the
-  // tolerance, and the lines after it are a word each.
+  // tolerance, and the line after it is left ragged, its spaces too few to fill it.
   assert.deepEqual(pieces(set(text, "single-line", { width: 100, modifiers }), text),
-    ["바다 나마 자카 타다", "사사 ", "바하차 ", "사다마라 카타파라,"]);
+    ["바다 나마 자카 타다", "사사 바하차 ", "사다마라 카타파라,"]);
   assert.deepEqual(pieces(set(text, "paragraph", { width: 100, modifiers }), text),
     ["바다 나마 자카 ", "타다사사 바하차 사다", "마라 카타파라,"]);
 });

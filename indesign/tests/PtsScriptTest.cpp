@@ -601,11 +601,11 @@ int main(int argc, char** argv)
 		}
 		std::string json;
 		Ok(!host->Describe("nothing", json), "unknown");
-		Ok(infos.size() == 27 && infos[0].name == "Align left" && infos[0].params.empty(), "left");
+		Ok(infos.size() == 28 && infos[0].name == "Align left" && infos[0].params.empty(), "left");
 		Ok(infos[2].name == "Align center" && infos[2].params.empty(), "center");
 		const PtsModifierInfo& soft = infos[5];
 		Ok(soft.id == "soft-justify" && soft.params[0].key == "zone" && soft.params[0].unit == "length", "a length: " + soft.params[0].unit);
-		const PtsModifierInfo& cascade = infos[24];
+		const PtsModifierInfo& cascade = infos[25];
 		Ok(cascade.id == "cascading-word-sizes" && cascade.params[0].unit == "size", "a type size");
 		Ok(infos[18].params[2].unit.empty(), "a plain number");
 		const PtsModifierInfo& mesostic = infos[18];
@@ -733,7 +733,7 @@ int main(int argc, char** argv)
 		Ok(host != nullptr, "load: " + error);
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 30 && ids[27] == "mine" && ids[28] == "zed" && ids[29] == "zone", "the built-in ones, then the user's, by file name");
+		Ok(ids.size() == 31 && ids[28] == "mine" && ids[29] == "zed" && ids[30] == "zone", "the built-in ones, then the user's, by file name");
 		const auto logged = [](const std::string& file, const std::string& why)
 		{
 			for (const std::string& message : messages)

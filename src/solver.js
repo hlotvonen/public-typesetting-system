@@ -46,12 +46,26 @@ function expansionKey(e) {
 }
 
 // Cost of each preferred group that had to be dropped: more than any line
-// that keeps its pins (a badness of a million is spaces stretched about 20
-// times their stretch), so pins are only given up when nothing else is
-// possible: a one-word line can't be justified. A pin's dropCost, if any,
+// that keeps its pins within their limits, so pins are given up when they
+// can't be met: a one-word line can't be justified. Spaces that may
+// overstretch (Justify's) go past their limits only until that's as bad as
+// dropping the pins (a badness of a million is about 21.5 times their
+// stretch); further, the pins are dropped, so two words aren't stretched
+// across a line that one word alone would leave. A pin's dropCost, if any,
 // is its group's cost instead (the highest in the group): 0 for pins that
 // hold only if they fit, the line then costing as one without them.
 export const DROPPED_PENALTY = 1e6;
+
+// How long a segment may get: its natural width and stretch, or, if it may
+// overstretch, until its badness reaches limit (what dropping the pins that
+// stretch it costs). Infinity for no limit.
+export function longestOf(s, limit = Infinity) {
+  if (!s.soft || s.stretch === Infinity) return s.natural + s.stretch;
+  if (limit === Infinity) return Infinity;
+  if (s.stretch > EPSILON) return s.natural + s.stretch * Math.cbrt(Math.max(limit, 0) / 100);
+  if (s.glue > EPSILON && limit > 10000) return s.natural + s.glue * Math.cbrt((limit - 10000) / 100);
+  return s.natural;
+}
 
 // Ragged lines cost the badness of an invisible stretch at their unpinned
 // ends (TeX's ragged-right \rightskip) that can take this share of the span
@@ -94,7 +108,7 @@ export function solve(line, groups, options = {}) {
     for (const group of groups) {
       const preferred = points(group.filter((pin) => !pin.required));
       if (preferred.length === 0) continue;
-      if (!check(model, [...kept, ...preferred])) {
+      if (!check(model, [...kept, ...preferred], dropCostOf(group))) {
         dropped.push(...preferred);
         droppedCost += dropCostOf(group);
         continue;
@@ -345,8 +359,9 @@ function sorted(points) {
 }
 
 // Can all pins be met, with the line inside its span and no expansion past
-// its shrink or stretch?
-function check(model, pins) {
+// its shrink or stretch? limit: how bad an overstretched segment may get
+// (longestOf), the cost of dropping the pins being tried.
+function check(model, pins, limit = Infinity) {
   const { span } = model;
   const points = sorted(pins);
   if (points.length === 0) {
@@ -362,8 +377,7 @@ function check(model, pins) {
     }
     const s = segment(model, a, b);
     const length = b.x - a.x;
-    const longest = s.soft ? Infinity : s.natural + s.stretch;
-    if (length < s.natural - s.shrink - EPSILON || length > longest + EPSILON) return false;
+    if (length < s.natural - s.shrink - EPSILON || length > longestOf(s, limit) + EPSILON) return false;
   }
   const first = points[0];
   const last = points[points.length - 1];

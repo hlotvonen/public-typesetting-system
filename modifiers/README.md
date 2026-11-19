@@ -34,7 +34,7 @@ export default {
 };
 ```
 
-- `glue` is called for each space in the paragraph: word spaces, letter spacing and glyph scaling. Here it lets each one shrink and stretch according to the paragraph's Justification settings (InDesign's Paragraph options › Justification). `overstretch` lets word spaces stretch further (a justification "violation") to force justification. Without it, a line that can't be justified within the settings stays ragged, as with Semi justify.
+- `glue` is called for each space in the paragraph: word spaces, letter spacing and glyph scaling. Here it lets each one shrink and stretch according to the paragraph's Justification settings (InDesign's Paragraph options › Justification). `overstretch` lets word spaces stretch further (a justification "violation") to force justification, until that costs as much as giving it up: about 21 times their stretch. Without it, a line that can't be justified within the settings stays ragged, as with Semi justify.
 - `pins` holds the line's start at the left edge and its end at the right edge, so the spaces stretch to fill it: justified. Not on the last line, which gets no pins.
 - `align` places a line no pin holds: 0 is flush left, 0.5 centered, 1 flush right. Here that's the last line.
 
@@ -130,7 +130,7 @@ When several modifiers have the same hook, each is called in stack order: `glue`
 | `unligate` | Set `true` on a `ligature` kashida to break the ligature: the word is set unligated on every line, `ligature.width` its kashida's natural width, its tatweel growing from 0. The Kashida modifier's Ligatures: Break does, and gives the `fallback` no stretch. Lam-alef is never offered |
 | `priority` | Lower priorities change first: word spaces 0, letter spacing 1, glyphs 2 and 3 |
 | `more` | Further parts that change after the first, each `{ priority, shrink, stretch }`: a glyph's scaling after its width axis. `applyLimits` sets them too |
-| `overstretch` | `true` lets it stretch past `stretch` when nothing else is left, at a high cost, rather than give up the pins. Justify sets it on word spaces |
+| `overstretch` | `true` lets it stretch past `stretch` when nothing else is left, at a high cost, rather than give up the pins: until that costs as much as dropping them (a million, or their `dropCost`), about 21 times its stretch. Further, the pins are dropped. Justify sets it on word spaces |
 | `gather` | `true`: on a line that stretches, the last space in the text with `gather` (between pins) takes all of it, what every space there would have taken, and none other stretches. The line costs as if it hadn't, so the breaks don't change. The Kashida modifier's Lengthen sets it on kashidas, to put a line's stretch in its last word |
 
 Its `ctx` has only `text`, `style`, `measure` and `isLastLine`: a space is glued once, whatever line it ends up on, so there's no line number or span. A `glue` that reads `ctx.isLastLine` has the paragraph glued twice, once for its last line.
@@ -173,7 +173,7 @@ A **pin**: `{ at, x }`, `at` being one of:
 - `"space"`, with `near` (0 to 1): of the line's word spaces, the one whose center, at natural widths, is nearest that share of the line's natural width, the first of two as near; its center is held. A line without a word space has no such pin.
 - `"letter"`, with `letter` (one character), `matchCase` and `near`: the same, of the line's letters that are `letter`, lower or upper case alike unless `matchCase`.
 
-`required: true` makes the line not fit at all unless the pin is met, instead of dropping it. A dropped modifier's pins cost the line a million, so that they're given up only when nothing else fits; `dropCost` sets that cost instead (the highest in the list), 0 for a pin held only if it fits. `alone: true` makes a pin kept or dropped on its own, not with the modifier's others. Soft justify's pins have both, so with Center on a word space holding a space where they can't both be met, the end that can still reach its place does.
+`required: true` makes the line not fit at all unless the pin is met, instead of dropping it. A dropped modifier's pins cost the line a million, so that they're given up only when nothing else fits, or when keeping them would overstretch spaces worse than that; `dropCost` sets that cost instead (the highest in the list), 0 for a pin held only if it fits. `alone: true` makes a pin kept or dropped on its own, not with the modifier's others. Soft justify's pins have both, so with Center on a word space holding a space where they can't both be met, the end that can still reach its place does.
 
 A **break candidate**, for `breakPenalty`: `{ kind, char, penalty }`, `penalty` being its own (a hyphen's, from the Hyphenation settings, with the Better Spacing–Fewer Hyphens slider). `kind` is `"space"`, `"hyphen"`, `"dash"` (after a hyphen, en or em dash between two words) or `"end"` (the paragraph's end), `"tab"` (after a tab) or `"line-end"` (after a forced line break, U+2028: a line can't run past one, so it's its only break there); also `"inside"` (inside a word: between Hangul syllables, when nothing else fits or every other line's spaces stretch past the tolerance; in InDesign anywhere, when nothing else fits; Line breaks (Korean) limits them or forbids them). `char` is where the next line would start in `ctx.text`.
 
