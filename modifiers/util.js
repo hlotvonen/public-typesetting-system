@@ -50,6 +50,65 @@ export function singleWordAlign(line, ctx) {
 
 const SINGLE_WORD_ALIGN = { start: 0, center: 0.5, end: 1 };
 
+// The hooks of a modifier that sets spaces where its rules say (French
+// punctuation spacing, Spacing patterns). spotsOf(text, params) lists them,
+// each { start, end, width, bind }: text[start..end) a run of typed spaces,
+// or, with start === end, a place with none, where it asks for a gap (the
+// gaps hook). Either is set width word spaces wide, at the paragraph's
+// desired word spacing, neither shrinking nor stretching; with bind, no line
+// breaks there. A typed one's kind becomes "fixed". With width null, a typed
+// one is left as it is, only bound.
+export function spotHooks(spotsOf) {
+  const found = new Map();
+  const spots = (text, params) => {
+    const key = `${JSON.stringify(params)}|${text}`;
+    if (!found.has(key)) {
+      if (found.size > 1000) found.clear();
+      const byStart = new Map();
+      const byEnd = new Map();
+      for (const spot of spotsOf(text, params)) {
+        if (spot.width === null ? !spot.bind : !(spot.width >= 0)) continue;
+        if (spot.width !== null) byStart.set(spot.start, spot);
+        if (spot.bind || !byEnd.has(spot.end)) byEnd.set(spot.end, spot);
+      }
+      found.set(key, { byStart, byEnd });
+    }
+    return found.get(key);
+  };
+  return {
+    gaps(ctx, params) {
+      return [...spots(ctx.text, params).byStart.values()].filter((s) => s.start === s.end).map((s) => s.start);
+    },
+    glue(space, ctx, params) {
+      const spot = spots(ctx.text, params).byStart.get(space.char);
+      if (!spot) return;
+      if (space.kind === "gap" && spot.start === spot.end) {
+        space.natural = spot.width * (space.unit ?? 0) * (ctx.style?.wordSpacing?.desired ?? 1);
+      } else if ((space.kind === "space" || space.kind === "sentence") && spot.end > spot.start) {
+        space.kind = "fixed";
+        space.natural *= spot.width;
+      } else {
+        return;
+      }
+      space.shrink = 0;
+      space.stretch = 0;
+      space.overstretch = false;
+      space.limits = { shrink: 0, stretch: 0 };
+      delete space.more;
+    },
+    breakPenalty(candidate, ctx, params) {
+      if (candidate.kind === "hyphen") return 0;
+      return spots(ctx.text, params).byEnd.get(candidate.char)?.bind ? 10000 : 0;
+    },
+  };
+}
+
+// The runs of typed spaces in text, each [start, end), between two
+// characters that aren't.
+export function* spaceRuns(text) {
+  for (const match of text.matchAll(/(?<=\S)\s+(?=\S)/gu)) yield [match.index, match.index + match[0].length];
+}
+
 // Lets an expansion shrink and stretch as far as the paragraph's
 // justification settings allow (its limits, set by the engine), in all its
 // parts. { stretch: false } leaves it shrinking only.

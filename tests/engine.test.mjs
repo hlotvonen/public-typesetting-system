@@ -521,6 +521,85 @@ test("french punctuation spacing adds the spaces where none is typed, unless Add
   assert.ok(at[3] - at[1] > 15);
 });
 
+test("the gaps hook: an empty gap before each character it names, for glue to widen", () => {
+  const seen = [];
+  registry["gaps-at"] = {
+    id: "gaps-at",
+    gaps: (ctx) => [2, 4, 99, "x"],
+    glue(space) {
+      if (space.kind !== "gap") return;
+      seen.push([space.char, space.unit, space.natural]);
+      space.natural = 3;
+    },
+  };
+  // Not inside a ligature, nor beside a space.
+  const text = "abc d";
+  const [line] = setLines(text, { shape: shapeWith(new Set([1])), modifiers: ["gaps-at"] });
+  assert.ok(seen.length > 0);
+  for (const glued of seen) assert.deepEqual(glued, [2, 5, 0]);
+  assert.deepEqual(line.items.map((item) => item.x), [0, 23, 33, 38]);
+});
+
+test("spacing patterns: thin spaces in initials, dates, digit groups and before units, hair spaces at an em dash", () => {
+  // Each letter 10, a space 5. How much wider than its glyph each character's gap after is.
+  const extra = (text, modifiers) => {
+    const [line] = setLines(text, { width: 1000, modifiers });
+    const x = Object.fromEntries(line.items.map((item) => [item.char, item.x + item.width]));
+    return (at) => line.items.find((item) => item.char === at).x - x[at - 1];
+  };
+  const text = "M.A. 25.3.2023 100% 12345 1234 a—b 3x4";
+  const plain = extra(text, []);
+  const spaced = extra(text, ["spacing-patterns"]);
+  const at = (s, from = 0) => text.indexOf(s, from);
+  for (const [where, width] of [
+    [at("A"), 2.5], [at("3."), 2.5], [at("2023"), 2.5], [at("%"), 2.5], [at("345"), 2.5], [at("—"), 1], [at("b"), 1],
+    [at("5."), 0], [at("023"), 0], [at("234 "), 0], [at("x"), 5],
+  ]) {
+    assert.equal(plain(where), 0, `${where}`);
+    assert.equal(spaced(where), width, `${where}`);
+  }
+  // Four digits too; your own pattern.
+  const more = extra(text, [{ id: "spacing-patterns", params: { digits: "4", pattern: "(?<=\\d)\\s*(?=x\\d)" } }]);
+  assert.equal(more(at("234 ")), 2.5);
+  assert.equal(more(at("x")), 2.5);
+  // Math signs and ratios: both sides alike, between numbers; not a sign,
+  // 10× better, hex, nor a time.
+  const math = "3x4 1−1=2 5×cm 1:1 3:00 +12 10× 0x1F 16:9";
+  const signs = extra(math, ["spacing-patterns"]);
+  const thin = extra(math, [{ id: "spacing-patterns", params: { math: "thin" } }]);
+  const on = (s, offset = 0) => math.indexOf(s) + offset;
+  for (const where of [on("x4"), on("x4", 1), on("−"), on("−", 1), on("=2"), on("=2", 1)]) {
+    assert.equal(signs(where), 5, `${where}`);
+    assert.equal(thin(where), 2.5, `${where}`);
+  }
+  for (const where of [on(":1 "), on(":1 ", 1), on(":9"), on(":9", 1)]) assert.equal(signs(where), 2.5, `${where}`);
+  for (const where of [on("×c"), on("×c", 1), on(":00"), on(":00", 1), on("12"), on("× "), on("x1F"), on("x1F", 1)]) {
+    assert.equal(signs(where), 0, `${where}`);
+  }
+  // Off: nothing.
+  const off = extra(text, [{ id: "spacing-patterns", params: { initials: false, dates: false, digits: "off", units: false, dashes: false } }]);
+  for (const where of [at("A"), at("3."), at("%"), at("345"), at("—")]) assert.equal(off(where), 0, `${where}`);
+  // Typed: M. A., 1 000, 10 %: thin, fixed in a justified line, not broken.
+  const typed = "M. A. 1 000 kg aa bb";
+  const [line] = setLines(typed, { width: 120, modifiers: ["spacing-patterns", "justify"] });
+  const x = Object.fromEntries(line.items.map((item) => [item.char, item]));
+  const gap = (a) => x[a + 1].x - (x[a - 1].x + x[a - 1].width);
+  for (const space of [2, 7, 11]) assert.equal(gap(space), 2.5, `${space}`);
+  assert.ok(gap(5) > 5);
+  for (const composer of ["single-line", "paragraph"]) {
+    const set = (t, modifiers) => setLines(t, { composer, modifiers }).map((l) => lineText(t, l));
+    assert.deepEqual(set("aaaaaaa 10 %", []), ["aaaaaaa 10", "%"], composer);
+    assert.deepEqual(set("aaaaaaa 10 %", ["spacing-patterns"]), ["aaaaaaa", "10 %"], composer);
+    // After an em dash a line may break; before it, not.
+    assert.deepEqual(set("aaaaaa bb — cccc", ["spacing-patterns"]), ["aaaaaa bb —", "cccc"], composer);
+    // – – stays together, a suffix with the word before it; their spaces as they are.
+    assert.deepEqual(set("aaaaaaa b – – cc", []), ["aaaaaaa b –", "– cc"], composer);
+    assert.deepEqual(set("aaaaaaa b – – cc", ["spacing-patterns"]), ["aaaaaaa b", "– – cc"], composer);
+    assert.deepEqual(set("aaaaaaa bb -cc", []), ["aaaaaaa bb", "-cc"], composer);
+    assert.deepEqual(set("aaaaaaa bb -cc", ["spacing-patterns"]), ["aaaaaaa", "bb -cc"], composer);
+  }
+});
+
 test("ctx.startChar is where the line starts in the text, in every line's hooks", () => {
   const seen = [];
   registry["start-char"] = {

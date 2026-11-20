@@ -373,7 +373,7 @@ export function compose(story, frame, options) {
     // Kashida points, even with the paragraph's kashida off, as a modifier
     // may turn it on (the Kashida modifier).
     const breaksKey = `${shapeKey}|${cache.id(hyphenate)}|${JSON.stringify(style.hyphenation)}|${cache.id(lineBreaks)}|${style.lineBreak}`;
-    const { candidates: breaks, insideBreaks, lastResort, kashidaAt, gapAt } = cache.remember(`breaks|${breaksKey}`, () => {
+    const { candidates: breaks, insideBreaks, lastResort, kashidaAt, gapAt: textGaps } = cache.remember(`breaks|${breaksKey}`, () => {
       const breaks = breakCandidates(paragraph, items, runs, info.scripts, style, shapeText, hyphenate, lineBreaks);
       return {
         candidates: breaks.candidates, insideBreaks: breaks.inside, kashidaAt: kashidaItems(info.text, items, shapeText),
@@ -381,6 +381,13 @@ export function compose(story, frame, options) {
         gapAt: gapItems(paragraph.text, items, breaks.candidates),
       };
     });
+    // And the gaps the stack's gaps hooks ask for, where no space is typed.
+    const wanted = [];
+    callEach(stack, "gaps", (hook, params) => {
+      const value = hook({ paragraphIndex, text: paragraph.text, style: paragraph.style, state }, params);
+      if (Array.isArray(value)) wanted.push(...value);
+    });
+    const gapAt = wanted.length > 0 ? askedGaps(items, textGaps, wanted) : textGaps;
     // With punctuation ending a line, a candidate for each way it may end
     // (endWays): keeping its aki, dropping it, hanging.
     const candidates = cache.remember(`ends|${breaksKey}|${JSON.stringify(style.cjk)}`, () => endWays(breaks, items, style.cjk));
@@ -2100,7 +2107,7 @@ function objectItem(paragraph, char, run, autoLeading) {
 
 // spaceWidth(item): the width of a space in the item's font and size, the
 // unit of letter spacing; 0 when the paragraph has no letter spacing, unless
-// always (a punctuation gap's unit).
+// always (a "gap"'s unit).
 function spaceWidthsOf(used, runs, shapeText) {
   const widths = new Map();
   return (item, always = false) => {
@@ -2622,9 +2629,10 @@ function kashidas(items, leadLength, start, end, kashidaAt, style) {
 // - "headline": between two syllables the headline joins (Devanagari).
 //   Nothing, and no limit: only a modifier stretches it (Headline), with
 //   the headline drawn across it (insertHeadlines).
-// - "punctuation": before ; ! ? : » and after «, with no space typed there.
-//   Nothing, and no limit: only a modifier widens it (French punctuation
-//   spacing). Its unit is a space in the punctuation's font.
+// - "gap": where a gaps hook asked for one, with no space typed there.
+//   Nothing, and no limit: only a modifier's glue widens it (French
+//   punctuation spacing, Spacing patterns). Its unit is a space in the font
+//   of the character after it.
 // And "aki" (akiSpace) beside punctuation with aki.
 function gaps(items, leadLength, start, end, gapAt, style, spaceWidth) {
   const expansions = [];
@@ -2642,11 +2650,10 @@ function gaps(items, leadLength, start, end, gapAt, style, spaceWidth) {
         after: k - 1, count: 0, kind, natural: 0, shrink: 0, stretch: 0, priority: PRIORITY.headline, em: items[k].size,
         limits: { shrink: 0, stretch: 0 },
       });
-    } else if (kind === "punctuation-before" || kind === "punctuation-after") {
-      const mark = items[kind === "punctuation-before" ? k : k - 1];
+    } else if (kind === "gap") {
       expansions.push({
-        after: k - 1, count: 0, kind: "punctuation", natural: 0, shrink: 0, stretch: 0, priority: PRIORITY.space,
-        em: mark.size, unit: spaceWidth(mark, true), limits: { shrink: 0, stretch: 0 },
+        after: k - 1, count: 0, kind, natural: 0, shrink: 0, stretch: 0, priority: PRIORITY.space,
+        em: items[k].size, unit: spaceWidth(items[k], true), limits: { shrink: 0, stretch: 0 },
       });
     } else if ((kind === "mixed-before" || kind === "mixed-after") && style.cjk.autospace) {
       const em = items[kind === "mixed-before" ? k - 1 : k].size;
@@ -2813,11 +2820,22 @@ function headlineJoins(items, k) {
 // two of its clusters elsewhere; "headline" between
 // two syllables the headline joins (headlineJoins); "cjk" between two kanji
 // or kana; "mixed-before" between a kanji or kana and a Latin letter or
-// digit after it, "mixed-after" the other way round; "punctuation-before"
-// before ; ! ? : » and "punctuation-after" after «, where no space is typed.
-const PUNCTUATION_GAP_BEFORE = ";!?:»";
-const PUNCTUATION_GAP_AFTER = "«";
-const PUNCTUATION_GAP_TEXT = /[;!?:«»]/u;
+// digit after it, "mixed-after" the other way round.
+//
+// askedGaps(items, gapAt, chars): gapAt and "gap" before each character the
+// gaps hooks named, by its index in the text, where that character starts
+// a glyph and the one before ends another, neither a space (nor a no-break
+// one), and no other gap is there.
+function askedGaps(items, gapAt, chars) {
+  const wanted = new Set(chars.filter(Number.isInteger));
+  const at = new Map(gapAt);
+  for (let k = 1; k < items.length; k++) {
+    const [a, b] = [items[k - 1], items[k]];
+    if (!wanted.has(b.char) || at.has(k) || a.kind !== "glyph" || b.kind !== "glyph" || a.isSpace || b.isSpace || !(b.char > a.char)) continue;
+    at.set(k, "gap");
+  }
+  return at;
+}
 
 function gapItems(text, items, candidates) {
   const at = new Map();
@@ -2833,16 +2851,6 @@ function gapItems(text, items, candidates) {
   }
   if (HEADLINE_TEXT.test(text)) {
     for (let k = 1; k < items.length; k++) if (headlineJoins(items, k)) at.set(k, "headline");
-  }
-  // Before ; ! ? : » and after «, with no space typed between.
-  if (PUNCTUATION_GAP_TEXT.test(text)) {
-    for (let k = 1; k < items.length; k++) {
-      const [a, b] = [items[k - 1], items[k]];
-      if (at.has(k) || a.kind !== "glyph" || b.kind !== "glyph" || a.isSpace || b.isSpace || !(b.char > a.char)) continue;
-      if (/\s/u.test(text[b.char - 1]) || /\s/u.test(text[b.char])) continue; // a no-break space
-      if (PUNCTUATION_GAP_BEFORE.includes(text[b.char])) at.set(k, "punctuation-before");
-      else if (PUNCTUATION_GAP_AFTER.includes(text[b.char - 1])) at.set(k, "punctuation-after");
-    }
   }
   if (!/[\p{scx=Hani}\p{scx=Hira}\p{scx=Kana}]/u.test(text)) return at;
   for (let k = 1; k < items.length; k++) {

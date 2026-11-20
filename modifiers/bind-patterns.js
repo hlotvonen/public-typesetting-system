@@ -15,7 +15,7 @@ export default {
       label: "Before the break (regular expression)",
     },
     after: {
-      type: "text", default: "^(?:[–—](?!\\S)|(?:%|‰|°[CF]?|kg|mg|g|km|cm|mm|m|ml|l|min|h|s)(?![\\p{L}\\p{N}]))",
+      type: "text", default: "^(?:[–—](?!\\S)|(?:%|‰|°[CF]?|€|£|¥|kr|kg|mg|g|km|cm|mm|m|ml|l|min|h|s)(?![\\p{L}\\p{N}]))",
       label: "After the break (regular expression)",
     },
     penalty: { type: "number", default: 10000, min: 0, max: 10000, step: 50, label: "Penalty (10000: never break)" },

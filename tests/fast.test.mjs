@@ -43,7 +43,9 @@ function random(seed) {
 
 const words = {
   // With French punctuation set apart, for French punctuation spacing.
-  latin: [...SAMPLES.english.text.split(/\s+/).filter(Boolean), "?", "!", ":", ";", "«", "»", "oui?!", "«non»", "10:30", "dit:"],
+  latin: [...SAMPLES.english.text.split(/\s+/).filter(Boolean), "?", "!", ":", ";", "«", "»", "oui?!", "«non»", "10:30", "dit:",
+    "M.A.", "25.3.2023", "100%", "10000", "1", "000", "kg", "sanan—ja", "—",
+    "3x4", "1−1=2", "×", "−", "1:1", "16:9", "–", "-lennolle"],
   arabic: SAMPLES.arabic.text.split(/\s+/).filter(Boolean),
 };
 
@@ -91,6 +93,8 @@ const stacks = [
   [M("french-spacing"), M("justify")],
   [M("tex-justify"), M("french-spacing", { thin: 0.25, guillemets: false })],
   [M("french-spacing", { missing: false }), M("justify")],
+  [M("spacing-patterns"), M("justify")],
+  [M("spacing-patterns", { digits: "4", pattern: "(?<=\\p{L})(?=\\p{N})" }), M("french-spacing"), M("tex-justify")],
 ];
 
 function paragraphFor(seed) {

@@ -38,12 +38,13 @@ import paragraphShape from "./paragraph-shape.js";
 import balanceRaggedLines from "./balance-ragged-lines.js";
 import bindPatterns from "./bind-patterns.js";
 import frenchSpacing from "./french-spacing.js";
+import spacingPatterns from "./spacing-patterns.js";
 
 // Grouped by what they do: alignment and justification; what justifying may
 // stretch; an axis down the text; where lines start; where lines may break;
 // sizes; baseline shifts; the paragraph's direction; the composer's settings.
 export default [
-  alignLeft, alignRight, alignCenter, justify, semiJustify, softJustify, ragShaper, ragPattern, balanceRaggedLines, texJustify, stretchSentenceSpaces, frenchSpacing,
+  alignLeft, alignRight, alignCenter, justify, semiJustify, softJustify, ragShaper, ragPattern, balanceRaggedLines, texJustify, stretchSentenceSpaces, frenchSpacing, spacingPatterns,
   alternateJustifiedRag, alternateLeftRightRag, shortLastLineToEnd, centerVerse,
   kashida, headline, paragraphDirection,
   centerOnWordSpace, centerOnLetter, mesostic,

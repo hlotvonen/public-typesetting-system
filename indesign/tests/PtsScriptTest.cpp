@@ -130,11 +130,11 @@ int main(int argc, char** argv)
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 33 && ids[0] == "align-left" && ids[1] == "align-right" && ids[2] == "align-center" && ids[3] == "justify" && ids[4] == "semi-justify" &&
+		Ok(ids.size() == 34 && ids[0] == "align-left" && ids[1] == "align-right" && ids[2] == "align-center" && ids[3] == "justify" && ids[4] == "semi-justify" &&
 		   ids[5] == "soft-justify" && ids[6] == "rag-shaper" && ids[7] == "rag-pattern" && ids[8] == "balance-ragged-lines" && ids[11] == "french-spacing" &&
-		   ids[14] == "short-last-line-to-end" && ids[15] == "center-verse" && ids[16] == "kashida" && ids[17] == "paragraph-direction" && ids[22] == "hanging-indent" &&
-		   ids[23] == "paragraph-shape" && ids[25] == "bind-patterns" && ids[26] == "avoid-runts" && ids[28] == "max-chars" && ids[29] == "korean-breaks" &&
-		   ids[31] == "size-justify" && ids[32] == "shift-paragraph-ends" &&
+		   ids[12] == "spacing-patterns" && ids[15] == "short-last-line-to-end" && ids[16] == "center-verse" && ids[17] == "kashida" &&
+		   ids[18] == "paragraph-direction" && ids[23] == "hanging-indent" && ids[24] == "paragraph-shape" && ids[26] == "bind-patterns" &&
+		   ids[27] == "avoid-runts" && ids[29] == "max-chars" && ids[30] == "korean-breaks" && ids[32] == "size-justify" && ids[33] == "shift-paragraph-ends" &&
 		   std::find(ids.begin(), ids.end(), "run-in-paragraphs") == ids.end() && std::find(ids.begin(), ids.end(), "japanese") == ids.end() &&
 		   std::find(ids.begin(), ids.end(), "thai-word-gaps") == ids.end() && std::find(ids.begin(), ids.end(), "headline") == ids.end() &&
 		   std::find(ids.begin(), ids.end(), "composer-settings") == ids.end(),
@@ -606,14 +606,14 @@ int main(int argc, char** argv)
 		}
 		std::string json;
 		Ok(!host->Describe("nothing", json), "unknown");
-		Ok(infos.size() == 33 && infos[0].name == "Align left" && infos[0].params.empty(), "left");
+		Ok(infos.size() == 34 && infos[0].name == "Align left" && infos[0].params.empty(), "left");
 		Ok(infos[2].name == "Align center" && infos[2].params.empty(), "center");
 		const PtsModifierInfo& soft = infos[5];
 		Ok(soft.id == "soft-justify" && soft.params[0].key == "zone" && soft.params[0].unit == "length", "a length: " + soft.params[0].unit);
-		const PtsModifierInfo& cascade = infos[30];
+		const PtsModifierInfo& cascade = infos[31];
 		Ok(cascade.id == "cascading-word-sizes" && cascade.params[0].unit == "size", "a type size");
-		Ok(infos[20].params[2].unit.empty(), "a plain number");
-		const PtsModifierInfo& mesostic = infos[20];
+		Ok(infos[21].params[2].unit.empty(), "a plain number");
+		const PtsModifierInfo& mesostic = infos[21];
 		Ok(mesostic.id == "mesostic" && mesostic.params.size() == 3, "mesostic's params");
 		Ok(mesostic.params[0].type == "text" && mesostic.params[0].defaultValue.string == "Call me Ishmael", "text");
 		Ok(mesostic.params[1].type == "select" && mesostic.params[1].options.size() == 2 &&
@@ -738,7 +738,7 @@ int main(int argc, char** argv)
 		Ok(host != nullptr, "load: " + error);
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 36 && ids[33] == "mine" && ids[34] == "zed" && ids[35] == "zone", "the built-in ones, then the user's, by file name");
+		Ok(ids.size() == 37 && ids[34] == "mine" && ids[35] == "zed" && ids[36] == "zone", "the built-in ones, then the user's, by file name");
 		const auto logged = [](const std::string& file, const std::string& why)
 		{
 			for (const std::string& message : messages)
