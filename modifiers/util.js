@@ -50,11 +50,45 @@ export function singleWordAlign(line, ctx) {
 
 const SINGLE_WORD_ALIGN = { start: 0, center: 0.5, end: 1 };
 
+// The badness a justified line's pins hold it to (a pin's limit) at which
+// the line gives up where its word spaces would be wider than width, as a
+// fraction of a space (8: 800%), so it's set ragged instead; from the
+// paragraph's desired word spacing and the line's own stretch. Word spaces
+// stretch first. Once everything is at its maximum (line.stretch: letter
+// spacing's, glyph scaling's, gaps' too), the expansions that may
+// overstretch (line.soft: word spaces, and Thai's or Japanese's gaps) share
+// what's left by their stretch, until their badness, 100 · (how far /
+// line.stretch)³, reaches the limit (solver.js's longestOf); with no stretch,
+// 10000 more, how far being measured against their natural width.
+// Infinity: never (NEVER_RAG). Never under the line's own stretch. Undefined for a line without a word space
+// (one word, set by Single Word Justification), one that stretches without
+// limit, or one whose word spaces don't overstretch.
+export const NEVER_RAG = 1e15;
+export function ragCost(line, ctx, width) {
+  const { natural, stretch } = line.spaces;
+  const soft = line.soft;
+  const desired = ctx.style.wordSpacing?.desired ?? 1;
+  if (!(natural > 1e-9) || !(desired > 0) || !Number.isFinite(line.stretch)) return undefined;
+  if (width === Infinity) return NEVER_RAG;
+  // How much wider the word spaces get at width, and the line with them.
+  const wanted = natural * Math.max(width / desired - 1, 0);
+  let wider = wanted;
+  if (wanted > stretch) {
+    const share = soft.stretch > 1e-9 ? stretch / soft.stretch : soft.natural > 1e-9 ? natural / soft.natural : 0;
+    if (!(share > 1e-9)) return undefined;
+    wider = line.stretch + (wanted - stretch) / share;
+  }
+  // At least 100: Rag past below the maximum word spacing leaves the line
+  // its stretch.
+  if (line.stretch > 1e-9) return 100 * Math.max(wider / line.stretch, 1) ** 3;
+  return 10000 + 100 * (wider / (soft.natural > 1e-9 ? soft.natural : natural)) ** 3;
+}
+
 // Whether the line holds a flush space (InDesign's, U+2001), between words:
 // it takes all the stretch of a justified line, so a modifier that
 // justifies justifies a last line with one too, as InDesign does.
 export function holdsFlushSpace(line, ctx) {
-  return ctx.text.slice(ctx.startChar, line.endChar).trim().includes(" ");
+  return ctx.text.slice(ctx.startChar, line.endChar).trim().includes("\u2001");
 }
 
 // The hooks of a modifier that sets spaces where its rules say (French

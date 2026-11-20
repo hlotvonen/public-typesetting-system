@@ -547,7 +547,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
         numbers: $("listNumbers").value,
         start: Number.isFinite($("listStart").valueAsNumber) ? $("listStart").valueAsNumber : 1,
         align: $("listAlign").value,
-        after: { tab: "\t", space: " ", en: " ", none: "" }[$("listAfter").value] ?? "\t",
+        after: { tab: "\t", space: " ", en: "\u2002", none: "" }[$("listAfter").value] ?? "\t",
         tab: Number.isFinite($("listTab").valueAsNumber) ? $("listTab").valueAsNumber : null,
       },
       opticalMargin: $("opticalMargin").checked ? Math.max($("opticalMarginSize").valueAsNumber || 0, 0) : 0,

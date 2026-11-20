@@ -724,6 +724,8 @@ export function compose(story, frame, options) {
       const { total } = sums;
       const light = new LightLine(setup.span, sums.natural, total.rawShrink, total.infinite > 0 ? Infinity : total.rawStretch,
         candidate.char, setup.slot.baseline, paragraphIndex, reads, alignOf, ctx);
+      light.spaces = { natural: total.spaceNatural, stretch: total.spaceStretch };
+      light.soft = { natural: total.softNatural, stretch: total.softStretch };
       ragOn(light, ctx);
       const groups = pinsOn(light, ctx);
       let points = null;
@@ -755,16 +757,30 @@ export function compose(story, frame, options) {
       line.naturalWidth = naturalWidth(line.items, line.expansions);
       let shrink = 0;
       let stretch = 0;
+      const spaces = { natural: 0, stretch: 0 };
+      const soft = { natural: 0, stretch: 0 };
       for (const e of line.expansions) {
         shrink += e.shrink ?? 0;
         stretch += e.stretch ?? 0;
+        let own = finiteStretch(e.stretch);
         for (const part of e.more ?? []) {
           shrink += part.shrink ?? 0;
           stretch += part.stretch ?? 0;
+          own += finiteStretch(part.stretch);
+        }
+        if (e.kind === "space" || e.kind === "sentence") {
+          spaces.natural += e.natural;
+          spaces.stretch += own;
+        }
+        if (e.overstretch && e.overstretch !== "wordless") {
+          soft.natural += e.natural;
+          soft.stretch += own;
         }
       }
       const light = new LightLine(line.span, line.naturalWidth, shrink, stretch, candidate.char, baseline, paragraphIndex,
         reads, alignOf, ctx);
+      light.spaces = spaces;
+      light.soft = soft;
       ragOn(light, ctx);
       line.ragZone = light.ragZone;
       line.ragTarget = light.ragTarget;
@@ -2169,11 +2185,11 @@ export const RIGHT_INDENT_TAB = "\u0008";
 // InDesign's flush space: as wide as a word space, it takes all the stretch
 // of a justified line it's on, before anything else (an expansion of kind
 // "flush"), and the justifying modifiers justify a last line with one.
-export const FLUSH_SPACE = " ";
+export const FLUSH_SPACE = "\u2001";
 // Spaces of their own width, as InDesign's en, em, thin, hair and others:
 // they break and trail a line as word spaces do, but don't change with the
 // word spacing or justification.
-const FIXED_SPACE = /[  -  -  　]/;
+const FIXED_SPACE = /[\u2000\u2002-\u2006\u2008-\u200A\u205F\u3000]/;
 
 // A flush space's item: a word space's glyph and width.
 function flushItem(space, char, run) {
@@ -3483,6 +3499,11 @@ class LightLine {
     this.naturalWidth = naturalWidth;
     this.shrink = shrink;
     this.stretch = stretch;
+    // Its word spaces' natural width and stretch, and those of the
+    // expansions that may overstretch, which share what's past the line's
+    // stretch by their stretch (solver.js); stretch without limit left out.
+    this.spaces = { natural: 0, stretch: 0 };
+    this.soft = { natural: 0, stretch: 0 };
     this.endChar = endChar;
     this.ragZone = undefined;
     this.ragTarget = undefined;
@@ -3686,6 +3707,13 @@ function describe(line, solution, style) {
   }
   line.meta.cost = solution.cost.total;
   if (penalty !== 0) line.meta.penalty = penalty;
+}
+
+// A part's stretch as the solver's model takes it, without limit left out:
+// a light line's spaces and soft (fast.js's valuesOf).
+function finiteStretch(stretch) {
+  const s = Math.max(stretch ?? 0, 0);
+  return s === Infinity ? 0 : s;
 }
 
 // Sum of item widths, with each expansion at its natural width, trailing

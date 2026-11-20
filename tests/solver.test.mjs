@@ -62,6 +62,24 @@ test("dropping a group costs a million, or the highest of its pins' dropCost", (
   near(dropped([{ ...start(0), dropCost: 0 }, { ...end(100), dropCost: 0 }]), 0);
 });
 
+test("a pin's limit sets how far its spaces overstretch, its dropCost what giving up costs", () => {
+  // The space (5, stretching 5) overstretched to 60: badness 100 · 11³.
+  const soft = () => {
+    const l = glue(line("ab cd"), { stretch: 1 });
+    for (const e of l.expansions) e.overstretch = true;
+    return l;
+  };
+  const pinned = (more) => solve(soft(), [[start(0, more), end(100, more)]]);
+  near(pinned({}).cost.glue, 100 * 11 ** 3); // within a million
+  const sooner = pinned({ limit: 1e5 });
+  assert.deepEqual(sooner.kept, []);
+  near(sooner.cost.dropped, DROPPED_PENALTY); // giving up sooner costs as much
+  // Kept past its dropCost, the line costs no more than its dropCost.
+  const later = pinned({ limit: 1e7, dropCost: 1e5 });
+  assert.equal(later.kept.length, 2);
+  near(later.cost.glue, 1e5);
+});
+
 test("two groups pinning the same point keep it once", () => {
   const s = solve(glue(line("ab cd"), { stretch: Infinity }), [[start(0), end(100)], [start(0)]]);
   assert.equal(s.kept.length, 2);

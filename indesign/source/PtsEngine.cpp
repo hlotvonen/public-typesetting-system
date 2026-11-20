@@ -215,6 +215,13 @@ namespace
 		return expansion.kind == PtsExpansion::kSpace || expansion.kind == PtsExpansion::kSentence;
 	}
 
+	/** A stretch at least 0, 0 if without limit: as PtsSumsOf counts it. */
+	double FiniteStretch(double stretch)
+	{
+		const double s = std::max(stretch, 0.0);
+		return s == kPtsInfinity ? 0.0 : s;
+	}
+
 	/** Index of the last end whose natural width is at most width, or 0. */
 	int GuessIndex(int count, const std::function<double(int)>& naturalWidth, double width)
 	{
@@ -484,37 +491,91 @@ namespace
 		return !fitting.empty() ? fitting : std::vector<TentativeLine>{line(longest)};
 	}
 
-	/** Whether the line holds a flush space between words, so a modifier
-		that justifies justifies it, even last. util.js's holdsFlushSpace,
-		which trims JavaScript's white space. */
-	bool HoldsFlushSpace(const PtsLightLine& line, const PtsLineContext& ctx)
+	/** JavaScript's white space, which its trim takes off. */
+	bool IsBlank(char16_t c)
+	{
+		return c == u' ' || (c >= u'\t' && c <= u'\r') || c == 0x00A0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) ||
+			   c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000 || c == 0xFEFF;
+	}
+
+	/** Whether the line's text, its ends trimmed, has a character such that
+		has(c); false if the text isn't known. */
+	template <typename Has>
+	bool LineHas(const PtsLightLine& line, const PtsLineContext& ctx, Has has)
 	{
 		if (ctx.text == nullptr || line.endChar < 0)
 		{
 			return false;
 		}
-		const auto blank = [](char16_t c)
-		{
-			return c == u' ' || (c >= u'\t' && c <= u'\r') || c == 0x00A0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) ||
-				   c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000 || c == 0xFEFF;
-		};
 		int from = std::max(ctx.startChar, 0);
 		int end = std::min(line.endChar, static_cast<int>(ctx.text->size()));
-		while (from < end && blank((*ctx.text)[from]))
+		while (from < end && IsBlank((*ctx.text)[from]))
 		{
 			from++;
 		}
-		while (end > from && blank((*ctx.text)[end - 1]))
+		while (end > from && IsBlank((*ctx.text)[end - 1]))
 		{
 			end--;
 		}
-		return std::find(ctx.text->begin() + from, ctx.text->begin() + end, char16_t(kPtsFlushSpace)) != ctx.text->begin() + end;
+		return std::any_of(ctx.text->begin() + from, ctx.text->begin() + end, has);
+	}
+
+	/** Whether the line holds a flush space between words, so a modifier
+		that justifies justifies it, even last. util.js's holdsFlushSpace. */
+	bool HoldsFlushSpace(const PtsLightLine& line, const PtsLineContext& ctx)
+	{
+		return LineHas(line, ctx, [](char16_t c) { return c == char16_t(kPtsFlushSpace); });
+	}
+
+	/** Justify's Rag past at first: a line whose word spaces would be wider
+		than this many spaces is set ragged (justify.js). */
+	const double kRagPast = 8.0;
+
+	/** The badness a justified line's pins hold it to (a pin's limit) at
+		which the line gives up where its word spaces would be wider than
+		width spaces, from the paragraph's desired word spacing and the
+		line's own stretch: word spaces stretch first; once everything is at
+		its maximum, the expansions that may overstretch share what's left by
+		their stretch (or natural width, with none). NaN for a line without a
+		word space, one that stretches without limit, or one whose word
+		spaces don't overstretch. Never under the line's own stretch.
+		util.js's ragCost. */
+	double RagCost(const PtsLightLine& line, const PtsLineContext& ctx, double width)
+	{
+		const double natural = line.spaceNatural;
+		const double stretch = line.spaceStretch;
+		const double desired = ctx.style.wordSpacing.desired;
+		const double none = std::numeric_limits<double>::quiet_NaN();
+		if (!(natural > 1e-9) || !(desired > 0.0) || !std::isfinite(line.stretch))
+		{
+			return none;
+		}
+		// How much wider the word spaces get at width, and the line with them.
+		const double wanted = natural * std::max(width / desired - 1.0, 0.0);
+		double wider = wanted;
+		if (wanted > stretch)
+		{
+			const double share = line.softStretch > 1e-9 ? stretch / line.softStretch
+				: line.softNatural > 1e-9 ? natural / line.softNatural : 0.0;
+			if (!(share > 1e-9))
+			{
+				return none;
+			}
+			wider = line.stretch + (wanted - stretch) / share;
+		}
+		if (line.stretch > 1e-9)
+		{
+			// At least 100: Rag past below the maximum word spacing leaves
+			// the line its stretch.
+			return 100.0 * std::pow(std::max(wider / line.stretch, 1.0), 3.0);
+		}
+		return 10000.0 + 100.0 * std::pow(wider / (line.softNatural > 1e-9 ? line.softNatural : natural), 3.0);
 	}
 
 	/** Justifies with everything the paragraph's justification settings
 		allow. When all are at their maximum, word spaces stretch further,
-		until that's as bad as dropping the pins (PtsSolver.h); past that the
-		line is ragged. The line is pinned at both ends; the last line isn't,
+		until they'd be wider than kRagPast spaces; past that the line is
+		ragged. The line is pinned at both ends; the last line isn't,
 		so it follows align, flush left by default, unless it holds a flush
 		space. modifiers/justify.js. */
 	class Justify : public PtsModifier
@@ -545,6 +606,12 @@ namespace
 				PtsPin end;
 				end.at = PtsPin::kEnd;
 				end.x = line.span.x1;
+				// A line with a word space gives up where its spaces would pass
+				// Rag past (the pins' limit), giving up still costing
+				// kPtsDroppedPenalty; one without, as at first (Single Word
+				// Justification).
+				start.limit = RagCost(line, ctx, kRagPast);
+				end.limit = start.limit;
 				pins.push_back(start);
 				pins.push_back(end);
 			}
@@ -1369,10 +1436,23 @@ PtsEvaluation PtsEvaluateLine(const PtsModifierStack& stack, const PtsSolverLine
 	{
 		light.shrink += e.shrink;
 		light.stretch += e.stretch;
+		// Finite stretch, as PtsSumsOf counts it.
+		double stretch = FiniteStretch(e.stretch);
 		for (const PtsExpansionPart& part : e.more)
 		{
 			light.shrink += part.shrink;
 			light.stretch += part.stretch;
+			stretch += FiniteStretch(part.stretch);
+		}
+		if (IsWordSpace(e))
+		{
+			light.spaceNatural += e.natural;
+			light.spaceStretch += stretch;
+		}
+		if (e.overstretch)
+		{
+			light.softNatural += e.natural;
+			light.softStretch += stretch;
 		}
 	}
 	if (candidate != nullptr)

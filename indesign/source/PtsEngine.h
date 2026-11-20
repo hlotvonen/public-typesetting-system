@@ -223,6 +223,13 @@ struct PtsLightLine
 		them; stretch is kPtsInfinity if any one's is. */
 	double shrink = 0.0;
 	double stretch = 0.0;
+	/** Its word spaces' natural width and finite stretch, and those of the
+		expansions that may overstretch (word spaces, Thai's and Japanese's
+		gaps), for Justify's Rag past (util.js's ragCost). */
+	double spaceNatural = 0.0;
+	double spaceStretch = 0.0;
+	double softNatural = 0.0;
+	double softStretch = 0.0;
 	/** Where the next line starts in the text; -1 if not known. */
 	int endChar = -1;
 	/** The Align result, for Rag and Pins. */

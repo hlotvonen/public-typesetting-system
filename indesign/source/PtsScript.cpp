@@ -408,6 +408,15 @@ globalThis.pts = {
 		SetNumber(context, object, "naturalWidth", line.naturalWidth);
 		SetNumber(context, object, "shrink", line.shrink);
 		SetNumber(context, object, "stretch", line.stretch);
+		const auto sums = [&](double natural, double stretch)
+		{
+			JSValue value = JS_NewObject(context);
+			SetNumber(context, value, "natural", natural);
+			SetNumber(context, value, "stretch", stretch);
+			return value;
+		};
+		SetProperty(context, object, "spaces", sums(line.spaceNatural, line.spaceStretch));
+		SetProperty(context, object, "soft", sums(line.softNatural, line.softStretch));
 		SetNumber(context, object, "endChar", line.endChar);
 		SetNumber(context, object, "align", line.align);
 		if (std::isfinite(line.ragZone))
@@ -1479,6 +1488,7 @@ namespace
 					value.x = NumberOf(context, pin.Get(), "x", 0.0);
 					value.required = BoolOf(context, pin.Get(), "required");
 					value.dropCost = FiniteOf(context, pin.Get(), "dropCost");
+					value.limit = FiniteOf(context, pin.Get(), "limit");
 					if (BoolOf(context, pin.Get(), "alone"))
 					{
 						alone.push_back({ value });

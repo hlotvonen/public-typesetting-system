@@ -41,8 +41,8 @@ const char32_t kPtsFlushSpace = 0x2001;
 
 /** Cost of each preferred group that had to be dropped, unless its pins
 	have a dropCost. Spaces that may overstretch (Justify's) go past their
-	stretch only until that's as bad as dropping the pins; further, the pins
-	are dropped (solver.js's DROPPED_PENALTY). */
+	stretch only until that's as bad as dropping the pins, or their limit;
+	further, the pins are dropped (solver.js's DROPPED_PENALTY). */
 const double kPtsDroppedPenalty = 1e6;
 
 /** Ragged lines cost the badness of an invisible stretch at their unpinned
@@ -195,6 +195,10 @@ struct PtsPin
 	/** What dropping its group costs, the highest in the group: NaN for
 		kPtsDroppedPenalty, 0 for a pin held only if it fits. */
 	double dropCost = std::numeric_limits<double>::quiet_NaN();
+	/** How bad its group's spaces may overstretch before the group is
+		dropped, the highest in the group: NaN for its dropCost. Dropping it
+		still costs its dropCost, and a line kept past that costs no more. */
+	double limit = std::numeric_limits<double>::quiet_NaN();
 
 	/** @return kTrue if both pin the same point, wherever to. */
 	bool SamePoint(const PtsPin& other) const;
@@ -347,6 +351,10 @@ struct PtsSums
 	double soft = 0.0;
 	double softNatural = 0.0;
 	double softStretch = 0.0;
+	/** Word spaces' natural widths and stretch (kSpace, kSentence), for
+		PtsLightLine. */
+	double spaceNatural = 0.0;
+	double spaceStretch = 0.0;
 	/** How many gather. */
 	double gather = 0.0;
 	/** Shrink and stretch as glue left them, which hooks see (PtsLightLine);

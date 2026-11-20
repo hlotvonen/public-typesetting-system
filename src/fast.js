@@ -17,7 +17,7 @@
 // from the solver's in its last bits (7.2), which can flip a choice between
 // lines that cost the same. options.checkFast compares both.
 
-import { DROPPED_PENALTY, fitnessOf, glueOf, longestOf, raggedCost, wordlessWeight } from "./solver.js";
+import { DROPPED_PENALTY, capOf, fitnessOf, glueOf, limitOf, longestOf, raggedCost, wordlessWeight } from "./solver.js";
 
 const EPSILON = 1e-6;
 
@@ -44,6 +44,9 @@ class Sums {
     this.softNatural = 0;
     this.wordless = 0;
     this.spaces = 0;
+    this.spaceNatural = 0;
+    this.spaceStretch = 0;
+    this.softStretch = 0;
     this.rawShrink = 0;
     this.rawStretch = 0;
     this.early = 0;
@@ -61,13 +64,16 @@ class Sums {
     this.softNatural += other.softNatural * f;
     this.wordless += other.wordless * f;
     this.spaces += other.spaces * f;
+    this.spaceNatural += other.spaceNatural * f;
+    this.spaceStretch += other.spaceStretch * f;
+    this.softStretch += other.softStretch * f;
     this.rawShrink += other.rawShrink * f;
     this.rawStretch += other.rawStretch * f;
     this.early += other.early * f;
     return this;
   }
 }
-const FIELDS = 13;
+const FIELDS = 16;
 const ZERO = Object.freeze(new Sums());
 
 // One glued expansion's values; early, the priority the parts counted in
@@ -77,6 +83,7 @@ function valuesOf(e, held, early) {
   const values = new Sums();
   values.natural = e.natural;
   values.held = held;
+  let own = 0; // its finite stretch, for spaceStretch and softStretch
   const add = (part) => {
     const shrink = Math.min(Math.max(part.shrink ?? 0, 0), room);
     room -= shrink;
@@ -88,6 +95,7 @@ function valuesOf(e, held, early) {
       if (e.fill) values.fill = 1;
     } else {
       values.stretch += stretch;
+      own += stretch;
     }
     values.rawShrink += part.shrink ?? 0;
     if (part.stretch !== Infinity) values.rawStretch += part.stretch ?? 0;
@@ -98,8 +106,13 @@ function valuesOf(e, held, early) {
   else if (e.overstretch) {
     values.soft = 1;
     values.softNatural = e.natural;
+    values.softStretch = own;
   }
-  if (e.kind === "space" || e.kind === "sentence") values.spaces = 1;
+  if (e.kind === "space" || e.kind === "sentence") {
+    values.spaces = 1;
+    values.spaceNatural = e.natural;
+    values.spaceStretch = own;
+  }
   return values;
 }
 
@@ -167,6 +180,9 @@ export function fastLines(setting) {
       totals[to + 10] = totals[at + 10] + sum.wordless;
       totals[to + 11] = totals[at + 11] + sum.spaces;
       totals[to + 12] = totals[at + 12] + sum.fill;
+      totals[to + 13] = totals[at + 13] + sum.spaceNatural;
+      totals[to + 14] = totals[at + 14] + sum.spaceStretch;
+      totals[to + 15] = totals[at + 15] + sum.softStretch;
     }
     return totals;
   };
@@ -191,6 +207,9 @@ export function fastLines(setting) {
     sum.early = from[b + 9] - from[a + 9];
     sum.wordless = from[b + 10] - from[a + 10];
     sum.fill = from[b + 12] - from[a + 12];
+    sum.spaceNatural = from[b + 13] - from[a + 13];
+    sum.spaceStretch = from[b + 14] - from[a + 14];
+    sum.softStretch = from[b + 15] - from[a + 15];
     sum.spaces = from[b + 11] - from[a + 11];
     return sum;
   };
@@ -386,7 +405,7 @@ function solveSums(line, groups, pointOf, rag, isLastLine, span, extra = 0) {
     let dropped = false;
     if (feasible && edges.pinned) {
       const length = edges.end - edges.start;
-      held = length >= whole.natural - whole.shrink - EPSILON && length <= longestOf(whole, edges.dropCost) + EPSILON
+      held = length >= whole.natural - whole.shrink - EPSILON && length <= longestOf(whole, edges.limit) + EPSILON
         && edges.start >= span.x0 - EPSILON && edges.end <= span.x1 + EPSILON;
       dropped = !held;
     }
@@ -400,7 +419,7 @@ function solveSums(line, groups, pointOf, rag, isLastLine, span, extra = 0) {
       segment = distributed(whole, length - whole.natural);
       unused = Math.max(width - length, 0);
     }
-    const glue = glueOf([segment], extra);
+    const glue = Math.min(glueOf([segment], extra), held ? edges.cap : Infinity);
     return {
       feasible, cost: glue + ragged(unused) + (dropped ? edges.dropCost : 0), glue, fitness: fitnessOf([segment]), dropped, unused,
     };
@@ -418,7 +437,7 @@ function solveSums(line, groups, pointOf, rag, isLastLine, span, extra = 0) {
     let edges = false;
     let dropped = false;
     if (feasible && axis.edges) {
-      const fits = (s, length) => length >= s.natural - s.shrink - EPSILON && length <= longestOf(s, axis.edges.dropCost) + EPSILON;
+      const fits = (s, length) => length >= s.natural - s.shrink - EPSILON && length <= longestOf(s, axis.edges.limit) + EPSILON;
       edges = fits(left, x - axis.edges.start) && fits(right, axis.edges.end - x)
         && axis.edges.start >= span.x0 - EPSILON && axis.edges.end <= span.x1 + EPSILON;
       dropped = !edges;
@@ -441,7 +460,7 @@ function solveSums(line, groups, pointOf, rag, isLastLine, span, extra = 0) {
       const rightLength = right.natural + sRight.diff;
       unused = Math.max(x - leftLength - span.x0, 0) + Math.max(span.x1 - x - rightLength, 0);
     }
-    const glue = glueOf(segments, extra);
+    const glue = Math.min(glueOf(segments, extra), edges ? axis.edges.cap : Infinity);
     return {
       feasible, cost: glue + ragged(unused) + (dropped ? axis.edges.dropCost : 0), glue, fitness: fitnessOf(segments), dropped, unused,
     };
@@ -495,6 +514,7 @@ function solveSums(line, groups, pointOf, rag, isLastLine, span, extra = 0) {
   sorted(kept);
   let dropped = false;
   let droppedCost = 0;
+  let cap = Infinity;
   const feasible = check(kept);
   if (feasible) {
     const preferred = [];
@@ -503,11 +523,12 @@ function solveSums(line, groups, pointOf, rag, isLastLine, span, extra = 0) {
       points(group, false, preferred);
       if (preferred.length === 0) continue;
       const tried = sorted(kept.concat(preferred));
-      if (!check(tried, dropCostOf(group))) {
+      if (!check(tried, limitOf(group))) {
         dropped = true;
         droppedCost += dropCostOf(group);
         continue;
       }
+      cap = Math.min(cap, capOf(group));
       const before = kept.length;
       for (const point of preferred) {
         let isNew = true;
@@ -561,7 +582,7 @@ function solveSums(line, groups, pointOf, rag, isLastLine, span, extra = 0) {
     unused = Math.max(first.x - leftLength - span.x0, 0) + Math.max(span.x1 - last.x - rightLength, 0);
   }
 
-  const glue = glueOf(segments, extra);
+  const glue = Math.min(glueOf(segments, extra), cap);
   return { feasible, cost: glue + ragged(unused) + droppedCost, glue, fitness: fitnessOf(segments), dropped, unused };
 }
 
@@ -581,15 +602,15 @@ function segmentOf(a, b, natural) {
 
 // The groups, if they hold no pins (pinned false) or only one preferred
 // group of the line's start and end, one of each: { pinned, start, end,
-// dropCost }. Null for any other pins.
+// dropCost, limit, cap } (solver.js). Null for any other pins.
 function edgesOf(groups) {
-  let edges = { pinned: false, start: 0, end: 0, dropCost: 0 };
+  let edges = { pinned: false, start: 0, end: 0, dropCost: 0, limit: 0, cap: Infinity };
   for (const group of groups) {
     if (group.length === 0) continue;
     if (edges.pinned || group.length !== 2) return null;
     const [a, b] = group;
     if (a.required || b.required || a.at !== "start" || b.at !== "end") return null;
-    edges = { pinned: true, start: a.x, end: b.x, dropCost: dropCostOf(group) };
+    edges = { pinned: true, start: a.x, end: b.x, dropCost: dropCostOf(group), limit: limitOf(group), cap: capOf(group) };
   }
   return edges;
 }
@@ -613,7 +634,7 @@ function axisOf(groups) {
     if (edges || group.length !== 2) return null;
     const [a, b] = group;
     if (a.required || b.required || a.at !== "start" || b.at !== "end") return null;
-    edges = { start: a.x, end: b.x, dropCost: dropCostOf(group) };
+    edges = { start: a.x, end: b.x, dropCost: dropCostOf(group), limit: limitOf(group), cap: capOf(group) };
   }
   return pin && { pin, edges };
 }

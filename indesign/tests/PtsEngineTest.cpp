@@ -792,7 +792,7 @@ int main()
 	Test("a flush space takes all of a justified line's stretch, and justifies a last line", []
 	{
 		// "ab cd" then a flush space and "e": the last line, its end at the span's.
-		const std::u16string text = u"ab cd e";
+		const std::u16string text = u"ab cd\u2001e";
 		std::vector<PtsSolverItem> items = Items("ab cd e");
 		items[5].flush = true;
 		PtsBreakCandidate candidate;

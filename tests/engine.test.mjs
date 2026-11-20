@@ -1339,35 +1339,63 @@ test("lists: a marker aligned at its end or middle where the line starts", () =>
 
 test("a flush space takes all of a justified line's stretch, and justifies a last line", () => {
   for (const justify of ["justify", "semi-justify", "tex-justify"]) {
-    const last = setLines("ab cd e", { modifiers: [justify] });
+    const last = setLines("ab cd\u2001e", { modifiers: [justify] });
     near(xAt(last, 3), 25); // the word space as it was
     near(xAt(last, 6), 90); // the last letter at the end
     near(xAt(setLines("ab cd e", { modifiers: [justify] }), 6), 50); // without it, ragged
-    const first = setLines("aa bb cc dd ee", { modifiers: [justify] });
+    const first = setLines("aa bb\u2001cc dd ee", { modifiers: [justify] });
     near(xAt(first, 3), 25);
     near(xAt(first, 6), 55);
     near(xAt(first, 9), 80);
   }
   for (const justify of ["justify", "semi-justify"]) {
-    const [line] = setLines("ab cd e", { modifiers: [justify] });
+    const [line] = setLines("ab cd\u2001e", { modifiers: [justify] });
     near(line.cost, 0); // fill: its stretch costs nothing
   }
-  near(xAt(setLines("ab c"), 3), 25); // ragged: a word space's width
-  near(xAt(setLines("ab cd ", { modifiers: ["justify"] }), 3), 25); // trailing: nothing to justify
+  near(xAt(setLines("ab\u2001c"), 3), 25); // ragged: a word space's width
+  near(xAt(setLines("ab cd\u2001", { modifiers: ["justify"] }), 3), 25); // trailing: nothing to justify
+});
+
+test("justify: a line rags where its word spaces would pass Rag past, or never", () => {
+  // "aa bb" justified in 60: its space 20 wide, 400% of 5.
+  const set = (params) => setLines("aa bb cccc", { width: 60, modifiers: [{ id: "justify", params }] });
+  near(xAt(set({ ragPast: 300 }), 3), 25);
+  near(xAt(set({ ragPast: 500 }), 3), 40);
+  near(xAt(set({ rag: false, ragPast: 200 }), 3), 40);
+  near(xAt(set({}), 3), 40); // 800% at first
+  // With letter spacing up to 1 a gap, two gaps: the space 18 wide, 360%.
+  const spaced = (ragPast) => setLines("aa bb cccc", {
+    width: 60, letterSpacing: { min: 0, desired: 0, max: 0.2 }, modifiers: [{ id: "justify", params: { ragPast } }],
+  });
+  near(xAt(spaced(350), 3), 25);
+  near(xAt(spaced(370), 3), 39); // "bb" 21 wide, its gap stretched
+  // Below the maximum word spacing, Rag past leaves the line its stretch.
+  const loose = setLines("aa bb cccc", { width: 60, wordSpacing: { min: 1, desired: 1, max: 20 }, modifiers: [{ id: "justify", params: { ragPast: 300 } }] });
+  near(xAt(loose, 3), 40);
+});
+
+test("justify: the paragraph composer doesn't break a line that rags into several", () => {
+  // Lines ending in forced breaks, as a poem's: whatever Rag past, each
+  // stays one line, ragged or justified, not one word a line.
+  const text = "aa bb\u2028cc dd ee\u2028hh";
+  for (const params of [{ ragPast: 150 }, { ragPast: 800 }, { ragPast: 2000 }, { rag: false }]) {
+    const lines = setLines(text, { width: 100, composer: "paragraph", wordSpacing: { min: 0.8, desired: 1, max: 1.33 }, modifiers: [{ id: "justify", params }] });
+    assert.deepEqual(lines.map((l) => lineText(text, l)), ["aa bb", "cc dd ee", "hh"], JSON.stringify(params));
+  }
 });
 
 test("fixed spaces keep their width when word spaces stretch or change", () => {
   const shapeSpaces = ({ text }) => [...text].map((char, k) => ({
-    kind: "glyph", gid: 0, char: k, font, size: 10, width: char === " " ? 5 : char === " " ? 2 : 10, ascent: 8, descent: 2,
-    isSpace: char === " " || char === " ", x: 0,
+    kind: "glyph", gid: 0, char: k, font, size: 10, width: char === " " ? 5 : char === "\u2009" ? 2 : 10, ascent: 8, descent: 2,
+    isSpace: char === " " || char === "\u2009", x: 0,
   }));
-  const justified = setLines("aa bb cc dd ee", { shape: shapeSpaces, modifiers: ["justify"], wordSpacing: { min: 1, desired: 1, max: 10 }, width: 100 });
+  const justified = setLines("aa\u2009bb cc dd ee", { shape: shapeSpaces, modifiers: ["justify"], wordSpacing: { min: 1, desired: 1, max: 10 }, width: 100 });
   near(xAt(justified, 3), 22); // the thin space as it is
   near(xAt(justified, 9), 80); // the word spaces stretched
-  const wide = setLines("aa bb cc", { shape: shapeSpaces, wordSpacing: { min: 2, desired: 2, max: 2 }, width: 200 });
+  const wide = setLines("aa\u2009bb cc", { shape: shapeSpaces, wordSpacing: { min: 2, desired: 2, max: 2 }, width: 200 });
   near(xAt(wide, 3), 22);
   near(xAt(wide, 6), 52); // a word space twice its width
-  near(xAt(setLines("aa  bb", { shape: shapeSpaces, wordSpacing: { min: 2, desired: 2, max: 2 }, width: 200 }), 4), 32); // a run: only the word space doubled
+  near(xAt(setLines("aa \u2009bb", { shape: shapeSpaces, wordSpacing: { min: 2, desired: 2, max: 2 }, width: 200 }), 4), 32); // a run: only the word space doubled
 });
 
 test("tabs: a right indent tab ends its text at the line's end", () => {

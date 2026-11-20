@@ -60,7 +60,14 @@ function expansionKey(e) {
 // stretch); further, the pins are dropped, so two words aren't stretched
 // across a line that one word alone would leave. A pin's dropCost, if any,
 // is its group's cost instead (the highest in the group): 0 for pins that
-// hold only if they fit, the line then costing as one without them.
+// hold only if they fit, the line then costing as one without them. A pin's
+// limit, if any, is the badness its group's spaces overstretch to instead
+// (the highest in the group), the dropCost still being what dropping it
+// costs: a line may give up sooner than its pins cost, without lines that
+// give up costing less (the composer would rather break a line into several
+// it drops than one it drops). Past its dropCost, the line costs no more
+// than its dropCost (capOf): no more than dropping its pins, or a line of
+// one word, would.
 export const DROPPED_PENALTY = 1e6;
 
 // How long a segment may get: its natural width and stretch, or, if it may
@@ -122,16 +129,18 @@ export function solve(line, groups, options = {}) {
   let kept = points(all.filter((pin) => pin.required));
   const dropped = [];
   let droppedCost = 0;
+  let cap = Infinity;
   const feasible = check(model, kept);
   if (feasible) {
     for (const group of groups) {
       const preferred = points(group.filter((pin) => !pin.required));
       if (preferred.length === 0) continue;
-      if (!check(model, [...kept, ...preferred], dropCostOf(group))) {
+      if (!check(model, [...kept, ...preferred], limitOf(group))) {
         dropped.push(...preferred);
         droppedCost += dropCostOf(group);
         continue;
       }
+      cap = Math.min(cap, capOf(group));
       const isNew = (pin) => !kept.some((k) => k.id === pin.id && Math.abs(k.x - pin.x) <= EPSILON);
       kept.push(...preferred.filter(isNew));
     }
@@ -146,7 +155,7 @@ export function solve(line, groups, options = {}) {
 
   const width = model.span.x1 - model.span.x0;
   const extra = options.extraStretch ?? 0;
-  const glue = glueOf(segments, extra);
+  const glue = Math.min(glueOf(segments, extra), cap);
   const ragged = (options.isLastLine && !line.ragLastLine) || width <= 0 ? 0 : raggedCost(unused, width, line.ragZone, line.ragTarget, extra);
   const cost = { total: glue + ragged + droppedCost, glue, ragged, dropped: droppedCost };
   return { feasible, xs, widths, parts, kept, dropped, ratios, cost, fitness: fitnessOf(segments), unused };
@@ -160,6 +169,25 @@ function dropCostOf(group) {
     if (!pin.required) cost = Math.max(cost, Number.isFinite(pin.dropCost) ? Math.max(pin.dropCost, 0) : DROPPED_PENALTY);
   }
   return cost;
+}
+
+// How far a group's preferred pins let their spaces overstretch: the highest
+// of their limits, or of their dropCosts for pins without one (dropCostOf).
+export function limitOf(group) {
+  let limit = 0;
+  for (const pin of group) {
+    if (pin.required) continue;
+    const own = Number.isFinite(pin.limit) ? Math.max(pin.limit, 0) : dropCostOf([pin]);
+    limit = Math.max(limit, own);
+  }
+  return limit;
+}
+
+// The most a line whose group's preferred pins are kept costs (its glue):
+// their dropCost, if their limit is past it; else Infinity, no cap.
+export function capOf(group) {
+  const cost = dropCostOf(group);
+  return limitOf(group) > cost ? cost : Infinity;
 }
 
 // The cost of `unused` room in a ragged line: up to 10000 as TeX's, but

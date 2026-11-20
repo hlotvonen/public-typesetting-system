@@ -823,6 +823,29 @@ namespace
 		return cost;
 	}
 
+	/** How far a group's preferred pins let their spaces overstretch: the
+		highest of their limits, or of their dropCosts for pins without one. */
+	double LimitOf(const PtsPinGroup& group)
+	{
+		double limit = 0.0;
+		for (const PtsPin& pin : group)
+		{
+			if (!pin.required)
+			{
+				limit = std::max(limit, std::isfinite(pin.limit) ? std::max(pin.limit, 0.0) : DropCostOf({ pin }));
+			}
+		}
+		return limit;
+	}
+
+	/** The most a line whose group's preferred pins are kept costs (its
+		glue): their dropCost, if their limit is past it; else Infinity. */
+	double CapOf(const PtsPinGroup& group)
+	{
+		const double cost = DropCostOf(group);
+		return LimitOf(group) > cost ? cost : std::numeric_limits<double>::infinity();
+	}
+
 	double RaggedCost(double unused, double width, double zone, double target)
 	{
 		const auto usual = [&](double room) { return 100.0 * std::pow(room / (kPtsRagZone * width), 3.0); };
@@ -913,6 +936,7 @@ PtsSolution PtsSolve(const PtsSolverLine& line, const std::vector<PtsPinGroup>& 
 	std::vector<PinPoint> kept = PointsOf(model, required);
 	std::vector<PinPoint> dropped;
 	double droppedCost = 0.0;
+	double cap = std::numeric_limits<double>::infinity();
 	const bool feasible = Check(model, kept);
 	if (feasible)
 	{
@@ -933,12 +957,13 @@ PtsSolution PtsSolve(const PtsSolverLine& line, const std::vector<PtsPinGroup>& 
 			}
 			std::vector<PinPoint> trial = kept;
 			trial.insert(trial.end(), preferred.begin(), preferred.end());
-			if (!Check(model, trial, DropCostOf(group)))
+			if (!Check(model, trial, LimitOf(group)))
 			{
 				dropped.insert(dropped.end(), preferred.begin(), preferred.end());
 				droppedCost += DropCostOf(group);
 				continue;
 			}
+			cap = std::min(cap, CapOf(group));
 			const std::vector<PinPoint> before = kept;
 			for (const PinPoint& point : preferred)
 			{
@@ -987,6 +1012,7 @@ PtsSolution PtsSolve(const PtsSolverLine& line, const std::vector<PtsPinGroup>& 
 	{
 		glue += Badness(s);
 	}
+	glue = std::min(glue, cap);
 	const double ragged = (isLastLine && !line.ragLastLine) || width <= 0.0 ? 0.0 : RaggedCost(layout.unused, width, line.ragZone, line.ragTarget);
 	solution.cost.total = glue + ragged + droppedCost;
 	solution.cost.glue = glue;
@@ -1007,6 +1033,8 @@ void PtsSums::Add(const PtsSums& other, double f)
 	soft += other.soft * f;
 	softNatural += other.softNatural * f;
 	softStretch += other.softStretch * f;
+	spaceNatural += other.spaceNatural * f;
+	spaceStretch += other.spaceStretch * f;
 	gather += other.gather * f;
 	rawShrink += other.rawShrink * f;
 	rawStretch += other.rawStretch * f;
@@ -1059,6 +1087,11 @@ PtsSums PtsSumsOf(const PtsExpansion& e, double held)
 		sums.soft = 1.0;
 		sums.softNatural = e.natural;
 		sums.softStretch = stretch;
+	}
+	if (e.kind == PtsExpansion::kSpace || e.kind == PtsExpansion::kSentence)
+	{
+		sums.spaceNatural = e.natural;
+		sums.spaceStretch = stretch;
 	}
 	sums.gather = e.gather ? 1.0 : 0.0;
 	return sums;
@@ -1241,6 +1274,7 @@ PtsSolution PtsSolveSums(const PtsSums& total, double natural, const std::vector
 	}
 	std::vector<PtsPin> dropped;
 	double droppedCost = 0.0;
+	double cap = std::numeric_limits<double>::infinity();
 	const bool feasible = CheckSums(start, end, span, kept);
 	if (feasible)
 	{
@@ -1253,7 +1287,7 @@ PtsSolution PtsSolveSums(const PtsSums& total, double natural, const std::vector
 			}
 			std::vector<SumsPoint> trial = kept;
 			trial.insert(trial.end(), preferred.begin(), preferred.end());
-			if (!CheckSums(start, end, span, trial, DropCostOf(group)))
+			if (!CheckSums(start, end, span, trial, LimitOf(group)))
 			{
 				for (const SumsPoint& point : preferred)
 				{
@@ -1262,6 +1296,7 @@ PtsSolution PtsSolveSums(const PtsSums& total, double natural, const std::vector
 				droppedCost += DropCostOf(group);
 				continue;
 			}
+			cap = std::min(cap, CapOf(group));
 			const std::vector<SumsPoint> before = kept;
 			for (const SumsPoint& point : preferred)
 			{
@@ -1345,6 +1380,7 @@ PtsSolution PtsSolveSums(const PtsSums& total, double natural, const std::vector
 			solution.ratios.push_back((s.glue + s.diff) / s.glue);
 		}
 	}
+	glue = std::min(glue, cap);
 	const double ragged = (isLastLine && !line.ragLastLine) || width <= 0.0 ? 0.0 : RaggedCost(unused, width, line.ragZone, line.ragTarget);
 	solution.cost.total = glue + ragged + droppedCost;
 	solution.cost.glue = glue;

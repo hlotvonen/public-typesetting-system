@@ -244,6 +244,10 @@ bool PtsFastLines::Measure(int from, int end, const std::vector<PtsSolverItem>& 
 	light.naturalWidth = line.natural;
 	light.shrink = line.total.rawShrink;
 	light.stretch = line.total.infinite > 0.0 ? kPtsInfinity : line.total.rawStretch;
+	light.spaceNatural = line.total.spaceNatural;
+	light.spaceStretch = line.total.spaceStretch;
+	light.softNatural = line.total.softNatural;
+	light.softStretch = line.total.softStretch;
 	light.endChar = candidate.charIndex;
 	light.baseline = baseline;
 	std::vector<PtsPinGroup> groups;
