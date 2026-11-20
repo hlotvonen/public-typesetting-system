@@ -156,7 +156,7 @@ export const DEFAULT_LIST = {
 // Punctuation's aki only shrinks, the space around middle dots first, then
 // beside brackets and commas, then Japanese–Western spacing (3.8.3).
 export const PRIORITY = {
-  kashida: -1, headline: -1, space: 0, word: 0.5, cluster: 0.5, akiDot: 0.52, aki: 0.55, mixed: 0.6, cjk: 0.7, letter: 1, width: 2, scale: 3,
+  flush: -2, kashida: -1, headline: -1, space: 0, word: 0.5, cluster: 0.5, akiDot: 0.52, aki: 0.55, mixed: 0.6, cjk: 0.7, letter: 1, width: 2, scale: 3,
 };
 
 // What a modifier's languageSettings hook may set, for its language.
@@ -2119,21 +2119,24 @@ function shapeRuns(paragraph, info, runs, style, shape, given) {
     const items = [];
     const shapeText = (start, end) => {
       for (const item of shapeSpan(info, start, end, runStyle, style, shape, run.font === style.font)) {
-        items.push({ ...item, leading: run.leading });
+        const fixed = item.isSpace && FIXED_SPACE.test(paragraph.text[item.char]);
+        items.push({ ...item, leading: run.leading, ...(fixed ? { fixed: true } : {}) });
       }
     };
     let start = run.start;
     let space = null;
     for (let k = run.start; k < run.end; k++) {
       const c = paragraph.text[k];
-      if (c !== OBJECT_CHARACTER && c !== TAB && c !== RIGHT_INDENT_TAB && c !== FORCED_LINE_BREAK) continue;
+      if (c !== OBJECT_CHARACTER && c !== TAB && c !== RIGHT_INDENT_TAB && c !== FORCED_LINE_BREAK && c !== FLUSH_SPACE) continue;
       shapeText(start, k);
       if (c === OBJECT_CHARACTER) {
         items.push(objectItem(paragraph, k, run, given[r].leading === "auto"));
       } else {
         space ??= shapeAt({ text: " ", style: runStyle, direction: "ltr", script: "Zyyy", language: style.language, context: { text: " ", start: 0 } },
           style, shape, run.font === style.font)[0];
-        items.push(c === FORCED_LINE_BREAK ? forcedBreakItem(space, k, run) : tabItem(space, k, run, c === RIGHT_INDENT_TAB));
+        items.push(c === FORCED_LINE_BREAK ? forcedBreakItem(space, k, run)
+          : c === FLUSH_SPACE ? flushItem(space, k, run)
+          : tabItem(space, k, run, c === RIGHT_INDENT_TAB));
       }
       start = k + 1;
     }
@@ -2163,6 +2166,23 @@ export const TAB = "\t";
 export const FORCED_LINE_BREAK = "\u2028";
 // InDesign's right indent tab (Shift-Tab there): its text ends at the line's end.
 export const RIGHT_INDENT_TAB = "\u0008";
+// InDesign's flush space: as wide as a word space, it takes all the stretch
+// of a justified line it's on, before anything else (an expansion of kind
+// "flush"), and the justifying modifiers justify a last line with one.
+export const FLUSH_SPACE = " ";
+// Spaces of their own width, as InDesign's en, em, thin, hair and others:
+// they break and trail a line as word spaces do, but don't change with the
+// word spacing or justification.
+const FIXED_SPACE = /[  -  -  　]/;
+
+// A flush space's item: a word space's glyph and width.
+function flushItem(space, char, run) {
+  const width = space?.width ?? run.fontSize / 4;
+  return {
+    ...(space ?? { font: run.font, size: run.fontSize, ascent: run.font.ascender * run.fontSize, descent: -run.font.descender * run.fontSize }),
+    kind: "glyph", char, width, isSpace: true, flush: true, leading: run.leading, x: 0, script: "Zyyy",
+  };
+}
 
 // A tab's item: a space's glyph, so nothing is drawn, as wide as a space
 // (its unit) until its line sets it (setTabs). Like a box, no letter
@@ -2689,7 +2709,13 @@ function setTabs(line) {
 
 function wordSpaces(items, { wordSpacing: { min, desired, max } }) {
   return findExpansions(items, desired).map((e) => {
-    const space = desired > 0 ? e.natural / desired : 0;
+    // The word spaces in the run, fixed spaces left out; a run with a flush
+    // space takes all the stretch.
+    let space = 0;
+    for (let k = e.after + 1; k <= e.after + e.count; k++) {
+      if (items[k].flush) return { ...e, kind: "flush", priority: PRIORITY.flush, stretch: Infinity, limits: { shrink: 0, stretch: Infinity }, fill: true };
+      if (!items[k].fixed) space += items[k].width;
+    }
     return {
       ...e,
       priority: PRIORITY.space,

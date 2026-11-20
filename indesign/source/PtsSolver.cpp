@@ -47,6 +47,9 @@ namespace
 		double stretch = 0.0;
 		/** Some expansion in it may stretch past its stretch. */
 		bool soft = false;
+		/** Some expansion in it stretches without limit and is fill: its
+			stretch costs nothing. */
+		bool fill = false;
 		std::vector<Piece> pieces;
 		/** How far it was changed (positive: stretched). */
 		double diff = 0.0;
@@ -104,7 +107,7 @@ namespace
 		}
 		if (s.stretch == kPtsInfinity)
 		{
-			return s.glue > kEpsilon ? ratio(s.glue) : 0.0;
+			return !s.fill && s.glue > kEpsilon ? ratio(s.glue) : 0.0;
 		}
 		if (s.stretch > kEpsilon)
 		{
@@ -361,6 +364,7 @@ namespace
 			s.shrink += model.shrink[piece.i] * piece.f;
 			s.stretch += model.stretch[piece.i] * piece.f;
 			s.soft = s.soft || model.overstretch[piece.i];
+			s.fill = s.fill || (expansions[piece.i].fill && model.stretch[piece.i] == kPtsInfinity);
 		}
 		s.natural = b.pos - a.pos;
 		return s;
@@ -999,6 +1003,7 @@ void PtsSums::Add(const PtsSums& other, double f)
 	shrink += other.shrink * f;
 	stretch += other.stretch * f;
 	infinite += other.infinite * f;
+	fill += other.fill * f;
 	soft += other.soft * f;
 	softNatural += other.softNatural * f;
 	softStretch += other.softStretch * f;
@@ -1031,6 +1036,7 @@ PtsSums PtsSumsOf(const PtsExpansion& e, double held)
 		if (s == kPtsInfinity)
 		{
 			sums.infinite = 1.0;
+			sums.fill = e.fill ? 1.0 : sums.fill;
 		}
 		else
 		{
@@ -1080,6 +1086,7 @@ namespace
 		s.shrink = b.shrink - a.shrink;
 		s.stretch = b.infinite - a.infinite > 0.0 ? kPtsInfinity : b.stretch - a.stretch;
 		s.soft = b.soft - a.soft > 0.0;
+		s.fill = b.fill - a.fill > 0.0;
 		return s;
 	}
 

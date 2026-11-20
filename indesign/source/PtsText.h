@@ -243,7 +243,8 @@ private:
 };
 
 /** @return kTrue if the line may break after this character, when the next
-	one isn't another such character: a space or a zero width space.
+	one isn't another such character: a space, a flush space or a zero width
+	space.
 */
 bool16 PtsIsBreakingSpace(uint32 character);
 

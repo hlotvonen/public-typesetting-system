@@ -241,6 +241,7 @@ globalThis.pts = {
 		case PtsExpansion::kIndent: return "indent";
 		case PtsExpansion::kKashida: return "kashida";
 		case PtsExpansion::kFixed: return "fixed";
+		case PtsExpansion::kFlush: return "flush";
 		case PtsExpansion::kSpace: break;
 		}
 		return "space";
@@ -255,6 +256,7 @@ globalThis.pts = {
 		if (name == "indent") return PtsExpansion::kIndent;
 		if (name == "kashida") return PtsExpansion::kKashida;
 		if (name == "fixed") return PtsExpansion::kFixed;
+		if (name == "flush") return PtsExpansion::kFlush;
 		return fallback;
 	}
 
@@ -313,6 +315,10 @@ globalThis.pts = {
 		{
 			SetProperty(context, object, "gather", JS_NewBool(context, true));
 		}
+		if (e.fill)
+		{
+			SetProperty(context, object, "fill", JS_NewBool(context, true));
+		}
 		if (e.em > 0.0)
 		{
 			SetNumber(context, object, "em", e.em);
@@ -344,6 +350,7 @@ globalThis.pts = {
 		e.more = PartsOf(context, object, "more");
 		e.overstretch = BoolOf(context, object, "overstretch");
 		e.gather = BoolOf(context, object, "gather");
+		e.fill = BoolOf(context, object, "fill");
 		e.ligature = before.ligature;
 		e.ligatureWidth = before.ligatureWidth;
 		e.fallback = before.fallback;

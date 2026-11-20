@@ -506,10 +506,11 @@ bool16 PtsText::Read(IComposeScanner* composeScanner, const PtsTextServices& ser
 				continue;
 			}
 			if (character == kTextChar_CR || character == kTextChar_SoftCR || character == kTextChar_Tab ||
-				character == kTextChar_RightAlignedTab)
+				character == kTextChar_RightAlignedTab || character == kTextChar_FlushSpace)
 			{
 				// Set line ends as spaces, as InDesign does; tabs too, as wide
-				// as their stops make them once a line is set (PtsSetTabs).
+				// as their stops make them once a line is set (PtsSetTabs);
+				// and a flush space, as wide as a word space until it stretches.
 				item.glyph = run.GetSpaceGlyph();
 				item.width = run.GetSpaceWidth();
 			}
@@ -781,9 +782,9 @@ bool16 PtsText::ShapeWithHarfBuzz(IComposeScanner* composeScanner, int32 first, 
 		{
 			item.width += glyph.advance;
 		}
-		if (PtsIsLineEnd(item.character))
+		if (PtsIsLineEnd(item.character) || item.character == kTextChar_FlushSpace)
 		{
-			item.width = run.GetSpaceWidth(); // as a space, as InDesign does
+			item.width = run.GetSpaceWidth(); // as a space, as InDesign does; a flush space as a word space
 		}
 	}
 	// Tracking, as Shape, but never between two joining letters.
@@ -1003,7 +1004,7 @@ void PtsText::KernAcrossRuns(const PtsTextServices& services, IComposeScanner* c
 */
 bool16 PtsIsBreakingSpace(uint32 character)
 {
-	return character == kTextChar_Space || character == kTextChar_ZeroSpaceBreak;
+	return character == kTextChar_Space || character == kTextChar_ZeroSpaceBreak || character == kTextChar_FlushSpace;
 }
 
 /*
@@ -1035,6 +1036,7 @@ namespace
 			item.isSpace = PtsIsTrailingSpace(text.GetItem(i).character);
 			item.isTab = text.GetItem(i).character == kTextChar_Tab || text.GetItem(i).character == kTextChar_RightAlignedTab;
 			item.tabToEnd = text.GetItem(i).character == kTextChar_RightAlignedTab;
+			item.flush = text.GetItem(i).character == kTextChar_FlushSpace;
 			item.isBox = text.GetItem(i).IsInline() || item.isTab;
 			item.character = static_cast<char32_t>(text.GetItem(i).character);
 			item.charIndex = static_cast<int>(text.GetStart() + i - settings.paragraphStart);

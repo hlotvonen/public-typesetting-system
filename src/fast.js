@@ -39,6 +39,7 @@ class Sums {
     this.shrink = 0;
     this.stretch = 0;
     this.infinite = 0;
+    this.fill = 0;
     this.soft = 0;
     this.softNatural = 0;
     this.wordless = 0;
@@ -55,6 +56,7 @@ class Sums {
     this.shrink += other.shrink * f;
     this.stretch += other.stretch * f;
     this.infinite += other.infinite * f;
+    this.fill += other.fill * f;
     this.soft += other.soft * f;
     this.softNatural += other.softNatural * f;
     this.wordless += other.wordless * f;
@@ -65,7 +67,7 @@ class Sums {
     return this;
   }
 }
-const FIELDS = 12;
+const FIELDS = 13;
 const ZERO = Object.freeze(new Sums());
 
 // One glued expansion's values; early, the priority the parts counted in
@@ -81,8 +83,12 @@ function valuesOf(e, held, early) {
     values.shrink += shrink;
     if ((part.priority ?? 0) < early) values.early += shrink;
     const stretch = Math.max(part.stretch ?? 0, 0);
-    if (stretch === Infinity) values.infinite = 1;
-    else values.stretch += stretch;
+    if (stretch === Infinity) {
+      values.infinite = 1;
+      if (e.fill) values.fill = 1;
+    } else {
+      values.stretch += stretch;
+    }
     values.rawShrink += part.shrink ?? 0;
     if (part.stretch !== Infinity) values.rawStretch += part.stretch ?? 0;
   };
@@ -160,6 +166,7 @@ export function fastLines(setting) {
       totals[to + 9] = totals[at + 9] + sum.early;
       totals[to + 10] = totals[at + 10] + sum.wordless;
       totals[to + 11] = totals[at + 11] + sum.spaces;
+      totals[to + 12] = totals[at + 12] + sum.fill;
     }
     return totals;
   };
@@ -183,6 +190,7 @@ export function fastLines(setting) {
     sum.rawStretch = from[b + 8] - from[a + 8];
     sum.early = from[b + 9] - from[a + 9];
     sum.wordless = from[b + 10] - from[a + 10];
+    sum.fill = from[b + 12] - from[a + 12];
     sum.spaces = from[b + 11] - from[a + 11];
     return sum;
   };
@@ -566,7 +574,7 @@ function segmentOf(a, b, natural) {
   return {
     natural, glue, shrink: b.shrink - a.shrink,
     stretch: b.infinite - a.infinite > 0 ? Infinity : b.stretch - a.stretch,
-    soft: soft || lone, wordless: lone, over: lone ? wordless : glue,
+    soft: soft || lone, wordless: lone, over: lone ? wordless : glue, fill: b.fill - a.fill > 0,
     softNatural: lone ? wordless : b.softNatural - a.softNatural, diff: 0,
   };
 }

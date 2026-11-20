@@ -789,6 +789,39 @@ int main()
 		NearAll(last.xs, {0, 10, 20, 25, 35});
 	});
 
+	Test("a flush space takes all of a justified line's stretch, and justifies a last line", []
+	{
+		// "ab cd" then a flush space and "e": the last line, its end at the span's.
+		const std::u16string text = u"ab cd e";
+		std::vector<PtsSolverItem> items = Items("ab cd e");
+		items[5].flush = true;
+		PtsBreakCandidate candidate;
+		candidate.kind = PtsBreakCandidate::kEnd;
+		candidate.end = static_cast<int>(items.size());
+		candidate.charIndex = static_cast<int>(text.size());
+		const PtsSpan span = Span(0, 100);
+		PtsLineContext ctx = Context(span, true);
+		ctx.text = &text;
+		for (const char* id : {"justify", "semi-justify"})
+		{
+			const PtsEvaluation evaluation = PtsEvaluateLine(Stack({id}), PtsMakeLine(items, span, PtsWordSpacing()), ctx, &candidate);
+			NearAll(evaluation.solution.xs, {0, 10, 20, 25, 35, 45, 90});
+			Near(evaluation.solution.cost.total, 0, "fill: its stretch costs nothing");
+		}
+		const std::u16string plain = u"ab cd e";
+		ctx.text = &plain;
+		items[5].flush = false;
+		const PtsSolution ragged = PtsEvaluateLine(Stack({"justify"}), PtsMakeLine(items, span, PtsWordSpacing()), ctx, &candidate).solution;
+		Near(ragged.xs[6], 50, "without it, the last line ragged");
+		// Not last: the flush space takes the stretch, the word space stays.
+		items[5].flush = true;
+		ctx.text = &text;
+		ctx.isLastLine = false;
+		const PtsSolution flushed = PtsEvaluateLine(Stack({"justify"}), PtsMakeLine(items, span, PtsWordSpacing()), ctx, &candidate).solution;
+		Near(flushed.xs[3], 25, "the word space as it was");
+		Near(flushed.xs[6], 90, "the flush space wide");
+	});
+
 	Test("justify stretches word spaces past their maximum, until that's as bad as dropping its pins", []
 	{
 		// The space may stretch by 1.65; 30 more is about 18 times that.

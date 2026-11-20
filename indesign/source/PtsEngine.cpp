@@ -25,6 +25,7 @@ namespace
 	/** The order in which justification uses its means, as in InDesign:
 		kashida, word spaces, letter spacing, the width axis, then glyph
 		scaling. As engine.js's PRIORITY. */
+	const int kPriorityFlush = -2;
 	const int kPriorityKashida = -1;
 	const int kPrioritySpace = 0;
 	const int kPriorityLetter = 1;
@@ -74,12 +75,26 @@ namespace
 	}
 
 	/** The line's word spaces, each with limits: how far the paragraph's word
-		spacing lets it shrink and stretch. */
+		spacing lets it shrink and stretch. A run with a flush space takes all
+		the stretch, before anything else, as engine.js's wordSpaces. */
 	std::vector<PtsExpansion> WordSpaces(const std::vector<PtsSolverItem>& items, const PtsWordSpacing& wordSpacing)
 	{
 		std::vector<PtsExpansion> expansions = PtsFindExpansions(items, wordSpacing.desired);
 		for (PtsExpansion& e : expansions)
 		{
+			const bool flush = std::any_of(items.begin() + e.after + 1, items.begin() + e.after + e.count + 1,
+										   [](const PtsSolverItem& item) { return item.flush; });
+			if (flush)
+			{
+				e.kind = PtsExpansion::kFlush;
+				e.priority = kPriorityFlush;
+				e.stretch = kPtsInfinity;
+				e.limits.set = true;
+				e.limits.shrink = 0.0;
+				e.limits.stretch = kPtsInfinity;
+				e.fill = true;
+				continue;
+			}
 			const double space = wordSpacing.desired > 0.0 ? e.natural / wordSpacing.desired : 0.0;
 			e.priority = kPrioritySpace;
 			e.limits.set = true;
@@ -469,11 +484,39 @@ namespace
 		return !fitting.empty() ? fitting : std::vector<TentativeLine>{line(longest)};
 	}
 
+	/** Whether the line holds a flush space between words, so a modifier
+		that justifies justifies it, even last. util.js's holdsFlushSpace,
+		which trims JavaScript's white space. */
+	bool HoldsFlushSpace(const PtsLightLine& line, const PtsLineContext& ctx)
+	{
+		if (ctx.text == nullptr || line.endChar < 0)
+		{
+			return false;
+		}
+		const auto blank = [](char16_t c)
+		{
+			return c == u' ' || (c >= u'\t' && c <= u'\r') || c == 0x00A0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) ||
+				   c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000 || c == 0xFEFF;
+		};
+		int from = std::max(ctx.startChar, 0);
+		int end = std::min(line.endChar, static_cast<int>(ctx.text->size()));
+		while (from < end && blank((*ctx.text)[from]))
+		{
+			from++;
+		}
+		while (end > from && blank((*ctx.text)[end - 1]))
+		{
+			end--;
+		}
+		return std::find(ctx.text->begin() + from, ctx.text->begin() + end, char16_t(kPtsFlushSpace)) != ctx.text->begin() + end;
+	}
+
 	/** Justifies with everything the paragraph's justification settings
 		allow. When all are at their maximum, word spaces stretch further,
 		until that's as bad as dropping the pins (PtsSolver.h); past that the
 		line is ragged. The line is pinned at both ends; the last line isn't,
-		so it follows align, flush left by default. modifiers/justify.js. */
+		so it follows align, flush left by default, unless it holds a flush
+		space. modifiers/justify.js. */
 	class Justify : public PtsModifier
 	{
 	public:
@@ -494,7 +537,7 @@ namespace
 		void Pins(const PtsLightLine& line, const PtsLineContext& ctx, std::vector<PtsPinGroup>& groups) const override
 		{
 			PtsPinGroup pins;
-			if (!ctx.isLastLine || fLastLine)
+			if (!ctx.isLastLine || fLastLine || HoldsFlushSpace(line, ctx))
 			{
 				PtsPin start;
 				start.at = PtsPin::kStart;

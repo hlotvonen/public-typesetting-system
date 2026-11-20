@@ -1,11 +1,12 @@
-import { applyLimits, isWordSpace, singleWordAlign, singleWordGlue } from "./util.js";
+import { applyLimits, holdsFlushSpace, isWordSpace, singleWordAlign, singleWordGlue } from "./util.js";
 
 // TeX's interword glue. Each word space shrinks and stretches by the
 // paragraph's minimum and maximum word spacing, scaled by TeX's space factor:
 // after punctuation spaces stretch more and shrink less, and after a sentence
 // they also get extra natural space. Shrink is a hard limit; stretch isn't, so
 // a line that needs more is still justified, at a badness over 100, like
-// TeX's underfull lines. The last line isn't justified, as with \parfillskip.
+// TeX's underfull lines. The last line isn't justified, as with \parfillskip,
+// unless it holds a flush space.
 // A line without a word space is set by the paragraph's Single Word
 // Justification (util.js).
 //
@@ -38,12 +39,12 @@ export default {
   },
 
   pins(line, ctx) {
-    if (ctx.isLastLine) return [];
+    if (ctx.isLastLine && !holdsFlushSpace(line, ctx)) return [];
     return [{ at: "start", x: line.span.x0 }, { at: "end", x: line.span.x1 }];
   },
 
   align(line, ctx) {
-    return ctx.isLastLine ? undefined : singleWordAlign(line, ctx);
+    return ctx.isLastLine && !holdsFlushSpace(line, ctx) ? undefined : singleWordAlign(line, ctx);
   },
 };
 

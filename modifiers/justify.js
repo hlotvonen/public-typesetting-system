@@ -1,4 +1,4 @@
-import { applyLimits, overstretches, singleWordAlign, singleWordGlue } from "./util.js";
+import { applyLimits, holdsFlushSpace, overstretches, singleWordAlign, singleWordGlue } from "./util.js";
 
 // Justifies with everything the paragraph's justification settings allow, in
 // their order: word spaces, letter spacing, the width axis, glyph scaling.
@@ -7,7 +7,7 @@ import { applyLimits, overstretches, singleWordAlign, singleWordGlue } from "./u
 // the line is left ragged, as a line of one word is.
 // The line is pinned at both ends. The last line isn't pinned, so it follows
 // align (Center, Alternate left–right rag), flush left by default, unless Last line too
-// is on: then it's justified as the others.
+// is on, or it holds a flush space: then it's justified as the others.
 //
 // Thai (and Lao, Khmer, Myanmar) widens the gaps between its words after its
 // word spaces, which it has few of; Chinese and Japanese widen the spacing
@@ -36,12 +36,12 @@ export default {
   },
 
   pins(line, ctx, params) {
-    if (ctx.isLastLine && !params?.lastLine) return [];
+    if (ctx.isLastLine && !params?.lastLine && !holdsFlushSpace(line, ctx)) return [];
     return [{ at: "start", x: line.span.x0 }, { at: "end", x: line.span.x1 }];
   },
 
   align(line, ctx, params) {
-    if (ctx.isLastLine && !params?.lastLine) return undefined;
+    if (ctx.isLastLine && !params?.lastLine && !holdsFlushSpace(line, ctx)) return undefined;
     return singleWordAlign(line, ctx);
   },
 };

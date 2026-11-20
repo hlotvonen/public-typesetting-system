@@ -50,6 +50,13 @@ export function singleWordAlign(line, ctx) {
 
 const SINGLE_WORD_ALIGN = { start: 0, center: 0.5, end: 1 };
 
+// Whether the line holds a flush space (InDesign's, U+2001), between words:
+// it takes all the stretch of a justified line, so a modifier that
+// justifies justifies a last line with one too, as InDesign does.
+export function holdsFlushSpace(line, ctx) {
+  return ctx.text.slice(ctx.startChar, line.endChar).trim().includes(" ");
+}
+
 // The hooks of a modifier that sets spaces where its rules say (French
 // punctuation spacing, Spacing patterns). spotsOf(text, params) lists them,
 // each { start, end, width, bind }: text[start..end) a run of typed spaces,

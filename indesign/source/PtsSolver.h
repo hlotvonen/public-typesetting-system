@@ -34,6 +34,11 @@
 /** No limit to a shrink or stretch. */
 const double kPtsInfinity = std::numeric_limits<double>::infinity();
 
+/** InDesign's flush space (kTextChar_FlushSpace): its run of spaces takes all
+	the stretch of a justified line, and a justified last line with one is
+	justified (engine.js's FLUSH_SPACE). */
+const char32_t kPtsFlushSpace = 0x2001;
+
 /** Cost of each preferred group that had to be dropped, unless its pins
 	have a dropCost. Spaces that may overstretch (Justify's) go past their
 	stretch only until that's as bad as dropping the pins; further, the pins
@@ -85,6 +90,9 @@ struct PtsSolverItem
 	/** A tab: a box (isBox) whose width PtsSetTabs sets from the line's tab
 		stops. The solver doesn't read it. */
 	bool isTab = false;
+	/** A flush space (isSpace): its run of spaces takes all the stretch of a
+		justified line (WordSpaces). The solver doesn't read it. */
+	bool flush = false;
 	/** A right indent tab: a tab whose stop is the span's end, aligned right,
 		whatever the tab stops. */
 	bool tabToEnd = false;
@@ -119,8 +127,9 @@ struct PtsExpansion
 	/** A word space, letter spacing, a glyph's own; a word space a modifier
 		took for one between sentences; fixed space after a line's lead; a
 		lengthened Arabic join; a space a modifier fixed, as French punctuation
-		spacing does before ; ! ?. The solver doesn't read it. */
-	enum Kind { kSpace, kLetter, kGlyph, kSentence, kIndent, kKashida, kFixed };
+		spacing does before ; ! ?; a run of spaces with a flush space, taking
+		all the stretch. The solver doesn't read it. */
+	enum Kind { kSpace, kLetter, kGlyph, kSentence, kIndent, kKashida, kFixed, kFlush };
 
 	int after = 0;
 	int count = 0;
@@ -137,6 +146,9 @@ struct PtsExpansion
 		expansion there would have taken; the line costs as if it didn't
 		(space.gather: the Kashida modifier's Lengthen). */
 	bool gather = false;
+	/** Its stretch without limit costs nothing, as TeX's fil glue: a flush
+		space's (engine.js's fill). */
+	bool fill = false;
 	PtsExpansionLimits limits;
 	/** Where it is in the paragraph's text: the character after it, as
 		glue sees it (space.char); -1 before a hyphen or lead. The engine
@@ -328,8 +340,9 @@ struct PtsSums
 		0, those without limit left out. */
 	double shrink = 0.0;
 	double stretch = 0.0;
-	/** How many stretch without limit. */
+	/** How many stretch without limit, and how many of those are fill. */
 	double infinite = 0.0;
+	double fill = 0.0;
 	/** How many may overstretch, and their natural widths and stretch. */
 	double soft = 0.0;
 	double softNatural = 0.0;

@@ -19,7 +19,8 @@ const EPSILON = 1e-6;
 
 // One space expansion per run of spaces between the first and last visible
 // item. Its natural width is the spaces' widths × desired (the paragraph's
-// desired word spacing).
+// desired word spacing), but for fixed spaces' (item.fixed), their own; a
+// run of only fixed spaces is no expansion.
 export function findExpansions(items, desired = 1) {
   let first = 0;
   while (first < items.length && items[first].isSpace) first++;
@@ -32,11 +33,17 @@ export function findExpansions(items, desired = 1) {
     let end = i;
     while (items[end + 1].isSpace) end++;
     let natural = 0;
-    for (let k = i; k <= end; k++) natural += items[k].width;
-    expansions.push({
-      after: i - 1, count: end - i + 1, kind: "space", natural: natural * desired, shrink: 0, stretch: 0,
-    });
+    let fixed = 0;
+    for (let k = i; k <= end; k++) {
+      if (items[k].fixed) fixed += items[k].width;
+      else natural += items[k].width;
+    }
+    const start = i;
     i = end;
+    if (items.slice(start, end + 1).every((item) => item.fixed)) continue;
+    expansions.push({
+      after: start - 1, count: end - start + 1, kind: "space", natural: natural * desired + fixed, shrink: 0, stretch: 0,
+    });
   }
   return expansions;
 }
@@ -214,7 +221,9 @@ export function fitnessOf(segments) {
 
 // TeX-style badness, 100 · |ratio|³, where ratio is how far the segment's
 // expansions went relative to how far they may go. Infinite stretch is
-// measured relative to the expansions' natural width instead. Unlike TeX's,
+// measured relative to the expansions' natural width instead, but costs
+// nothing if an expansion with it is fill (a flush space's, as TeX's fil
+// glue): s.fill. Unlike TeX's,
 // it isn't capped at 10000, so the paragraph composer can still tell very
 // loose lines apart. Overstretching expansions with no stretch at all are
 // infinitely bad: 10000, plus their stretch measured against natural width.
@@ -222,7 +231,7 @@ export function badness(s) {
   if (Math.abs(s.diff) < EPSILON) return 0;
   const ratio = (limit) => 100 * Math.abs(s.diff / limit) ** 3;
   if (s.diff < 0) return s.shrink > EPSILON ? ratio(s.shrink) : 0;
-  if (s.stretch === Infinity) return s.glue > EPSILON ? ratio(s.glue) : 0;
+  if (s.stretch === Infinity) return !s.fill && s.glue > EPSILON ? ratio(s.glue) : 0;
   if (s.stretch > EPSILON) return ratio(s.stretch);
   const over = s.over ?? s.glue;
   return 10000 + (over > EPSILON ? ratio(over) : 0);
@@ -387,6 +396,7 @@ function segment(model, a, b) {
   let soft = false;
   let wordless = 0;
   let spaced = false;
+  let fill = false;
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i];
     if (key < a.key || key > b.key) continue;
@@ -398,10 +408,11 @@ function segment(model, a, b) {
     if (model.overstretch[i] === 1) soft = true;
     else if (model.overstretch[i] === 2) wordless += wordlessWeight(expansions[i]) * piece.f;
     if (model.spaced[i]) spaced = true;
+    if (expansions[i].fill && model.stretch[i] === Infinity) fill = true;
   }
   // Wordless: its "wordless" expansions overstretch (wordlessWeight).
   const lone = !soft && !spaced && wordless > EPSILON;
-  s = { natural: b.pos - a.pos, glue, shrink, stretch, soft: soft || lone, wordless: lone, over: lone ? wordless : glue, pieces };
+  s = { natural: b.pos - a.pos, glue, shrink, stretch, soft: soft || lone, wordless: lone, over: lone ? wordless : glue, fill, pieces };
   model.segments.set(id, s);
   return s;
 }

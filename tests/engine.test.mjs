@@ -1337,6 +1337,39 @@ test("lists: a marker aligned at its end or middle where the line starts", () =>
   assert.deepEqual(center, { marker: "1.", x: 10, text: 40 });
 });
 
+test("a flush space takes all of a justified line's stretch, and justifies a last line", () => {
+  for (const justify of ["justify", "semi-justify", "tex-justify"]) {
+    const last = setLines("ab cd e", { modifiers: [justify] });
+    near(xAt(last, 3), 25); // the word space as it was
+    near(xAt(last, 6), 90); // the last letter at the end
+    near(xAt(setLines("ab cd e", { modifiers: [justify] }), 6), 50); // without it, ragged
+    const first = setLines("aa bb cc dd ee", { modifiers: [justify] });
+    near(xAt(first, 3), 25);
+    near(xAt(first, 6), 55);
+    near(xAt(first, 9), 80);
+  }
+  for (const justify of ["justify", "semi-justify"]) {
+    const [line] = setLines("ab cd e", { modifiers: [justify] });
+    near(line.cost, 0); // fill: its stretch costs nothing
+  }
+  near(xAt(setLines("ab c"), 3), 25); // ragged: a word space's width
+  near(xAt(setLines("ab cd ", { modifiers: ["justify"] }), 3), 25); // trailing: nothing to justify
+});
+
+test("fixed spaces keep their width when word spaces stretch or change", () => {
+  const shapeSpaces = ({ text }) => [...text].map((char, k) => ({
+    kind: "glyph", gid: 0, char: k, font, size: 10, width: char === " " ? 5 : char === " " ? 2 : 10, ascent: 8, descent: 2,
+    isSpace: char === " " || char === " ", x: 0,
+  }));
+  const justified = setLines("aa bb cc dd ee", { shape: shapeSpaces, modifiers: ["justify"], wordSpacing: { min: 1, desired: 1, max: 10 }, width: 100 });
+  near(xAt(justified, 3), 22); // the thin space as it is
+  near(xAt(justified, 9), 80); // the word spaces stretched
+  const wide = setLines("aa bb cc", { shape: shapeSpaces, wordSpacing: { min: 2, desired: 2, max: 2 }, width: 200 });
+  near(xAt(wide, 3), 22);
+  near(xAt(wide, 6), 52); // a word space twice its width
+  near(xAt(setLines("aa  bb", { shape: shapeSpaces, wordSpacing: { min: 2, desired: 2, max: 2 }, width: 200 }), 4), 32); // a run: only the word space doubled
+});
+
 test("tabs: a right indent tab ends its text at the line's end", () => {
   near(xAt(setLines("ab\u0008cd", { width: 200, tabs: [{ position: 50 }] }), 3), 180);
 });
