@@ -52,8 +52,9 @@ import modifiers from "./index.js";
 // Left out here: InDesign can't set two paragraphs' lines on one row, and
 // the plug-in's lines break without Unicode's line breaking rules, so have
 // neither Japanese kinsoku nor gaps between Thai words; and its paragraph
-// composer doesn't take TeX's settings yet.
-const WEB_ONLY = ["run-in-paragraphs", "headline", "japanese", "thai-word-gaps", "composer-settings"];
+// composer doesn't take TeX's settings yet; a GREP style does what
+// OpenType patterns does; and its runs don't take axis values.
+const WEB_ONLY = ["run-in-paragraphs", "headline", "japanese", "thai-word-gaps", "composer-settings", "opentype-patterns", "narrow-parentheses"];
 const byId = new Map(modifiers.filter((modifier) => !WEB_ONLY.includes(modifier.id)).map((modifier) => [modifier.id, modifier]));
 
 // Users' modifier files, after the built-in ones: each a module whose

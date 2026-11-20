@@ -314,11 +314,12 @@ export function compose(story, frame, options) {
       hyphenation: { ...DEFAULT_HYPHENATION, ...paragraph.style.hyphenation },
       indents: rtl ? { ...indents, left: indents.right, right: indents.left } : indents,
       singleWord: SINGLE_WORD.includes(paragraph.style.singleWord) ? paragraph.style.singleWord : "start",
+      features: featureList(paragraph.style.features),
     };
     // Text shaped on its own, in the paragraph's style, or in a run's.
-    const styleRun = { font: style.font, fontSize: style.fontSize, leading: leadingOf(style.leading, style.fontSize) };
+    const styleRun = { font: style.font, fontSize: style.fontSize, leading: leadingOf(style.leading, style.fontSize), features: style.features };
     const shapeText = (text, run = styleRun) => shapeSpan(
-      textInfo(text, direction, bidi), 0, text.length, { ...paragraph.style, font: run.font, fontSize: run.fontSize }, style,
+      textInfo(text, direction, bidi), 0, text.length, { ...paragraph.style, font: run.font, fontSize: run.fontSize, features: run.features, variations: run.variations }, style,
       shape, run.font === style.font,
     ).map((item) => ({ ...item, leading: run.leading }));
     // The width of some text in the paragraph's style, for hooks that need to
@@ -355,7 +356,7 @@ export function compose(story, frame, options) {
     // font, and the anchored objects. Items aren't changed after shaping.
     const shapeKey = [
       textKey, cache.id(shape), style.language, JSON.stringify(style.widthAxis), cache.id(style.font),
-      runs.map((run, r) => `${run.start},${run.end},${cache.id(run.font)},${run.fontSize},${run.leading},${givenRuns[r].leading}`).join(";"),
+      runs.map((run, r) => `${run.start},${run.end},${cache.id(run.font)},${run.fontSize},${run.leading},${givenRuns[r].leading},${run.features.join(" ")},${JSON.stringify(run.variations)}`).join(";"),
       JSON.stringify(paragraph.objects ?? []),
     ].join("|");
     const items = cache.remember(`items|${shapeKey}`, () => markAki(
@@ -1906,13 +1907,17 @@ function widthAxisOf(style) {
 // its minimum and maximum, and gives each item a widthRange: its width at
 // those two ends. That needs the same glyphs at every width; if they differ,
 // the items get no range and the axis stays at desired. The axis applies
-// only to text in the paragraph's own font (withAxis).
+// only to text in the paragraph's own font (withAxis), and not to a run that
+// sets its own width (its variations' wdth), which is shaped at its axis
+// values, as the font has them.
 function shapeAt(segment, style, shape, withAxis = true) {
-  const axis = withAxis ? style.widthAxis : null;
-  const items = shape(segment, axis ? { wdth: axis.desired } : undefined);
+  const own = variationsFor(segment.style.font, segment.style.variations);
+  const axis = withAxis && own?.wdth === undefined ? style.widthAxis : null;
+  const at = (wdth) => (wdth === undefined ? own : { ...own, wdth });
+  const items = shape(segment, at(axis?.desired));
   if (axis && (axis.min < axis.desired || axis.max > axis.desired)) {
-    const narrow = shape(segment, { wdth: axis.min });
-    const wide = shape(segment, { wdth: axis.max });
+    const narrow = shape(segment, at(axis.min));
+    const wide = shape(segment, at(axis.max));
     const same = (other) => other.length === items.length && other.every((item, k) => item.gid === items[k].gid);
     if (same(narrow) && same(wide)) {
       items.forEach((item, k) => { item.widthRange = { min: narrow[k].width, max: wide[k].width }; });
@@ -1936,6 +1941,8 @@ function coverRuns(text, given = [], style) {
     font: run.font ?? style.font,
     fontSize: run.fontSize ?? style.fontSize,
     leading: run.leading ?? style.leading,
+    features: featureList([...(style.features ?? []), ...(run.features ?? [])]),
+    variations: variationsOf(run.variations),
   });
   // Each character's run, by its index in given; -1 for the style.
   const owner = new Array(text.length).fill(-1);
@@ -1949,12 +1956,47 @@ function coverRuns(text, given = [], style) {
     while (end < text.length && owner[end] === owner[k]) end++;
     const run = { start: k, end, ...attributes(given[owner[k]]) };
     const last = runs[runs.length - 1];
-    if (last && last.font === run.font && last.fontSize === run.fontSize && last.leading === run.leading) last.end = end;
+    if (last && last.font === run.font && last.fontSize === run.fontSize && last.leading === run.leading
+      && last.features.join() === run.features.join() && JSON.stringify(last.variations) === JSON.stringify(run.variations)) last.end = end;
     else runs.push(run);
     k = end;
   }
   if (runs.length === 0) runs.push({ start: 0, end: 0, ...attributes() });
   return runs;
+}
+
+// OpenType features as HarfBuzz writes them ("smcp", "-kern", "salt=2"),
+// each tag once, the last one given winning, so a run's override the
+// paragraph's. What isn't one is left out.
+export function featureList(list) {
+  const byTag = new Map();
+  for (const feature of Array.isArray(list) ? list : []) {
+    const match = /^([+-]?)([A-Za-z0-9 ]{4})(=\d+)?$/u.exec(String(feature).trim());
+    if (!match) continue;
+    byTag.delete(match[2]);
+    byTag.set(match[2], `${match[1] === "+" ? "" : match[1]}${match[2]}${match[3] ?? ""}`);
+  }
+  return [...byTag.values()];
+}
+
+// A run's variable font axis values ({ wdth: 85 }), the finite ones, by tag
+// in order; null if none.
+function variationsOf(variations) {
+  if (!variations || typeof variations !== "object") return null;
+  const entries = Object.entries(variations).filter(([tag, value]) => /^[A-Za-z0-9 ]{4}$/u.test(tag) && Number.isFinite(value)).sort();
+  return entries.length > 0 ? Object.fromEntries(entries) : null;
+}
+
+// Those of a run's axis values the font has, within its range; undefined if
+// none.
+function variationsFor(font, variations) {
+  if (!variations || !font.axes) return undefined;
+  const out = {};
+  for (const [tag, value] of Object.entries(variations)) {
+    const axis = font.axes[tag];
+    if (axis) out[tag] = Math.min(Math.max(value, axis.min), axis.max);
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 function resolveRun(run) {
@@ -1992,7 +2034,8 @@ function shapeSpan({ text, scripts, levels, direction }, start, end, runStyle, s
       context: { text, start: from },
       // Consecutive CJK punctuation set solid as the font says (JLReq 3.1.4);
       // kanji and kana not kerned, on their em grid (Noto Serif JP kerns あ。).
-      features: SOLID_SCRIPTS.has(script) ? ["chws", "-kern"] : ["chws"],
+      // Then the run's own (its style's, a modifier's styleRuns').
+      features: [...(SOLID_SCRIPTS.has(script) ? ["chws", "-kern"] : ["chws"]), ...(runStyle.features ?? [])],
     };
     for (const item of shapeAt(segment, style, shape, withAxis)) items.push({ ...item, char: item.char + from, script });
   };
@@ -2019,7 +2062,7 @@ function shapeSpan({ text, scripts, levels, direction }, start, end, runStyle, s
 function shapeRuns(paragraph, info, runs, style, shape, given) {
   return runs.flatMap((run, r) => {
     if (run.end === run.start) return [];
-    const runStyle = { ...paragraph.style, font: run.font, fontSize: run.fontSize };
+    const runStyle = { ...paragraph.style, font: run.font, fontSize: run.fontSize, features: run.features, variations: run.variations };
     const items = [];
     const shapeText = (start, end) => {
       for (const item of shapeSpan(info, start, end, runStyle, style, shape, run.font === style.font)) {

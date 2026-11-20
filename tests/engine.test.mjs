@@ -600,6 +600,44 @@ test("spacing patterns: thin spaces in initials, dates, digit groups and before 
   }
 });
 
+test("OpenType features: the paragraph's, then a run's and a modifier's, reach the shaper", () => {
+  // Which features each character was shaped with.
+  const seen = new Map();
+  const base = shapeWith();
+  const shape = (segment, variations) => {
+    const items = base(segment, variations);
+    for (const item of items) seen.set(segment.context.start + item.char, segment.features.filter((f) => f !== "chws").join(" "));
+    return items;
+  };
+  registry["small-caps-b"] = {
+    id: "small-caps-b",
+    styleRuns: (runs, ctx) => runs.flatMap((run) => (run.start <= 4 && run.end >= 7
+      ? [{ ...run, end: 4 }, { ...run, start: 4, end: 7, features: [...run.features, "smcp", "-onum"] }, { ...run, start: 7 }]
+      : [run])),
+  };
+  const text = "aaa bbb ccc";
+  setLines(text, { shape, features: ["onum", "bogus!", "liga"], modifiers: ["small-caps-b"] });
+  assert.equal(seen.get(0), "onum liga");
+  assert.equal(seen.get(5), "liga smcp -onum");
+  assert.equal(seen.get(9), "onum liga");
+});
+
+test("opentype patterns: small caps for capitals and units, superscript footnotes, subscripts and fractions", () => {
+  const spans = (text, params = {}) => {
+    const runs = registry["opentype-patterns"].styleRuns([{ start: 0, end: text.length, features: [] }], { text }, {
+      ...Object.fromEntries(Object.entries(registry["opentype-patterns"].params).map(([key, spec]) => [key, spec.default])), ...params,
+    });
+    return runs.filter((run) => run.features.length > 0).map((run) => `${text.slice(run.start, run.end)}:${run.features.join("+")}`);
+  };
+  assert.deepEqual(spans("MTV:llä ja MF DOOMin, IJssel, MP3, CO2"), ["MTV:c2sc", "MF:c2sc", "DOOM:c2sc"]);
+  assert.deepEqual(spans("kello 3:00 am, +120 °C, 2,59 €/min, $5"), ["am:smcp+c2sc", "C:smcp+c2sc", "€:smcp+c2sc", "$:smcp+c2sc"]);
+  assert.deepEqual(spans("elää).1 Ja fact.’”2 vaan 1,5 ja 25.3.2023 ja 3:00"), ["1:sups", "2:sups"]);
+  assert.deepEqual(spans("B12 ja H2O, 1/2 tai 24/7", { subscripts: true, fractions: true }), ["12:subs", "2:subs", "1/2:frac", "24/7:frac"]);
+  assert.deepEqual(spans("B12 ja 1/2"), []);
+  assert.deepEqual(spans("aa Bb cc", { capitals: false, pattern: "\\bB\\w", features: "smcp, onum" }), ["Bb:smcp+onum"]);
+  assert.deepEqual(spans("aa Bb", { capitals: false, pattern: "(" }), []);
+});
+
 test("ctx.startChar is where the line starts in the text, in every line's hooks", () => {
   const seen = [];
   registry["start-char"] = {

@@ -211,6 +211,24 @@ export function restyle(runs, start, end, attributes) {
   return out;
 }
 
+// The runs, as styleRuns gets them, with OpenType features (as HarfBuzz
+// writes them: "smcp", "-kern") added to the text from start to end, over
+// those it has.
+export function addFeatures(runs, start, end, features) {
+  const out = [];
+  for (const run of runs) {
+    const pieces = [
+      [run.start, Math.min(run.end, start), false],
+      [Math.max(run.start, start), Math.min(run.end, end), true],
+      [Math.max(run.start, end), run.end, false],
+    ];
+    for (const [from, to, more] of pieces) {
+      if (to > from) out.push({ ...run, start: from, end: to, features: more ? [...(run.features ?? []), ...features] : run.features });
+    }
+  }
+  return out;
+}
+
 // The leading of text a modifier resizes: auto, so it gets the room its size
 // needs, or the paragraph's.
 export const RUN_LEADING = {

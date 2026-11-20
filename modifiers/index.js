@@ -39,6 +39,8 @@ import balanceRaggedLines from "./balance-ragged-lines.js";
 import bindPatterns from "./bind-patterns.js";
 import frenchSpacing from "./french-spacing.js";
 import spacingPatterns from "./spacing-patterns.js";
+import opentypePatterns from "./opentype-patterns.js";
+import narrowParentheses from "./narrow-parentheses.js";
 
 // Grouped by what they do: alignment and justification; what justifying may
 // stretch; an axis down the text; where lines start; where lines may break;
@@ -50,7 +52,7 @@ export default [
   centerOnWordSpace, centerOnLetter, mesostic,
   relativeIndent, hangingIndent, paragraphShape, runInParagraphs,
   bindShortWords, bindPatterns, avoidRunts, ragNoWordOnAir, maxChars, koreanBreaks, japanese, thaiWordGaps,
-  cascadingWordSizes, sizeJustify,
+  cascadingWordSizes, sizeJustify, opentypePatterns, narrowParentheses,
   shiftParagraphEnds,
   composerSettings,
 ];

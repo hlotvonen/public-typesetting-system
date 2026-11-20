@@ -283,6 +283,56 @@ test("a hyphenated line ends as its last letters shaped with the hyphen: no kern
   assert.ok(moved >= 2, "ac-, No- are kerned against the letter after them");
 });
 
+test("opentype patterns: EB Garamond's small caps, superscripts and fractions; all but lowercase small caps narrower", () => {
+  const text = "MTV:llä kello 3:00 am elää).1 ja 1/2 kg";
+  const set = (modifiers, features = []) => {
+    const style = { font: garamond, fontSize: 12, leading: 15, features, modifiers };
+    const [line] = compose({ paragraphs: [{ text, style }] }, createFrame(0, 0, 1000, 100), { checkFast: true, shape, modifiers: registry }).lines;
+    return new Map(line.items.map((item) => [item.char, item]));
+  };
+  const plain = set([]);
+  const patterned = set([M("opentype-patterns", { fractions: true })]);
+  for (const s of ["MTV", "am", "1 ", "1/2"]) {
+    const at = s === "1 " ? text.indexOf(").1") + 2 : text.indexOf(s);
+    const range = [...Array(s.trim().length).keys()].map((k) => at + k);
+    assert.ok(range.some((k) => plain.get(k)?.gid !== patterned.get(k)?.gid), s);
+    const width = (items) => range.reduce((sum, k) => sum + (items.get(k)?.width ?? 0), 0);
+    assert.ok(s === "am" ? width(patterned) > width(plain) : width(patterned) < width(plain), s);
+  }
+  // The rest as it was; the paragraph's features apply too.
+  assert.equal(patterned.get(text.indexOf("ja")).gid, plain.get(text.indexOf("ja")).gid);
+  const caps = set([], ["smcp"]);
+  assert.notEqual(caps.get(text.indexOf("ja")).gid, plain.get(text.indexOf("ja")).gid);
+});
+
+test("narrow parentheses: Noto Serif's width axis narrows the aside; EB Garamond, without one, is as it was", () => {
+  const text = "One (two (three) four) five [six] seven";
+  const set = (font, modifiers, widthAxis) => {
+    const style = { font, fontSize: 12, leading: 15, modifiers, ...(widthAxis ? { widthAxis } : {}) };
+    const [line] = compose({ paragraphs: [{ text, style }] }, createFrame(0, 0, 1000, 100), { checkFast: true, shape, modifiers: registry }).lines;
+    return new Map(line.items.map((item) => [item.char, item]));
+  };
+  const width = (items, from, to) => [...items.values()].filter((item) => item.char >= from && item.char < to).reduce((sum, item) => sum + item.width, 0);
+  const aside = [text.indexOf("("), text.indexOf(" five")];
+  const plain = set(noto, []);
+  const narrow = set(noto, [M("narrow-parentheses")]);
+  assert.ok(width(narrow, ...aside) < width(plain, ...aside) * 0.95);
+  assert.equal(narrow.get(aside[0]).variations.wdth, 80);
+  for (const s of ["One", "five", "six"]) assert.equal(width(narrow, text.indexOf(s), text.indexOf(s) + s.length), width(plain, text.indexOf(s), text.indexOf(s) + s.length), s);
+  // Without the marks; with brackets; past the font's range, its minimum.
+  const inside = set(noto, [M("narrow-parentheses", { marks: false, brackets: true, width: 10 })]);
+  assert.equal(inside.get(aside[0]).variations, null);
+  assert.equal(inside.get(aside[0] + 1).variations.wdth, noto.axes.wdth.min);
+  assert.equal(inside.get(text.indexOf("six")).variations.wdth, noto.axes.wdth.min);
+  // The paragraph's width axis leaves the aside at its width.
+  const justified = set(noto, [M("narrow-parentheses"), M("justify")], { enabled: true, min: 75, desired: 100, max: 100 });
+  assert.equal(justified.get(aside[0]).widthRange, undefined);
+  assert.ok(justified.get(0).widthRange);
+  const garamondPlain = set(garamond, []);
+  const garamondNarrow = set(garamond, [M("narrow-parentheses")]);
+  assert.equal(width(garamondNarrow, ...aside), width(garamondPlain, ...aside));
+});
+
 test("hyphenation inside a ligature: each side of the break shaped on its own, in both composers", () => {
   const text = "The difficult office offered affluent coffee";
   const glyphs = (piece) => shape({ text: piece, style: { font: garamond, fontSize: 12 }, direction: "ltr" }).map((item) => item.gid);

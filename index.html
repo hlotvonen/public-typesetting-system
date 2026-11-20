@@ -232,6 +232,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       </select>
     </label>
     <label class="field"><span>Language (BCP 47)</span><input type="text" id="language" value="" placeholder="e.g. en, ar, ja" size="6"></label>
+    <label class="field"><span>OpenType features</span><input type="text" id="features" value="" placeholder="e.g. onum, smcp, -liga" size="12"></label>
     <label class="field"><span>Left indent (pt)</span><input type="number" id="indentLeft" value="0" step="1"></label>
     <label class="field"><span>Right indent (pt)</span><input type="number" id="indentRight" value="0" step="1"></label>
     <label class="field"><span>First line indent (pt)</span><input type="number" id="indentFirstLine" value="0" step="1"></label>
@@ -483,6 +484,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       fontSize, leading,
       direction: $("direction").value,
       ...($("language").value.trim() ? { language: $("language").value.trim() } : {}),
+      features: $("features").value.split(/[\s,]+/u).filter(Boolean),
       wordSpacing, letterSpacing, glyphScaling, widthAxis,
       singleWord: $("singleWord").value,
       indents: { left, right, firstLine, lastLineRight },

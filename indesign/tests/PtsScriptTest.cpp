@@ -137,8 +137,9 @@ int main(int argc, char** argv)
 		   ids[27] == "avoid-runts" && ids[29] == "max-chars" && ids[30] == "korean-breaks" && ids[32] == "size-justify" && ids[33] == "shift-paragraph-ends" &&
 		   std::find(ids.begin(), ids.end(), "run-in-paragraphs") == ids.end() && std::find(ids.begin(), ids.end(), "japanese") == ids.end() &&
 		   std::find(ids.begin(), ids.end(), "thai-word-gaps") == ids.end() && std::find(ids.begin(), ids.end(), "headline") == ids.end() &&
-		   std::find(ids.begin(), ids.end(), "composer-settings") == ids.end(),
-		   "ids, without the web's run-in, headline, Japanese, Thai word gaps and composer settings");
+		   std::find(ids.begin(), ids.end(), "composer-settings") == ids.end() && std::find(ids.begin(), ids.end(), "opentype-patterns") == ids.end() &&
+		   std::find(ids.begin(), ids.end(), "narrow-parentheses") == ids.end(),
+		   "ids, without the web's run-in, headline, Japanese, Thai word gaps, composer settings, OpenType patterns and narrow parentheses");
 	});
 
 	Test("justify, semi justify and center set lines as the C++ ones do", []
