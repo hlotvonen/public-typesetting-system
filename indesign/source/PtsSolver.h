@@ -223,6 +223,9 @@ struct PtsTabs
 	std::vector<PtsTabStop> stops;
 	/** After the last stop, left stops this far apart, from the origin; 0 for none. */
 	double interval = 36.0;
+	/** The left indent (the start side's), from the origin: a left stop too,
+		as InDesign has, for a hanging first line. */
+	double indent = 0.0;
 	/** Where positions are from, on the line's x axis: the frame's edge. */
 	double origin = 0.0;
 };

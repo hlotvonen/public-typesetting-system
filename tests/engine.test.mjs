@@ -1276,6 +1276,67 @@ test("tabs: a stop past the line's end makes the tab a space; one ending a line 
   assert.equal(broken[0].items[broken[0].items.length - 1].width, 0);
 });
 
+test("tabs: the left indent is a stop too, for a hanging first line", () => {
+  const hanging = { width: 200, indents: { left: 20, firstLine: -20 } };
+  near(xAt(setLines("a\tbc", hanging), 2), 20);
+  near(xAt(setLines("a\tbc", { ...hanging, tabs: [{ position: 15 }] }), 2), 15); // a stop before it first
+  near(xAt(setLines("a\tbc", { ...hanging, tabs: [{ position: 50 }] }), 2), 20);
+  near(xAt(setLines("abc\tde", hanging), 4), 36); // past it: the next interval
+});
+
+// Lists: the marker's items (char -1) and where the text starts, by
+// paragraph. Glyphs' gids are their characters' codes, to read markers.
+const shapeCodes = (segment) => shapeWith()(segment).map((item) => ({ ...item, gid: segment.text.charCodeAt(item.char) }));
+function setList(paragraphs, { width = 200, ...style } = {}) {
+  const lines = compose({
+    paragraphs: paragraphs.map(([text, list]) => ({
+      text, style: { font, fontSize: 10, leading: 12, modifiers: [], indents: { left: 30, firstLine: -30 }, ...style, list },
+    })),
+  }, createFrame(0, 0, width, 1000), { checkFast: true, shape: shapeCodes, modifiers: registry }).lines;
+  return paragraphs.map((_, p) => {
+    const first = lines.find((line) => line.paragraph === p);
+    const marker = first.items.filter((item) => item.char === -1);
+    return {
+      marker: marker.map((item) => String.fromCharCode(item.gid)).join(""),
+      x: marker[0]?.x ?? null,
+      text: first.items.find((item) => item.char === 0)?.x ?? null,
+    };
+  });
+}
+
+test("lists: a bullet before the first line, its text at the left indent", () => {
+  const bullet = { type: "bullet" };
+  const [one, two] = setList([["ab cd", bullet], ["ef", { ...bullet, bullet: "-", after: " " }]]);
+  assert.deepEqual(one, { marker: "•", x: 0, text: 30 });
+  assert.deepEqual(two, { marker: "-", x: 0, text: 10 }); // a space after it (both 5)
+  const lines = setList([["aaaaaaaa bbbbbbbb cccccccc", bullet]], { width: 120 });
+  assert.equal(lines[0].text, 30);
+  const [none] = setList([["ab", bullet]], { indents: {} });
+  assert.equal(none.text, 36); // no indent: the next interval
+  // The list's tab position: a stop for the marker's tab, before the indent's or past it.
+  assert.equal(setList([["ab", { ...bullet, tab: 20 }]])[0].text, 20);
+  assert.equal(setList([["ab", { ...bullet, tab: 50 }]])[0].text, 30);
+  assert.equal(setList([["ab", { ...bullet, tab: 50 }]], { indents: {} })[0].text, 50);
+});
+
+test("lists: numbers count on at each level and start again below", () => {
+  const at = (level, more = {}) => ({ type: "number", level, ...more });
+  const markers = setList([
+    ["a", at(1)], ["b", at(2)], ["c", at(2, { numbers: "a", format: "(^#)" })], ["", at(1)], ["d", undefined],
+    ["e", at(1, { numbers: "I" })], ["f", at(2, { numbers: "i" })], ["g", at(1, { numbers: "01" })],
+  ]).map((p) => p.marker);
+  assert.deepEqual(markers, ["1.", "1.", "(b)", "", "", "II.", "i.", "03."]);
+  const started = setList([["a", { type: "number", start: 9 }], ["b", { type: "number", start: 9 }]]);
+  assert.deepEqual(started.map((p) => p.marker), ["9.", "10."]);
+});
+
+test("lists: a marker aligned at its end or middle where the line starts", () => {
+  const [right] = setList([["ab", { type: "number", align: "right" }]], { indents: { left: 30, firstLine: -10 } });
+  assert.deepEqual(right, { marker: "1.", x: 0, text: 30 });
+  const [center] = setList([["ab", { type: "number", align: "center" }]], { indents: { left: 40, firstLine: -20 } });
+  assert.deepEqual(center, { marker: "1.", x: 10, text: 40 });
+});
+
 test("tabs: a right indent tab ends its text at the line's end", () => {
   near(xAt(setLines("ab\u0008cd", { width: 200, tabs: [{ position: 50 }] }), 3), 180);
 });

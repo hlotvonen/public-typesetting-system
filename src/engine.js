@@ -128,6 +128,23 @@ export const OPTICAL_MARGIN_HANG = {
 // Points between the default tab stops past a paragraph's last: InDesign's.
 export const DEFAULT_TAB_INTERVAL = 36;
 
+// Bullets and numbering, as InDesign's: style.list makes the paragraph a
+// list item, its marker set at its first line's start, before its text
+// (compose: markerLead). type "bullet" or "number" ("none" for no list);
+// bullet, the bullet's text; format, a number's, ^# where the number goes;
+// numbers, how it's written: "1", "01", "a", "A", "i" or "I"; start, a
+// level's first number; level, from 1: a paragraph's number follows the
+// last at its level, and a paragraph at a level ends the levels below it,
+// which start again; align, the marker's "left" (its start), "center" or
+// "right" (its end) where the line starts; after, what comes after it: a
+// tab ("\t"), a space, or nothing (""); tab, InDesign's Tab Position: a
+// left stop for the tab after the marker only, in points from the frame's
+// edge as the paragraph's, or null for none. An empty paragraph has none
+// and isn't counted.
+export const DEFAULT_LIST = {
+  type: "none", bullet: "•", format: "^#.", numbers: "1", start: 1, level: 1, align: "left", after: "\t", tab: null,
+};
+
 // The order in which justification uses its means, as in InDesign: word
 // spaces first, then letter spacing, then the width axis, glyph scaling last.
 // Kashida comes before word spaces, as in InDesign's Arabic justification;
@@ -240,6 +257,8 @@ export function compose(story, frame, options) {
   const axis = 2 * frame.x + frame.width;
   const mirrored = mirrorFrame(frame, axis);
   let cursorRtl = false;
+  // The last number of each level of a numbered list, so far (listMarkerOf).
+  const listCounts = [];
 
   story.paragraphs.forEach((paragraph, paragraphIndex) => {
     // The direction asked for: the paragraph's, unless a modifier's
@@ -315,6 +334,7 @@ export function compose(story, frame, options) {
       indents: rtl ? { ...indents, left: indents.right, right: indents.left } : indents,
       singleWord: SINGLE_WORD.includes(paragraph.style.singleWord) ? paragraph.style.singleWord : "start",
       features: featureList(paragraph.style.features),
+      listMarker: listMarkerOf(paragraph.style.list, paragraph.text, listCounts),
     };
     // Text shaped on its own, in the paragraph's style, or in a run's.
     const styleRun = { font: style.font, fontSize: style.fontSize, leading: leadingOf(style.leading, style.fontSize), features: style.features };
@@ -364,13 +384,41 @@ export function compose(story, frame, options) {
     ));
     const spaceWidth = spaceWidthsOf(usesLetterSpacing(style), runs, shapeText);
     // Its tab stops, from the frame's edge (the mirrored frame's, right to
-    // left), in order; past them, left stops every tabInterval.
-    const tabs = paragraph.text.includes(TAB) || paragraph.text.includes(RIGHT_INDENT_TAB) ? {
+    // left), in order, and a left stop at the left indent (the start side's),
+    // as InDesign has, for a hanging first line; past them, left stops every
+    // tabInterval.
+    const tabStops = {
       stops: [...(style.tabs ?? [])].filter((stop) => Number.isFinite(stop?.position)).sort((a, b) => a.position - b.position),
       interval: style.tabInterval ?? DEFAULT_TAB_INTERVAL,
+      indent: style.indents.left,
       origin: paragraphFrame.x,
       text: paragraph.text,
-    } : null;
+    };
+    const tabs = paragraph.text.includes(TAB) || paragraph.text.includes(RIGHT_INDENT_TAB) ? tabStops : null;
+    // Its list marker (style.list), on its first line: the marker where the
+    // line starts, its start there, its middle or its end as it aligns
+    // (InDesign's), in the paragraph's font; then what comes after it, a tab
+    // to the first stop past the marker (the list's tab position, the left
+    // indent's, for a hanging first line, or the paragraph's; a stop's
+    // alignment isn't used), a space's width if there's
+    // none in the span, or the width of its text. The line's span starts at
+    // the marker.
+    const marker = style.listMarker;
+    const markerLead = (span) => {
+      const items = shapeText(marker.text).map((item) => ({ ...item, char: -1 }));
+      const width = items.reduce((sum, item) => sum + item.width, 0);
+      const x0 = span.x0 - (marker.align === "right" ? width : marker.align === "center" ? width / 2 : 0);
+      let space = marker.after ? measure(marker.after) : 0;
+      if (marker.after === TAB) {
+        const end = x0 + width;
+        const stops = marker.tab === null ? tabStops
+          : { ...tabStops, stops: [...tabStops.stops, { position: marker.tab, align: "left" }].sort((a, b) => a.position - b.position) };
+        const stop = nextTabStop(stops, end - tabStops.origin);
+        const at = stop ? tabStops.origin + stop.position : Infinity;
+        space = at <= span.x1 + EPSILON ? at - end : measure(" ");
+      }
+      return { span: { x0, x1: span.x1 }, lead: { items, space, atEnd: false } };
+    };
     // Kashida points, even with the paragraph's kashida off, as a modifier
     // may turn it on (the Kashida modifier).
     const breaksKey = `${shapeKey}|${cache.id(hyphenate)}|${JSON.stringify(style.hyphenation)}|${cache.id(lineBreaks)}|${style.lineBreak}`;
@@ -824,19 +872,24 @@ export function compose(story, frame, options) {
           span = hook(span, remaining, spanContext({ lineState, lineIndex, startChar, span }), params) ?? span;
         });
 
-        // Text a modifier sets at the start of the line, such as a paragraph
-        // mark, then a fixed space; or at its end, after a fixed space: the
-        // earliest defined wins.
-        let lineStart = null;
-        for (const { modifier, params } of stack) {
-          lineStart = modifier.lineStart?.(spanContext({ lineState, lineIndex, startChar, span }), params) ?? null;
-          if (lineStart) break;
+        // The list marker on the first line; or text a modifier sets at the
+        // start of the line, such as a paragraph mark, then a fixed space, or
+        // at its end, after a fixed space: the earliest defined wins.
+        let lead;
+        if (lineIndex === 0 && marker) {
+          ({ span, lead } = markerLead(span));
+        } else {
+          let lineStart = null;
+          for (const { modifier, params } of stack) {
+            lineStart = modifier.lineStart?.(spanContext({ lineState, lineIndex, startChar, span }), params) ?? null;
+            if (lineStart) break;
+          }
+          lead = {
+            items: lineStart?.text ? shapeText(lineStart.text).map((item) => ({ ...item, char: -1 })) : [],
+            space: Math.max(lineStart?.space ?? 0, 0),
+            atEnd: lineStart?.at === "end",
+          };
         }
-        const lead = {
-          items: lineStart?.text ? shapeText(lineStart.text).map((item) => ({ ...item, char: -1 })) : [],
-          space: Math.max(lineStart?.space ?? 0, 0),
-          atEnd: lineStart?.at === "end",
-        };
         const leadWidth = lead.items.reduce((sum, item) => sum + item.width, 0) + lead.space;
         // What lines from this break that share it must have in common
         // besides their line state (fit): the span, whole if a hook gave it,
@@ -2507,12 +2560,62 @@ function makeLine(paragraph, items, start, candidate, baseline, span, style, spa
   return line;
 }
 
+// The first tab stop past offset (from the tabs' origin): the paragraph's
+// stops and a left one at its left indent, then one every interval; null if
+// there's none.
+function nextTabStop({ stops, interval, indent }, offset) {
+  const stop = stops.find((candidate) => candidate.position > offset + EPSILON);
+  if (indent > offset + EPSILON && !(stop && stop.position <= indent + EPSILON)) return { position: indent, align: "left" };
+  if (stop) return stop;
+  if (!(interval > 0)) return null;
+  return { position: (Math.floor(offset / interval + EPSILON) + 1) * interval, align: "left" };
+}
+
+// A paragraph's list marker, from style.list (DEFAULT_LIST): { text, align,
+// after }, or null if it has none. A numbered one is counted in counts, each
+// level's last number.
+function listMarkerOf(given, text, counts) {
+  if (!given || (given.type !== "bullet" && given.type !== "number") || text.length === 0) return null;
+  const list = { ...DEFAULT_LIST, ...given };
+  const level = Math.max(Math.floor(list.level) || 1, 1);
+  counts.length = Math.min(counts.length, level);
+  let marker = String(list.bullet ?? "");
+  if (list.type === "number") {
+    const n = counts[level - 1] === undefined ? (Number.isFinite(list.start) ? Math.floor(list.start) : 1) : counts[level - 1] + 1;
+    counts[level - 1] = n;
+    marker = String(list.format ?? "").replaceAll("^#", numberText(n, list.numbers));
+  }
+  const align = ["left", "center", "right"].includes(list.align) ? list.align : "left";
+  return { text: marker, align, after: String(list.after ?? ""), tab: Number.isFinite(list.tab) ? list.tab : null };
+}
+
+// A list's number n, written as numbers says (DEFAULT_LIST): letters and
+// Roman numerals only from 1 (to 3999 for Roman), digits otherwise.
+function numberText(n, numbers) {
+  if (numbers === "01") return n >= 0 && n < 10 ? `0${n}` : String(n);
+  if ((numbers === "a" || numbers === "A") && n >= 1) {
+    let letters = "";
+    for (let k = n; k > 0; k = Math.floor((k - 1) / 26)) letters = String.fromCharCode(97 + ((k - 1) % 26)) + letters;
+    return numbers === "A" ? letters.toUpperCase() : letters;
+  }
+  if ((numbers === "i" || numbers === "I") && n >= 1 && n < 4000) {
+    let roman = "";
+    let k = n;
+    for (const [value, digits] of [[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]]) {
+      for (; k >= value; k -= value) roman += digits;
+    }
+    return numbers === "I" ? roman.toUpperCase() : roman;
+  }
+  return String(n);
+}
+
 // Sets the width of each tab on the line from the paragraph's tab stops
-// (line.tabs: { stops, interval, origin, text }), at natural spacing from the
+// (line.tabs: { stops, interval, indent, origin, text }), at natural spacing from the
 // span's start, and pins each tab, required, where it is then, and the
 // line's start at the span's (line.tabPins), as InDesign sets tabs
 // (plan-typesetting.md 2.3): each goes to the first stop past where it
-// starts (past every stop, the next of the left stops interval apart) that
+// starts (with a left stop at the left indent; past every stop, the next of
+// the left stops interval apart) that
 // the text after it, up to the next tab or the line's end, fits before,
 // which then starts there, ends there, or has its middle or its first
 // align-on character there, as the stop aligns. A tab no stop in the span
@@ -2538,13 +2641,8 @@ function setTabs(line) {
   }
   let visibleEnd = n;
   while (visibleEnd > 0 && items[visibleEnd - 1].isSpace) visibleEnd--;
-  const { stops, interval, origin } = line.tabs;
-  const nextStop = (offset) => {
-    const stop = stops.find((candidate) => candidate.position > offset + EPSILON);
-    if (stop) return stop;
-    if (!(interval > 0)) return null;
-    return { position: (Math.floor(offset / interval + EPSILON) + 1) * interval, align: "left" };
-  };
+  const { origin } = line.tabs;
+  const nextStop = (offset) => nextTabStop(line.tabs, offset);
   tabs.forEach((tab, t) => {
     items[tab].width = 0;
     const from = tab + 1;

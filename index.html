@@ -306,6 +306,48 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   </fieldset>
 
   <fieldset>
+    <legend>Bullets and numbering</legend>
+    <label class="field"><span>List type</span>
+      <select id="listType">
+        <option value="none" selected>None</option>
+        <option value="bullet">Bullets</option>
+        <option value="number">Numbers</option>
+      </select>
+    </label>
+    <label class="field"><span>Bullet</span><input type="text" id="listBullet" value="•" size="3"></label>
+    <label class="field"><span>Number format (^# the number)</span><input type="text" id="listFormat" value="^#." size="6"></label>
+    <label class="field"><span>Numbers</span>
+      <select id="listNumbers">
+        <option value="1" selected>1, 2, 3</option>
+        <option value="01">01, 02, 03</option>
+        <option value="a">a, b, c</option>
+        <option value="A">A, B, C</option>
+        <option value="i">i, ii, iii</option>
+        <option value="I">I, II, III</option>
+      </select>
+    </label>
+    <label class="field"><span>Start at</span><input type="number" id="listStart" value="1" step="1"></label>
+    <label class="field"><span>Alignment</span>
+      <select id="listAlign">
+        <option value="left" selected>Left</option>
+        <option value="center">Center</option>
+        <option value="right">Right</option>
+      </select>
+    </label>
+    <label class="field"><span>Text after</span>
+      <select id="listAfter">
+        <option value="tab" selected>Tab</option>
+        <option value="space">Space</option>
+        <option value="en">En space</option>
+        <option value="none">Nothing</option>
+      </select>
+    </label>
+    <label class="field"><span>Tab position (pt, empty: none)</span><input type="number" id="listTab" value="" min="0" step="1"></label>
+    <p class="hint">Each paragraph is an item; an empty one has no marker. The marker sits where the first line starts, set by the first line indent; a tab after it goes to the first stop past it: the tab position, or the left indent, as in InDesign, so a negative first line indent hangs it.</p>
+    <button type="button" id="listExample">Try a list</button>
+  </fieldset>
+
+  <fieldset>
     <legend>Modifier stack</legend>
     <label class="field"><span>Your modifier files</span><input type="file" id="modifierFiles" accept=".js,text/javascript" multiple></label>
     <a href="modifiers/README.md">Writing a modifier</a>
@@ -497,6 +539,16 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
         zone: Math.max($("hyphenZone").valueAsNumber || 0, 0),
       },
       tabs, tabInterval,
+      list: {
+        type: $("listType").value,
+        bullet: $("listBullet").value,
+        format: $("listFormat").value,
+        numbers: $("listNumbers").value,
+        start: Number.isFinite($("listStart").valueAsNumber) ? $("listStart").valueAsNumber : 1,
+        align: $("listAlign").value,
+        after: { tab: "\t", space: " ", en: " ", none: "" }[$("listAfter").value] ?? "\t",
+        tab: Number.isFinite($("listTab").valueAsNumber) ? $("listTab").valueAsNumber : null,
+      },
       opticalMargin: $("opticalMargin").checked ? Math.max($("opticalMarginSize").valueAsNumber || 0, 0) : 0,
       modifiers: stack.map((use) => ({ ...use, params: { ...use.params } })),
     };
@@ -777,6 +829,20 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       "9\tThe Sermon\t49", "10\tA Bosom Friend\t63", "100\tLeg and Arm\t521",
     ].join("\n");
     $("tabStops").value = `24, ${end} R "."`;
+    scheduleUpdate();
+  });
+
+  // A numbered list, its numbers hanging in the left indent.
+  $("listExample").addEventListener("click", () => {
+    $("text").value = [
+      "Call me Ishmael. Some years ago, never mind how long precisely, having little or no money in my purse, I thought I would sail about a little.",
+      "It is a way I have of driving off the spleen and regulating the circulation.",
+      "Whenever I find myself growing grim about the mouth, I account it high time to get to sea as soon as I can.",
+      "This is my substitute for pistol and ball.",
+    ].join("\n");
+    $("listType").value = "number";
+    $("indentLeft").value = 24;
+    $("indentFirstLine").value = -24;
     scheduleUpdate();
   });
 

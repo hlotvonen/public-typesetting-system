@@ -1755,6 +1755,16 @@ int main()
 				 "a right indent tab: its text ends at the span's end");
 		}
 		Near(set("ab\tcd", tabs({stop(50)}), {}, 15).solution.xs[3], 50, "from the origin, not the line's start");
+		{
+			std::shared_ptr<PtsTabs> hanging = tabs({});
+			hanging->indent = 30;
+			Near(set("a\tbc", hanging).solution.xs[2], 30, "the left indent: a stop");
+			hanging->stops = {stop(15)};
+			Near(set("a\tbc", hanging).solution.xs[2], 15, "a stop before it first");
+			hanging->stops = {stop(50)};
+			Near(set("a\tbc", hanging).solution.xs[2], 30, "before a stop past it");
+			Near(set("abcd\tef", hanging).solution.xs[5], 50, "past it: the stops after");
+		}
 		Near(set("ab\tcd", tabs({stop(50)}), {"align-center"}).solution.xs[3], 50, "centered, still at the stop");
 		const PtsEvaluation justified = set("ab\tcd ef gh ij", tabs({stop(50)}), {"justify"});
 		Ok(justified.fits, "justified fits");

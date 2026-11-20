@@ -696,16 +696,29 @@ void PtsSetTabs(PtsSolverLine& line)
 		visibleEnd--;
 	}
 	const PtsTabs& stops = *line.tabs;
-	// The first stop past offset: the table's, then every interval.
+	// The first stop past offset: the table's and the left indent's, then
+	// every interval.
 	const auto nextStop = [&stops](double offset, PtsTabStop& stop)
 	{
+		const PtsTabStop* found = nullptr;
 		for (const PtsTabStop& candidate : stops.stops)
 		{
 			if (candidate.position > offset + 1e-6)
 			{
-				stop = candidate;
-				return true;
+				found = &candidate;
+				break;
 			}
+		}
+		if (stops.indent > offset + 1e-6 && !(found != nullptr && found->position <= stops.indent + 1e-6))
+		{
+			stop = PtsTabStop();
+			stop.position = stops.indent;
+			return true;
+		}
+		if (found != nullptr)
+		{
+			stop = *found;
+			return true;
 		}
 		if (!(stops.interval > 0.0))
 		{

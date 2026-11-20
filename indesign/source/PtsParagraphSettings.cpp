@@ -680,6 +680,7 @@ bool16 PtsGetParagraphSettings(IComposeScanner* composeScanner, const PtsTextSer
 	if (settings.tabs != nullptr)
 	{
 		settings.tabs->origin = frame.x;
+		settings.tabs->indent = settings.style.indents.left;
 	}
 	PtsOpticalMargin(composeScanner, services, paragraphStart, settings);
 	if (PtsHasParagraphState(settings.stack))

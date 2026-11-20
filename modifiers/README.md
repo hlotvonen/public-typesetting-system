@@ -102,7 +102,7 @@ Each hook is called with what it's about, then `ctx` (below), then `params`. Imp
 | `pins(line, ctx, params)` | For each line tried | A list of pins. Each modifier's list is kept or dropped as a whole; an earlier modifier's wins over a later one's |
 | `breakPenalty(candidate, ctx, params)` | For each line tried, about the break at its end | A number added to the break's cost. 10000 or more forbids it, unless nothing else fits |
 | `lineSpan(span, items, ctx, params)` | Before each line is tried | A new `{ x0, x1 }`: where the line may go across the frame. `items` are the paragraph's items still to set |
-| `lineStart(ctx, params)` | Before each line is tried | `{ text, space, at }`: text drawn at the line's start, such as a mark, then a fixed space; with `at: "end"`, a fixed space and then the text at the line's end, after its last word. The first one returned wins |
+| `lineStart(ctx, params)` | Before each line is tried | `{ text, space, at }`: text drawn at the line's start, such as a mark, then a fixed space; with `at: "end"`, a fixed space and then the text at the line's end, after its last word. The first one returned wins. Not asked on a list item's first line (the paragraph style's `list`, demo only), which has its marker there |
 | `lineEnd(line, ctx, params)` | After a line is worked out | An object: the next line's `ctx.lineState` |
 | `direction(ctx, params)` | Once, before anything else in the paragraph | `"ltr"`, `"rtl"` or `"auto"` (its first strong letter's): the paragraph's direction, over its style's. The first one returned wins |
 | `languageSettings(ctx, params)` | Once, before the paragraph is measured | Settings for a language, over the paragraph's style: `{ lineBreak, cjk, wordGap }`, any of them (the demo's `ParagraphStyle`: how strictly lines break by UAX #14; Chinese and Japanese spacing, punctuation and line adjustment (push in first); Thai's gaps between words, and whether they're distributed between letters too). For each setting, the first modifier to give it wins; in `cjk` and `wordGap`, field by field. Demo only |
@@ -312,7 +312,7 @@ The same file runs in both. PTS for InDesign gives hooks a little less, for now:
 
 - Items have only `char`, `width`, `isSpace` and `x`. The demo's also have the glyph, font, size, ascent and descent.
 - An anchored object (a graphic in the text) is an item too: its character in `ctx.text` is U+FFFC, `"\uFFFC"`, and its width is the object's. It never has letter spacing or glyph scaling. In the demo its item has `kind: "box"`, and its `ascent` is the object's height.
-- A tab (`"\t"`, or the right indent tab `"\u0008"`) is an item too, whose width is set to reach its stop; in the demo, `kind: "tab"`. A leader's glyphs are added to a chosen line with `char` −1 and, in the demo, `leader: true`.
+- A tab (`"\t"`, or the right indent tab `"\u0008"`) is an item too, whose width is set to reach its stop (the left indent is a stop too, as in InDesign); in the demo, `kind: "tab"`. A leader's glyphs are added to a chosen line with `char` −1 and, in the demo, `leader: true`.
 - `ctx.style` has the size, leading, Justification settings and indents; the demo's also has the font, hyphenation, composer settings and Single Word Justification (`singleWord`), so in InDesign a line of one word is set as with Align Left. There's no `ctx.paragraphIndex`.
 - `ctx.measure` doesn't kern, and measures in the paragraph's first font.
 - `paragraphStart` and `fitsLine` aren't called; a file with them is left out.
