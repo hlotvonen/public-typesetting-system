@@ -834,6 +834,8 @@ void PtsHyphenate(IComposeScanner* composeScanner, const PtsTextServices& servic
 		int end = start;
 		std::u16string word;
 		std::vector<int> discretionary;
+		// One just before the word keeps it whole, as in InDesign.
+		const bool leading = start > 0 && text[start - 1] == kTextChar_DiscretionaryHyphen;
 		while (end < length && (isLetter(text[end]) || text[end] == kTextChar_DiscretionaryHyphen))
 		{
 			if (text[end] == kTextChar_DiscretionaryHyphen)
@@ -850,7 +852,7 @@ void PtsHyphenate(IComposeScanner* composeScanner, const PtsTextServices& servic
 		{
 			break;
 		}
-		if (!discretionary.empty())
+		if (!discretionary.empty() || leading)
 		{
 			for (int k : discretionary)
 			{

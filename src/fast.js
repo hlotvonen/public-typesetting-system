@@ -17,7 +17,7 @@
 // from the solver's in its last bits (7.2), which can flip a choice between
 // lines that cost the same. options.checkFast compares both.
 
-import { DROPPED_PENALTY, badness, fitnessOf, longestOf, raggedCost } from "./solver.js";
+import { DROPPED_PENALTY, fitnessOf, glueOf, longestOf, raggedCost, wordlessWeight } from "./solver.js";
 
 const EPSILON = 1e-6;
 
@@ -26,6 +26,8 @@ const EPSILON = 1e-6;
 // part's clamped to 0 and, in an expansion holding items, the shrink to
 // what's left of its natural width: modelOf), how many stretch without limit
 // (left out of stretch), how many may overstretch and their natural widths,
+// the weights of those that may only on a segment without a word space
+// ("wordless", solver.js) and how many word spaces,
 // shrink and stretch as glue left them, which hooks see (light lines,
 // engine.js), and the shrink of parts before a priority (setting.early:
 // word spaces', which shrink before a line drops punctuation's aki at its
@@ -39,6 +41,8 @@ class Sums {
     this.infinite = 0;
     this.soft = 0;
     this.softNatural = 0;
+    this.wordless = 0;
+    this.spaces = 0;
     this.rawShrink = 0;
     this.rawStretch = 0;
     this.early = 0;
@@ -53,13 +57,15 @@ class Sums {
     this.infinite += other.infinite * f;
     this.soft += other.soft * f;
     this.softNatural += other.softNatural * f;
+    this.wordless += other.wordless * f;
+    this.spaces += other.spaces * f;
     this.rawShrink += other.rawShrink * f;
     this.rawStretch += other.rawStretch * f;
     this.early += other.early * f;
     return this;
   }
 }
-const FIELDS = 10;
+const FIELDS = 12;
 const ZERO = Object.freeze(new Sums());
 
 // One glued expansion's values; early, the priority the parts counted in
@@ -82,10 +88,12 @@ function valuesOf(e, held, early) {
   };
   add(e);
   for (const part of e.more ?? []) add(part);
-  if (e.overstretch) {
+  if (e.overstretch === "wordless") values.wordless = wordlessWeight(e);
+  else if (e.overstretch) {
     values.soft = 1;
     values.softNatural = e.natural;
   }
+  if (e.kind === "space" || e.kind === "sentence") values.spaces = 1;
   return values;
 }
 
@@ -95,7 +103,7 @@ function valuesOf(e, held, early) {
 //     add, or a break inside a ligature;
 //   anchor(sums, pin) → the point an anchor pin holds, undefined if the line
 //     has none, null if two are too near equally near to tell;
-//   solve(sums, groups, pointOf, rag, isLastLine, span) → { cost, fitness,
+//   solve(sums, groups, pointOf, rag, isLastLine, span, extra) → { cost, fitness, unused,
 //     feasible, dropped }.
 // setting: { items, text, levels, level, expansions, glue(e, isLastLine) →
 //   the expansion glued, sameLast() whether the last line's glue is the
@@ -150,6 +158,8 @@ export function fastLines(setting) {
       totals[to + 7] = totals[at + 7] + sum.rawShrink;
       totals[to + 8] = totals[at + 8] + sum.rawStretch;
       totals[to + 9] = totals[at + 9] + sum.early;
+      totals[to + 10] = totals[at + 10] + sum.wordless;
+      totals[to + 11] = totals[at + 11] + sum.spaces;
     }
     return totals;
   };
@@ -172,6 +182,8 @@ export function fastLines(setting) {
     sum.rawShrink = from[b + 7] - from[a + 7];
     sum.rawStretch = from[b + 8] - from[a + 8];
     sum.early = from[b + 9] - from[a + 9];
+    sum.wordless = from[b + 10] - from[a + 10];
+    sum.spaces = from[b + 11] - from[a + 11];
     return sum;
   };
   // One slot's values, for half of it either side of an anchor on it.
@@ -353,10 +365,10 @@ export function fastLines(setting) {
 // id, key, pos, sums }: its natural position and the totals of the
 // expansions before it; null for a pin to nothing. rag: the line's
 // ragZone, ragTarget and ragLastLine.
-function solveSums(line, groups, pointOf, rag, isLastLine, span) {
+function solveSums(line, groups, pointOf, rag, isLastLine, span, extra = 0) {
   const width = span.x1 - span.x0;
   const whole = segmentOf(ZERO, line.total, line.natural);
-  const ragged = (unused) => ((isLastLine && !rag.ragLastLine) || width <= 0 ? 0 : raggedCost(unused, width, rag.ragZone, rag.ragTarget));
+  const ragged = (unused) => ((isLastLine && !rag.ragLastLine) || width <= 0 ? 0 : raggedCost(unused, width, rag.ragZone, rag.ragTarget, extra));
 
   // No pins, or the edges alone (Justify's): the line as one segment.
   const edges = edgesOf(groups);
@@ -380,9 +392,9 @@ function solveSums(line, groups, pointOf, rag, isLastLine, span) {
       segment = distributed(whole, length - whole.natural);
       unused = Math.max(width - length, 0);
     }
-    const glue = badness(segment);
+    const glue = glueOf([segment], extra);
     return {
-      feasible, cost: glue + ragged(unused) + (dropped ? edges.dropCost : 0), glue, fitness: fitnessOf([segment]), dropped,
+      feasible, cost: glue + ragged(unused) + (dropped ? edges.dropCost : 0), glue, fitness: fitnessOf([segment]), dropped, unused,
     };
   }
 
@@ -421,10 +433,9 @@ function solveSums(line, groups, pointOf, rag, isLastLine, span) {
       const rightLength = right.natural + sRight.diff;
       unused = Math.max(x - leftLength - span.x0, 0) + Math.max(span.x1 - x - rightLength, 0);
     }
-    let glue = 0;
-    for (const s of segments) glue += badness(s);
+    const glue = glueOf(segments, extra);
     return {
-      feasible, cost: glue + ragged(unused) + (dropped ? axis.edges.dropCost : 0), glue, fitness: fitnessOf(segments), dropped,
+      feasible, cost: glue + ragged(unused) + (dropped ? axis.edges.dropCost : 0), glue, fitness: fitnessOf(segments), dropped, unused,
     };
   }
 
@@ -542,17 +553,21 @@ function solveSums(line, groups, pointOf, rag, isLastLine, span) {
     unused = Math.max(first.x - leftLength - span.x0, 0) + Math.max(span.x1 - last.x - rightLength, 0);
   }
 
-  let glue = 0;
-  for (const s of segments) glue += badness(s);
-  return { feasible, cost: glue + ragged(unused) + droppedCost, glue, fitness: fitnessOf(segments), dropped };
+  const glue = glueOf(segments, extra);
+  return { feasible, cost: glue + ragged(unused) + droppedCost, glue, fitness: fitnessOf(segments), dropped, unused };
 }
 
 // A segment from sums a to sums b, natural long, as solve's segment has it.
 function segmentOf(a, b, natural) {
+  const glue = b.natural - a.natural;
+  const soft = b.soft - a.soft > 0;
+  const wordless = b.wordless - a.wordless;
+  const lone = !soft && !(b.spaces - a.spaces > EPSILON) && wordless > EPSILON; // half a space, beside a pin on it, counts
   return {
-    natural, glue: b.natural - a.natural, shrink: b.shrink - a.shrink,
+    natural, glue, shrink: b.shrink - a.shrink,
     stretch: b.infinite - a.infinite > 0 ? Infinity : b.stretch - a.stretch,
-    soft: b.soft - a.soft > 0, softNatural: b.softNatural - a.softNatural, diff: 0,
+    soft: soft || lone, wordless: lone, over: lone ? wordless : glue,
+    softNatural: lone ? wordless : b.softNatural - a.softNatural, diff: 0,
   };
 }
 

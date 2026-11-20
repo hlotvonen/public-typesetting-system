@@ -42,7 +42,8 @@ function random(seed) {
 }
 
 const words = {
-  latin: SAMPLES.english.text.split(/\s+/).filter(Boolean),
+  // With French punctuation set apart, for French punctuation spacing.
+  latin: [...SAMPLES.english.text.split(/\s+/).filter(Boolean), "?", "!", ":", ";", "«", "»", "oui?!", "«non»", "10:30", "dit:"],
   arabic: SAMPLES.arabic.text.split(/\s+/).filter(Boolean),
 };
 
@@ -82,6 +83,14 @@ const stacks = [
   [M("soft-justify", { zone: 3 }), M("rag-pattern", { pattern: "0 18 6", strength: 100 })],
   [M("alternate-left-right-rag"), M("rag-pattern")],
   [M("relative-indent"), M("justify")],
+  [M("hanging-indent"), M("justify")],
+  [M("hanging-indent", { indent: -24, after: -2 })],
+  [M("paragraph-shape", { widths: "100%, 80%, 120", position: "center" }), M("justify")],
+  [M("balance-ragged-lines")],
+  [M("justify"), M("bind-patterns")],
+  [M("french-spacing"), M("justify")],
+  [M("tex-justify"), M("french-spacing", { thin: 0.25, guillemets: false })],
+  [M("french-spacing", { missing: false }), M("justify")],
 ];
 
 function paragraphFor(seed) {
@@ -116,6 +125,7 @@ function paragraphFor(seed) {
   if (r() < 0.5) style.glyphScaling = { min: between(0.95, 1), desired: 1, max: between(1, 1.05) };
   if (font === noto && r() < 0.7) style.widthAxis = { enabled: true, min: between(62.5, 90), desired: 90, max: between(90, 100) };
   if (arabic && r() < 0.6) style.kashida = { enabled: true, max: between(0, 7) };
+  if (r() < 0.3) style.singleWord = pick(["center", "end", "full"]);
   const width = between(60, 400);
   const frame = r() < 0.2
     ? createFrame(10, 10, width, 4000, { wraps: [{ points: ellipse(10 + width / 2, 60, width / 4, 40), offset: 4 }] })

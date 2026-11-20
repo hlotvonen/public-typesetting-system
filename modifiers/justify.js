@@ -1,4 +1,4 @@
-import { applyLimits, overstretches } from "./util.js";
+import { applyLimits, overstretches, singleWordAlign, singleWordGlue } from "./util.js";
 
 // Justifies with everything the paragraph's justification settings allow, in
 // their order: word spaces, letter spacing, the width axis, glyph scaling.
@@ -17,6 +17,11 @@ import { applyLimits, overstretches } from "./util.js";
 // Arabic lengthens joins with kashida before its word spaces stretch, if the
 // paragraph's justification settings turn it on (InDesign's Naskh methods,
 // only in its Middle East editions), or the Kashida modifier does.
+//
+// A line without a word space is set by the paragraph's Single Word
+// Justification (util.js): its letter spacing stretched past its maximum
+// with Full Justify, else at the start, center or end, if it can't be
+// justified.
 export default {
   id: "justify",
   name: "Justify",
@@ -24,13 +29,19 @@ export default {
     lastLine: { type: "boolean", default: false, label: "Last line too" },
   },
 
-  glue(space) {
+  glue(space, ctx) {
     applyLimits(space);
     if (overstretches(space)) space.overstretch = true;
+    singleWordGlue(space, ctx);
   },
 
   pins(line, ctx, params) {
     if (ctx.isLastLine && !params?.lastLine) return [];
     return [{ at: "start", x: line.span.x0 }, { at: "end", x: line.span.x1 }];
+  },
+
+  align(line, ctx, params) {
+    if (ctx.isLastLine && !params?.lastLine) return undefined;
+    return singleWordAlign(line, ctx);
   },
 };

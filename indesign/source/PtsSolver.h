@@ -118,8 +118,9 @@ struct PtsExpansion
 {
 	/** A word space, letter spacing, a glyph's own; a word space a modifier
 		took for one between sentences; fixed space after a line's lead; a
-		lengthened Arabic join. The solver doesn't read it. */
-	enum Kind { kSpace, kLetter, kGlyph, kSentence, kIndent, kKashida };
+		lengthened Arabic join; a space a modifier fixed, as French punctuation
+		spacing does before ; ! ?. The solver doesn't read it. */
+	enum Kind { kSpace, kLetter, kGlyph, kSentence, kIndent, kKashida, kFixed };
 
 	int after = 0;
 	int count = 0;

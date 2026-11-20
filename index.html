@@ -235,6 +235,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <label class="field"><span>Left indent (pt)</span><input type="number" id="indentLeft" value="0" step="1"></label>
     <label class="field"><span>Right indent (pt)</span><input type="number" id="indentRight" value="0" step="1"></label>
     <label class="field"><span>First line indent (pt)</span><input type="number" id="indentFirstLine" value="0" step="1"></label>
+    <label class="field"><span>Last line right indent (pt)</span><input type="number" id="indentLastLineRight" value="0" min="0" step="1"></label>
   </fieldset>
 
   <fieldset>
@@ -258,6 +259,14 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       <input type="number" id="wdthDesired" step="0.5">
       <input type="number" id="wdthMax" step="0.5">
     </div>
+    <label class="field"><span>Single word</span>
+      <select id="singleWord">
+        <option value="start" selected>Align start</option>
+        <option value="center">Center</option>
+        <option value="end">Align end</option>
+        <option value="full">Full justify</option>
+      </select>
+    </label>
     <output id="axisNote"></output>
   </fieldset>
 
@@ -283,6 +292,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <label class="field range"><span>Better spacing ↔ Fewer hyphens</span><output id="hyphenWeightShown">×1</output><input type="range" id="hyphenWeight" min="0" max="10" step="1" value="5"></label>
     <label class="field"><span>Hyphenate capitalized words</span><input type="checkbox" id="hyphenCapitalized" checked></label>
     <label class="field"><span>Hyphenate last word</span><input type="checkbox" id="hyphenLastWord" checked></label>
+    <label class="field"><span>Hyphenation zone (pt, single-line)</span><input type="number" id="hyphenZone" value="0" min="0" step="1"></label>
   </fieldset>
 
   <fieldset>
@@ -459,7 +469,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       .map((id) => $(id).valueAsNumber);
     if (counts.some((value) => !(value >= 0))) return;
     const [tolerance, minWord, minBefore, minAfter, limit, penalty] = counts;
-    const [left, right, firstLine] = ["indentLeft", "indentRight", "indentFirstLine"].map((id) => $(id).valueAsNumber || 0);
+    const [left, right, firstLine, lastLineRight] = ["indentLeft", "indentRight", "indentFirstLine", "indentLastLineRight"].map((id) => $(id).valueAsNumber || 0);
     const weight = $("hyphenWeight").valueAsNumber;
     const factor = hyphenFactor(weight);
     $("hyphenWeightShown").value = `×${factor < 1 ? factor.toFixed(2) : factor < 10 ? factor.toFixed(1) : factor.toFixed(0)}`
@@ -474,13 +484,15 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       direction: $("direction").value,
       ...($("language").value.trim() ? { language: $("language").value.trim() } : {}),
       wordSpacing, letterSpacing, glyphScaling, widthAxis,
-      indents: { left, right, firstLine },
+      singleWord: $("singleWord").value,
+      indents: { left, right, firstLine, lastLineRight },
       composer: $("composer").value,
       tolerance,
       hyphenation: {
         enabled: $("hyphenate").checked, minWord, minBefore, minAfter, limit, penalty, weight,
         capitalized: $("hyphenCapitalized").checked,
         lastWord: $("hyphenLastWord").checked,
+        zone: Math.max($("hyphenZone").valueAsNumber || 0, 0),
       },
       tabs, tabInterval,
       opticalMargin: $("opticalMargin").checked ? Math.max($("opticalMarginSize").valueAsNumber || 0, 0) : 0,

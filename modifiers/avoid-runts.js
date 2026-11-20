@@ -28,8 +28,8 @@ export default {
   params: {
     minWords: { type: "number", default: 2, min: 1, max: 6, step: 1, label: "At least (words)" },
     minChars: { type: "number", default: 0, min: 0, max: 100, step: 1, label: "At least (characters)" },
-    penalty: { type: "number", default: 10000, min: 0, max: 10000, step: 50, label: "Penalty (10000: never break)" },
-    squeezeWords: { type: "number", default: 0, min: 0, max: 50, step: 5, label: "Squeeze word spaces (%)" },
+    penalty: { type: "number", default: 10000, min: 0, max: 10000, step: 10, label: "Penalty (10000: never break)" },
+    squeezeWords: { type: "number", default: 0, min: 0, max: 50, step: 1, label: "Squeeze word spaces (%)" },
     squeezeLetters: { type: "number", default: 0, min: 0, max: 20, step: 1, label: "Squeeze letters (%)" },
   },
 

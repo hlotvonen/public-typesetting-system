@@ -63,8 +63,19 @@ export function longestOf(s, limit = Infinity) {
   if (!s.soft || s.stretch === Infinity) return s.natural + s.stretch;
   if (limit === Infinity) return Infinity;
   if (s.stretch > EPSILON) return s.natural + s.stretch * Math.cbrt(Math.max(limit, 0) / 100);
-  if (s.glue > EPSILON && limit > 10000) return s.natural + s.glue * Math.cbrt((limit - 10000) / 100);
+  const over = s.over ?? s.glue;
+  if (over > EPSILON && limit > 10000) return s.natural + over * Math.cbrt((limit - 10000) / 100);
   return s.natural;
+}
+
+// An expansion whose overstretch is "wordless" (letter spacing, with Single
+// Word Justification's Full Justify) overstretches only where its segment
+// has no word space and nothing else that may: a line of one word. Past
+// their stretch these share by their natural widths, or by their units (the
+// space width letter spacing is measured in) if they have none, which is
+// also what their badness is measured against.
+export function wordlessWeight(e) {
+  return e.natural > EPSILON ? e.natural : Math.max(e.unit ?? 0, 0);
 }
 
 // Ragged lines cost the badness of an invisible stretch at their unpinned
@@ -87,11 +98,12 @@ export const RAG_ZONE = 0.25;
 // modifier's glue set line.ragLastLine, to set it as the others.
 //
 // Returns { feasible, xs, widths, parts, kept, dropped, ratios, cost,
-// fitness }: xs are the item x positions, widths each expansion's width,
+// fitness, unused }: xs are the item x positions, widths each expansion's width,
 // parts how much each expansion's parts changed (by expansion, then part),
 // kept the pins applied, ratios each glued segment's expansion width over its
-// natural width, cost { total, glue, ragged, dropped }, and fitness TeX's
-// class for the line: 0 tight, 1 decent, 2 loose, 3 very loose.
+// natural width, cost { total, glue, ragged, dropped }, fitness TeX's
+// class for the line: 0 tight, 1 decent, 2 loose, 3 very loose, and unused
+// the room the line leaves in its span.
 //
 // options.positions: false leaves out xs and widths, for a line only tried:
 // its cost, fitness, pins and parts are as with them.
@@ -126,10 +138,11 @@ export function solve(line, groups, options = {}) {
     .map((s) => (s.glue + s.diff) / s.glue);
 
   const width = model.span.x1 - model.span.x0;
-  const glue = segments.reduce((sum, s) => sum + badness(s), 0);
-  const ragged = (options.isLastLine && !line.ragLastLine) || width <= 0 ? 0 : raggedCost(unused, width, line.ragZone, line.ragTarget);
+  const extra = options.extraStretch ?? 0;
+  const glue = glueOf(segments, extra);
+  const ragged = (options.isLastLine && !line.ragLastLine) || width <= 0 ? 0 : raggedCost(unused, width, line.ragZone, line.ragTarget, extra);
   const cost = { total: glue + ragged + droppedCost, glue, ragged, dropped: droppedCost };
-  return { feasible, xs, widths, parts, kept, dropped, ratios, cost, fitness: fitnessOf(segments) };
+  return { feasible, xs, widths, parts, kept, dropped, ratios, cost, fitness: fitnessOf(segments), unused };
 }
 
 // What dropping a group's preferred pins costs: the highest of their
@@ -145,9 +158,10 @@ function dropCostOf(group) {
 // The cost of `unused` room in a ragged line: up to 10000 as TeX's, but
 // what a zone or target adds isn't capped, so the paragraph composer can
 // still tell a line just past its zone from one far past it. Past a zone of
-// 0, 10000 and the usual cost of the room past it.
-export function raggedCost(unused, width, zone, target) {
-  const usual = (room) => 100 * (room / (RAG_ZONE * width)) ** 3;
+// 0, 10000 and the usual cost of the room past it. extra: emergency
+// stretch, more room the usual cost allows.
+export function raggedCost(unused, width, zone, target, extra = 0) {
+  const usual = (room) => 100 * (room / (RAG_ZONE * width + extra)) ** 3;
   const targeted = Number.isFinite(target) && target > 0;
   let cost = targeted
     ? 100 * (Math.abs(unused - target) / (zone > target ? zone - target : RAG_ZONE * width)) ** 3
@@ -155,6 +169,35 @@ export function raggedCost(unused, width, zone, target) {
   const past = Number.isFinite(zone) ? unused - Math.max(zone, 0) : 0;
   if (past > EPSILON) cost += zone > EPSILON ? 100 * (past / zone) ** 3 : 10000 + usual(past);
   return cost;
+}
+
+// The segments' badness, their glue's part of a line's cost. extra:
+// emergency stretch (TeX's \emergencystretch), points more stretch for the
+// line, shared by the stretching segments by their natural width, for the
+// cost only: positions are solved without it.
+export function glueOf(segments, extra = 0) {
+  let glue = 0;
+  if (!(extra > 0)) {
+    for (const s of segments) glue += badness(s);
+    return glue;
+  }
+  let natural = 0;
+  let stretching = 0;
+  for (const s of segments) {
+    if (s.diff > 0) {
+      natural += Math.max(s.glue, 0);
+      stretching++;
+    }
+  }
+  for (const s of segments) {
+    if (!(s.diff > 0) || s.stretch === Infinity) {
+      glue += badness(s);
+      continue;
+    }
+    const share = natural > EPSILON ? (extra * Math.max(s.glue, 0)) / natural : extra / stretching;
+    glue += badness({ ...s, stretch: s.stretch + share });
+  }
+  return glue;
 }
 
 // TeX's fitness class, from the segment that went furthest.
@@ -181,7 +224,8 @@ export function badness(s) {
   if (s.diff < 0) return s.shrink > EPSILON ? ratio(s.shrink) : 0;
   if (s.stretch === Infinity) return s.glue > EPSILON ? ratio(s.glue) : 0;
   if (s.stretch > EPSILON) return ratio(s.stretch);
-  return 10000 + (s.glue > EPSILON ? ratio(s.glue) : 0);
+  const over = s.over ?? s.glue;
+  return 10000 + (over > EPSILON ? ratio(over) : 0);
 }
 
 function modelOf(line) {
@@ -195,7 +239,8 @@ function modelOf(line) {
   const parts = new Array(count);
   const shrink = new Float64Array(count);
   const stretch = new Float64Array(count);
-  const overstretch = new Uint8Array(count);
+  const overstretch = new Uint8Array(count); // 1 overstretch, 2 "wordless"
+  const spaced = new Uint8Array(count); // a word space
   const keys = new Float64Array(count);
   for (let i = 0; i < count; i++) {
     const e = expansions[i];
@@ -216,7 +261,8 @@ function modelOf(line) {
     parts[i] = list;
     shrink[i] = shrinkSum;
     stretch[i] = stretchSum;
-    overstretch[i] = e.overstretch ? 1 : 0;
+    overstretch[i] = e.overstretch === "wordless" ? 2 : e.overstretch ? 1 : 0;
+    spaced[i] = e.kind === "space" || e.kind === "sentence" ? 1 : 0;
     keys[i] = expansionKey(e);
   }
   return {
@@ -225,7 +271,7 @@ function modelOf(line) {
     segments: new Map(), // segment(), by the points' ids
     start: { id: "start", key: -1, pos: 0 },
     end: { id: "end", key: items.length, pos: line.naturalWidth },
-    shrink, stretch, overstretch,
+    shrink, stretch, overstretch, spaced,
   };
 }
 
@@ -339,6 +385,8 @@ function segment(model, a, b) {
   let shrink = 0;
   let stretch = 0;
   let soft = false;
+  let wordless = 0;
+  let spaced = false;
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i];
     if (key < a.key || key > b.key) continue;
@@ -347,9 +395,13 @@ function segment(model, a, b) {
     glue += expansions[i].natural * piece.f;
     shrink += model.shrink[i] * piece.f;
     stretch += model.stretch[i] * piece.f;
-    if (model.overstretch[i]) soft = true;
+    if (model.overstretch[i] === 1) soft = true;
+    else if (model.overstretch[i] === 2) wordless += wordlessWeight(expansions[i]) * piece.f;
+    if (model.spaced[i]) spaced = true;
   }
-  s = { natural: b.pos - a.pos, glue, shrink, stretch, soft, pieces };
+  // Wordless: its "wordless" expansions overstretch (wordlessWeight).
+  const lone = !soft && !spaced && wordless > EPSILON;
+  s = { natural: b.pos - a.pos, glue, shrink, stretch, soft: soft || lone, wordless: lone, over: lone ? wordless : glue, pieces };
   model.segments.set(id, s);
   return s;
 }
@@ -472,10 +524,12 @@ function shares(model, s, diff) {
       // Past the stretch, as TeX's glue goes: the expansions that may
       // overstretch share the rest by their stretch, or by natural width if
       // they have none. Without any, it's shared by stretch regardless.
-      const soft = parts.filter((part) => part.p === 0 && model.overstretch[part.i]);
+      // A wordless segment's "wordless" expansions share it the same way,
+      // or by their units.
+      const soft = parts.filter((part) => part.p === 0 && model.overstretch[part.i] === (s.wordless ? 2 : 1));
       const target = soft.length > 0 ? soft : parts;
       const stretch = target.map((part) => model.stretch[part.i] * part.piece.f);
-      const natural = target.map((part) => model.expansions[part.i].natural * part.piece.f);
+      const natural = target.map((part) => (s.wordless ? wordlessWeight(model.expansions[part.i]) : model.expansions[part.i].natural) * part.piece.f);
       if (!share(target, stretch.some((w) => w > 0) ? stretch : natural, remaining)) return null;
     }
   }

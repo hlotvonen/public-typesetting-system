@@ -29,6 +29,27 @@ export function overstretches(expansion) {
   return isWordSpace(expansion) || expansion.kind === "word" || expansion.kind === "cluster" || expansion.kind === "cjk";
 }
 
+// Single Word Justification (ctx.style.singleWord, InDesign's), for the
+// modifiers that justify: how a justified line without a word space is set.
+// With "full", its letter spacing may stretch past its maximum, as word
+// spaces do on other lines (Justify's): call this from glue. Its overstretch
+// "wordless" holds only where there's no word space and nothing else that
+// may overstretch.
+export function singleWordGlue(space, ctx) {
+  if (space.kind === "letter" && ctx.style?.singleWord === "full") space.overstretch = "wordless";
+}
+
+// With "start", "center" or "end", where such a line goes when its pins
+// can't hold it (no letter spacing to fill it with): an align for a line the
+// modifier justifies; undefined for one with a word space, or with "full".
+export function singleWordAlign(line, ctx) {
+  const align = SINGLE_WORD_ALIGN[ctx.style?.singleWord ?? "start"];
+  if (align === undefined) return undefined;
+  return /\s/.test(ctx.text.slice(ctx.startChar, line.endChar).trim()) ? undefined : align;
+}
+
+const SINGLE_WORD_ALIGN = { start: 0, center: 0.5, end: 1 };
+
 // Lets an expansion shrink and stretch as far as the paragraph's
 // justification settings allow (its limits, set by the engine), in all its
 // parts. { stretch: false } leaves it shrinking only.

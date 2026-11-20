@@ -61,6 +61,13 @@ export const DEFAULT_LETTER_SPACING = { min: 0, desired: 0, max: 0 };
 export const DEFAULT_GLYPH_SCALING = { min: 1, desired: 1, max: 1 };
 export const DEFAULT_WIDTH_AXIS = { enabled: false };
 
+// Single Word Justification, as InDesign's: how the justifying modifiers set
+// a justified line without a word space. "start", "center" and "end" are
+// where it goes if its pins can't hold; "full" lets its letter spacing
+// stretch past its maximum, as word spaces do on other lines
+// (modifiers/util.js).
+export const SINGLE_WORD = ["start", "center", "end", "full"];
+
 // Kashida, Arabic's lengthened joins (arabic.js): off unless enabled; max is
 // how far one may stretch, in ems of its letter's size. One per word at most.
 export const DEFAULT_KASHIDA = { enabled: false, max: 1 };
@@ -99,7 +106,7 @@ const MIXED_SPACE = { min: 1 / 8, desired: 1 / 4, max: 1 / 2 };
 
 // Indents, in points, as InDesign's: left and right come off every line's
 // span, firstLine more off the first line's left (it may be negative).
-export const DEFAULT_INDENTS = { left: 0, right: 0, firstLine: 0 };
+export const DEFAULT_INDENTS = { left: 0, right: 0, firstLine: 0, lastLineRight: 0 };
 
 // Optical Margin Alignment, as InDesign's Story panel sets it for a story:
 // style.opticalMargin, a size in points, 0 or none for off. A line's first
@@ -144,9 +151,11 @@ const LANGUAGE_SETTINGS = ["lineBreak", "cjk", "wordGap"];
 // breaking at a hyphen, TeX's \hyphenpenalty, times what the Better
 // Spacing–Fewer Hyphens slider makes of it (weight, 0 to 10, as InDesign's
 // hyphenWeight: hyphenFactor). lastWord false keeps a paragraph's last word
-// whole, as InDesign's Hyphenate Last Word unticked.
+// whole, as InDesign's Hyphenate Last Word unticked. zone, InDesign's
+// Hyphenation Zone, in points: with the single-line composer, a word isn't
+// hyphenated if the line without it is ragged by less (0: off).
 export const DEFAULT_HYPHENATION = {
-  enabled: false, minWord: 5, minBefore: 2, minAfter: 2, limit: 3, penalty: 50, weight: 5, capitalized: true, lastWord: true,
+  enabled: false, minWord: 5, minBefore: 2, minAfter: 2, limit: 3, penalty: 50, weight: 5, capitalized: true, lastWord: true, zone: 0,
 };
 
 // What the Better Spacing–Fewer Hyphens slider's weight, 0 to 10, does to a
@@ -160,18 +169,24 @@ export function hyphenFactor(weight = DEFAULT_HYPHENATION.weight) {
 }
 
 // The paragraph composer's demerits, TeX's: \linepenalty, \adjdemerits,
-// \doublehyphendemerits and \finalhyphendemerits.
-const LINE_PENALTY = 10;
-const ADJACENT_DEMERITS = 10000;
-const DOUBLE_HYPHEN_DEMERITS = 10000;
-const FINAL_HYPHEN_DEMERITS = 5000;
+// \doublehyphendemerits and \finalhyphendemerits, unless the paragraph's
+// composerSettings give others.
+export const DEFAULT_DEMERITS = { line: 10, adjacent: 10000, doubleHyphen: 10000, finalHyphen: 5000 };
+// TeX's other settings of its paragraph builder: \looseness (lines more or
+// fewer than the best paragraph's) and \emergencystretch (points more
+// stretch each line has, for its cost, when no paragraph is set within
+// tolerance).
+export const DEFAULT_COMPOSER_SETTINGS = { looseness: 0, emergencyStretch: 0, demerits: DEFAULT_DEMERITS };
+const COMPOSER_SETTINGS = ["looseness", "emergencyStretch", "demerits"];
 // How many shorter lines the paragraph composer tries after the longest one.
 const SHORTER_LINES = 6;
 // The paragraph composer drops a node whose demerits are this much worse than
 // the best at the same break: more than the paragraph's own state (fitness,
 // hyphens) can ever win back. Line state and line numbers could in principle
 // win back more, so for modifiers that use them this is a heuristic.
-const PRUNE_MARGIN = ADJACENT_DEMERITS + DOUBLE_HYPHEN_DEMERITS + FINAL_HYPHEN_DEMERITS;
+function pruneMargin({ adjacent, doubleHyphen, finalHyphen }) {
+  return Math.max(adjacent, 0) + Math.max(doubleHyphen, 0) + Math.max(finalHyphen, 0);
+}
 
 // Whether a cost is below another by more than rounding: the fast path's
 // sums and the solver may round the same cost differently in its last
@@ -184,7 +199,7 @@ function below(a, b) {
 // The paragraph composer goes on from at most this many nodes at a break, the
 // best by demerits. Nodes differ in line number and row, so when lines can
 // stretch far (kashida, wide word spacing) and every line from a break is
-// within tolerance, they multiply with each line, all within PRUNE_MARGIN,
+// within tolerance, they multiply with each line, all within pruneMargin,
 // until time and memory run out. Also a heuristic.
 const MAX_NODES = 8;
 
@@ -256,6 +271,15 @@ export function compose(story, frame, options) {
       }
     });
     const lineBreak = ["strict", "normal", "loose"].includes(settings.lineBreak) ? settings.lineBreak : paragraph.style.lineBreak;
+    // The paragraph composer's settings (COMPOSER_SETTINGS): the
+    // paragraph's, unless a modifier's composerSettings hook gives one, the
+    // earliest that does, setting by setting.
+    const given = {};
+    callEach(stack, "composerSettings", (hook, params) => {
+      const value = hook({ paragraphIndex, text: paragraph.text, style: paragraph.style, state }, params);
+      for (const key of COMPOSER_SETTINGS) if (value?.[key] !== undefined && value[key] !== null) given[key] ??= value[key];
+    });
+    const composerSettings = composerSettingsOf({ ...paragraph.style.composerSettings, ...given });
     // The text's bidi levels and script runs.
     const textKey = `${cache.id(bidi)}|${asked}|${paragraph.text}`;
     const { bidiLevels, scripts } = cache.remember(`text|${textKey}`, () => ({
@@ -279,6 +303,7 @@ export function compose(story, frame, options) {
       ...paragraph.style,
       direction,
       lineBreak,
+      composerSettings,
       wordSpacing: { ...DEFAULT_WORD_SPACING, ...paragraph.style.wordSpacing },
       letterSpacing: { ...DEFAULT_LETTER_SPACING, ...paragraph.style.letterSpacing },
       glyphScaling: { ...DEFAULT_GLYPH_SCALING, ...paragraph.style.glyphScaling },
@@ -288,6 +313,7 @@ export function compose(story, frame, options) {
       cjk: { ...DEFAULT_CJK, ...paragraph.style.cjk, ...settings.cjk },
       hyphenation: { ...DEFAULT_HYPHENATION, ...paragraph.style.hyphenation },
       indents: rtl ? { ...indents, left: indents.right, right: indents.left } : indents,
+      singleWord: SINGLE_WORD.includes(paragraph.style.singleWord) ? paragraph.style.singleWord : "start",
     };
     // Text shaped on its own, in the paragraph's style, or in a run's.
     const styleRun = { font: style.font, fontSize: style.fontSize, leading: leadingOf(style.leading, style.fontSize) };
@@ -384,6 +410,9 @@ export function compose(story, frame, options) {
     // evaluated (alternate-left-right-rag, rag-shaper and those that ask for the first line
     // do), since lines then differ by them.
     const evaluated = { at: -1, lines: new Map(), off: false, ends: new Map() };
+    // Emergency stretch each line's cost counts, in points: 0 but on the
+    // paragraph composer's second pass (composerSettings.emergencyStretch).
+    let emergency = 0;
     // A line's visual order and levels, when its text runs both ways: never
     // in a paragraph whose text is all at its own level.
     const mixed = bidiLevels !== null && bidiLevels.levels.some((value) => value !== bidiLevels.level);
@@ -532,7 +561,7 @@ export function compose(story, frame, options) {
         ...(usesLetterSpacing(style) ? letterSpaces(items, style, spaceWidth, []) : []),
         ...(usesGlyphExpansions(style) ? glyphExpansions(items, style) : []),
         ...kashidas(items, 0, 0, items.length, kashidaAt, style),
-        ...gaps(items, 0, 0, items.length, gapAt, style),
+        ...gaps(items, 0, 0, items.length, gapAt, style, spaceWidth),
       ],
       glue: (e, isLastLine) => glued(e, e.held === undefined ? items[e.after + 1].char : -1, isLastLine),
       sameLast: () => !readsLast,
@@ -653,7 +682,7 @@ export function compose(story, frame, options) {
           (points ??= new Map()).set(pin, point);
         }
       }
-      const result = fast.solve(sums, groups, (pin) => points?.get(pin) ?? null, light, ctx.isLastLine, setup.span);
+      const result = fast.solve(sums, groups, (pin) => points?.get(pin) ?? null, light, ctx.isLastLine, setup.span, emergency);
       result.ascent = sums.ascent;
       result.leading = sums.leading;
       return result;
@@ -693,7 +722,7 @@ export function compose(story, frame, options) {
       }
       const visual = visualOf?.(line);
       const solveWith = (withPositions) => {
-        const solveOptions = { isLastLine: ctx.isLastLine, positions: withPositions };
+        const solveOptions = { isLastLine: ctx.isLastLine, positions: withPositions, extraStretch: emergency };
         return (visual && solveVisually(line, groups, solveOptions, visual)) || solve(line, groups, solveOptions);
       };
       const solution = solveWith(positions);
@@ -741,6 +770,16 @@ export function compose(story, frame, options) {
         }
       }
       return start > 0 || end > 0 ? { ...setup, span: { x0: span.x0 - start, x1: span.x1 + end } } : setup;
+    };
+
+    // Last Line Right Indent: the paragraph's last line's span narrower on
+    // the right, the frame's physical side as the other indents: its start,
+    // flipped. Hooks still see the slot's in ctx.span, as with hanging.
+    const lastLineRight = Math.max(paragraph.style.indents?.lastLineRight ?? 0, 0);
+    const lastLineSetup = (setup) => {
+      const { x0, x1 } = setup.span;
+      const span = rtl ? { x0: Math.min(x0 + lastLineRight, x1), x1 } : { x0, x1: Math.max(x1 - lastLineRight, x0) };
+      return { ...setup, span };
     };
 
     // Line lineIndex of the paragraph, from item i, after cursor (where the
@@ -821,14 +860,15 @@ export function compose(story, frame, options) {
       // An entry: the line (null until built, on the fast path) and its
       // solution, what the composers read of them (cost, glue: the part of it
       // for stretching and shrinking, fitness, dropped: whether pins were
-      // dropped, fits, allowed, penalty), where it goes
+      // dropped, unused: the room it leaves, fits, allowed, penalty), where it goes
       // (slot, setup) and its context.
       const fit = (candidate, setup) => {
         // With Optical Margin Alignment, the line's own span, wider by how
         // far its first and last glyphs hang. Hooks still see the slot's in ctx.span.
+        const isLastLine = candidate.end === items.length;
+        if (isLastLine && lastLineRight > 0) setup = lastLineSetup(setup);
         if (hangs) setup = hungSetup(setup, i, candidate, head);
         const { slot, span, lead } = setup;
-        const isLastLine = candidate.end === items.length;
         const sharing = !evaluated.off;
         const key = sharing && `${setup.key}|${stateKey}`;
         const ctx = setup.contextFor(isLastLine);
@@ -839,7 +879,7 @@ export function compose(story, frame, options) {
           const line = same.line && copyLine(same.line, slot.baseline, span, deepCopies);
           return {
             i, line, ctx, lineState, lineIndex, slot, setup, solution: was.solution,
-            cost: was.cost, glue: was.glue, fitness: was.fitness, dropped: was.dropped, fits: was.fits, allowed: was.allowed, penalty: was.penalty,
+            cost: was.cost, glue: was.glue, fitness: was.fitness, dropped: was.dropped, unused: was.unused, fits: was.fits, allowed: was.allowed, penalty: was.penalty,
             shrunk: was.shrunk,
             candidate, head, next: null, height: was.height, fast: was.fast, owned: deepCopies, // a deep copy has its own items
           };
@@ -885,6 +925,7 @@ export function compose(story, frame, options) {
           glue: measured ? measured.glue : solution.cost.glue,
           fitness: measured ? measured.fitness : solution.fitness,
           dropped: measured ? measured.dropped : solution.dropped.length > 0,
+          unused: measured ? measured.unused : solution.unused,
           fits, allowed: penalty < FORBIDDEN && edgeOk, penalty, candidate, head, next: null, shrunk: natural > span.x1 - span.x0 + EPSILON,
           height: measured ?? { ascent: line.ascent, leading: line.leading }, fast: Boolean(measured),
         };
@@ -944,7 +985,7 @@ export function compose(story, frame, options) {
         for (let n = firstAfter(lastResort, i); n < lastResort.length && lastResort[n].end < to; n++) within.push(lastResort[n]);
         return { ends: within, guess: guessIndex(within, widthOf, width) };
       };
-      return { ends, guess, evaluate, inside, anywhere, pushIn: style.cjk.adjust === "push-in-first" };
+      return { ends, guess, evaluate, inside, anywhere, pushIn: style.cjk.adjust === "push-in-first", zone: style.hyphenation.zone };
     };
 
     // A tentative line's solution with positions, applied to it.
@@ -980,8 +1021,22 @@ export function compose(story, frame, options) {
     const composer = {
       items, candidates, insideBreaks, lastResort, style, lineFrom, finish, start, stats, rowsAlike, sharing: () => !evaluated.off,
     };
-    const entries = (style.composer === "paragraph" && items.length > 0 && composeParagraph(composer))
+    let entries = (style.composer === "paragraph" && items.length > 0 && composeParagraph(composer))
       || composeSingleLines(composer);
+    // TeX's emergency pass: if the paragraph composer set a line stretched
+    // past the tolerance, it composes again with each line's cost counting
+    // emergencyStretch more stretch, so the badness is spread over more
+    // lines rather than one taking it all. Lines are positioned as ever.
+    const { emergencyStretch } = style.composerSettings;
+    const strained = style.composer === "paragraph" && emergencyStretch > 0
+      && entries.some((entry) => entry.glue > style.tolerance);
+    if (strained) {
+      emergency = emergencyStretch;
+      evaluated.at = -1;
+      evaluated.lines.clear();
+      evaluated.ends.clear();
+      entries = composeParagraph(composer) ?? entries;
+    }
 
     // A line chosen on the fast path, built and set with its hooks and the
     // solver.
@@ -1003,6 +1058,7 @@ export function compose(story, frame, options) {
       else place(entry);
       const { line, ctx } = entry;
       if (entry.overflow) line.meta.overflow = true;
+      if (emergency > 0) line.meta.emergencyStretch = emergency;
       describe(line, entry.solution, style);
       if (oversetAt(line.baseline, line, frame)) line.meta.overset = true;
       watched([line], ["placeLine"], () => callEach(stack, "placeLine", (hook, params) => hook(line, ctx, params)));
@@ -1321,13 +1377,23 @@ function composeSingleLines({ items, style, lineFrom, finish, start }) {
 }
 
 function bestLine(setup, tolerance) {
-  const { ends, guess, evaluate } = setup;
+  const { ends, guess, evaluate, zone } = setup;
   const longest = longestFitting(ends, (n) => evaluate(ends[n]).fits, guess);
   if (longest < 0) return lineWithNoEndFitting(setup);
+  // The hyphenation zone: a word isn't hyphenated if the longest line before
+  // it that fits leaves less room than the zone, but some (ragged).
+  const zoned = (n) => {
+    if (!(zone > 0) || ends[n].kind !== "hyphen") return false;
+    let k = n - 1;
+    while (k >= 0 && ends[k].kind === "hyphen") k--;
+    if (k < 0) return false;
+    const before = evaluate(ends[k]);
+    return before.fits && before.unused > EPSILON && before.unused < zone;
+  };
   // The longest allowed break, and the allowed one before it. A forbidden
   // break is still taken if no other fits.
   const allowedBelow = (n) => {
-    while (n >= 0 && !(evaluate(ends[n]).fits && evaluate(ends[n]).allowed)) n--;
+    while (n >= 0 && !(evaluate(ends[n]).fits && evaluate(ends[n]).allowed && !zoned(n))) n--;
     return n;
   };
   const best = allowedBelow(longest);
@@ -1388,6 +1454,12 @@ function lineWithNoEndFitting(setup) {
 // the single-line composer.
 function composeParagraph(composer, alike = composer.rowsAlike) {
   const { items, candidates, insideBreaks, lastResort, style, lineFrom, finish, start: cursor, stats } = composer;
+  const { looseness, demerits: weights } = style.composerSettings;
+  const margin = pruneMargin(weights);
+  // With looseness, paragraphs of every line count are kept to the end:
+  // nodes differ by their line number, and are pruned among those with the
+  // same.
+  const counts = looseness !== 0;
   const start = {
     i: 0, lineIndex: 0, lineState: NO_LINE_STATE, hyphens: 0, fitness: 1, cursor,
     demerits: 0, previous: null, entry: null,
@@ -1421,22 +1493,29 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
     shared.clear();
     const here = [...(nodes.get(position)?.values() ?? [])];
     nodes.delete(position);
-    const ranked = here.map((node) => node.demerits).sort((a, b) => a - b);
-    const best = ranked[0];
-    const worst = Math.min(best + PRUNE_MARGIN, ranked[MAX_NODES - 1] ?? Infinity);
-    let kept = 0;
+    const groups = new Map(); // line number (with looseness) → { worst, kept }
     for (const node of here) {
-      if (node.demerits > worst || kept++ >= MAX_NODES) continue; // ties at the limit: the first ones
+      const group = counts ? node.lineIndex : 0;
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group).push(node.demerits);
+    }
+    for (const [group, list] of groups) {
+      list.sort((a, b) => a - b);
+      groups.set(group, { worst: Math.min(list[0] + margin, list[MAX_NODES - 1] ?? Infinity), kept: 0 });
+    }
+    for (const node of here) {
+      const group = groups.get(counts ? node.lineIndex : 0);
+      if (node.demerits > group.worst || group.kept++ >= MAX_NODES) continue; // ties at the limit: the first ones
       if (stats) stats.nodes++;
       for (const entry of linesAt(node)) {
         const lineState = finish(entry);
         const hyphen = entry.candidate.kind === "hyphen";
         const { fitness } = entry;
-        let demerits = (LINE_PENALTY + entry.cost) ** 2
+        let demerits = (weights.line + entry.cost) ** 2
           + Math.sign(entry.penalty) * entry.penalty ** 2;
-        if (hyphen && node.hyphens > 0) demerits += DOUBLE_HYPHEN_DEMERITS;
-        if (entry.candidate.end === items.length && node.hyphens > 0) demerits += FINAL_HYPHEN_DEMERITS;
-        if (Math.abs(fitness - node.fitness) > 1) demerits += ADJACENT_DEMERITS;
+        if (hyphen && node.hyphens > 0) demerits += weights.doubleHyphen;
+        if (entry.candidate.end === items.length && node.hyphens > 0) demerits += weights.finalHyphen;
+        if (Math.abs(fitness - node.fitness) > 1) demerits += weights.adjacent;
 
         const next = {
           ...nextStart(entry.candidate),
@@ -1449,7 +1528,7 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
           previous: node,
           entry,
         };
-        const head = next.head?.[0].char ?? "";
+        const head = `${next.head?.[0].char ?? ""}${counts ? `#${next.lineIndex}` : ""}`;
         const key = alike ? `${head}|${next.hyphens}|${fitness}|${keyOfState(lineState)}`
           : `${head}|${next.lineIndex}|${next.hyphens}|${fitness}|${cursorKey(next.cursor)}|${keyOfState(lineState)}`;
         if (!nodes.has(next.i)) nodes.set(next.i, new Map());
@@ -1461,10 +1540,22 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
 
   if (alike && !composer.sharing()) return composeParagraph(composer, false);
   let best = null;
-  for (const node of nodes.get(items.length)?.values() ?? []) {
+  const ends = [...(nodes.get(items.length)?.values() ?? [])];
+  for (const node of ends) {
     if (!best || below(node.demerits, best.demerits)) best = node;
   }
   if (!best) return null;
+  // Looseness: the paragraph whose line count is nearest the best one's and
+  // the looseness, then the fewest demerits, as TeX's.
+  if (counts) {
+    const target = best.lineIndex + looseness;
+    const nearest = Math.min(...ends.map((node) => Math.abs(node.lineIndex - target)));
+    best = null;
+    for (const node of ends) {
+      if (Math.abs(node.lineIndex - target) !== nearest) continue;
+      if (!best || below(node.demerits, best.demerits)) best = node;
+    }
+  }
   const entries = [];
   for (let node = best; node.entry; node = node.previous) entries.unshift(node.entry);
   return alike ? placedAgain(composer, entries) ?? composeParagraph(composer, false) : entries;
@@ -2008,11 +2099,12 @@ function objectItem(paragraph, char, run, autoLeading) {
 }
 
 // spaceWidth(item): the width of a space in the item's font and size, the
-// unit of letter spacing; 0 when the paragraph has no letter spacing.
+// unit of letter spacing; 0 when the paragraph has no letter spacing, unless
+// always (a punctuation gap's unit).
 function spaceWidthsOf(used, runs, shapeText) {
   const widths = new Map();
-  return (item) => {
-    if (!used) return 0;
+  return (item, always = false) => {
+    if (!used && !always) return 0;
     const key = `${runs.findIndex((run) => run.font === item.font)}|${item.size}`;
     if (!widths.has(key)) {
       const run = { ...runs[0], font: item.font, fontSize: item.size };
@@ -2022,8 +2114,10 @@ function spaceWidthsOf(used, runs, shapeText) {
   };
 }
 
-function usesLetterSpacing({ letterSpacing: { min, desired, max } }) {
-  return min !== 0 || desired !== 0 || max !== 0;
+// Letter spacing is there if the settings vary it, or a line of one word may
+// need it (Single Word Justification's Full Justify).
+function usesLetterSpacing({ letterSpacing: { min, desired, max }, singleWord }) {
+  return min !== 0 || desired !== 0 || max !== 0 || singleWord === "full";
 }
 
 function usesGlyphExpansions({ glyphScaling: { min, desired, max }, widthAxis }) {
@@ -2038,8 +2132,9 @@ function usesGlyphExpansions({ glyphScaling: { min, desired, max }, widthAxis })
 //
 // Without lineBreaks: after each space, after a forced line break, after a
 // tab, after a dash between two words ("precisely—having", "well-known"),
-// at each hyphenation point the paragraph's settings allow, and at the
-// paragraph end. With it (UAX #14, linebreak.js): where it says, after a
+// after a soft hyphen, whatever the hyphenation settings, with a hyphen, at
+// each hyphenation point the paragraph's settings allow, in words without
+// one, and at the paragraph end. With it (UAX #14, linebreak.js): where it says, after a
 // forced line break, at hyphenation points it doesn't already break at, and
 // at the end; kinds by what's before the break: "space", "tab", "hyphen"
 // (a soft hyphen, which gets a hyphen as a hyphenation point does), "dash",
@@ -2159,6 +2254,8 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
       }
       const kind = before.isSpace ? "space" : before.kind === "tab" ? "tab"
         : text[at - 1] === SOFT_HYPHEN ? "hyphen" : /\p{Pd}/u.test(text[at - 1]) ? "dash" : "char";
+      // A soft hyphen starting a word keeps the word whole: no break after it.
+      if (kind === "hyphen" && !/\S/u.test(text[at - 2] ?? "")) continue;
       candidates.push(kind === "hyphen"
         ? { end: j, kind, char: at, penalty: hyphenPenalty, pre: [hyphenIn(runAt(at))] }
         : { end: j, kind, char: at, penalty: 0, pre: [] });
@@ -2178,6 +2275,12 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
       const j = itemAt.get(k);
       if (j !== undefined) candidates.push({ end: j, kind: "dash", char: k, penalty: 0, pre: [] });
     }
+    // After a soft hyphen inside a word, as UAX #14 breaks, with a hyphen.
+    for (const match of text.matchAll(/(?<=\S)\u00AD(?=\S)/gu)) {
+      const k = match.index + 1;
+      const j = itemAt.get(k);
+      if (j !== undefined) candidates.push({ end: j, kind: "hyphen", char: k, penalty: hyphenPenalty, pre: [hyphenIn(runAt(k))] });
+    }
   }
 
   if (settings.enabled && hyphenate) {
@@ -2193,9 +2296,17 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
     }
     // No hyphen between letters that join.
     const joined = (k) => isJoiningScript(scripts.find((r) => r.start < k && k <= r.end)?.script);
+    // A word with a soft hyphen breaks only there, as in TeX and InDesign;
+    // one at its start keeps it whole.
+    const soft = new Set();
+    if (text.includes(SOFT_HYPHEN)) {
+      for (const word of text.matchAll(/\S+/gu)) {
+        if (word[0].includes(SOFT_HYPHEN)) for (let k = word.index + 1; k < word.index + word[0].length; k++) soft.add(k);
+      }
+    }
     for (const k of hyphenate(text)) {
       const j = itemAt.get(k);
-      if (taken.has(j) || k > lastWord || joined(k) || !hyphenAllowed(text, k, settings)) continue;
+      if (taken.has(j) || k > lastWord || joined(k) || soft.has(k) || !hyphenAllowed(text, k, settings)) continue;
       if (j !== undefined) {
         candidates.push({ end: j, kind: "hyphen", char: k, penalty, pre: [hyphenAfter(j, k)] });
         continue;
@@ -2209,7 +2320,7 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
   return { candidates: candidates.sort((a, b) => a.end - b.end), inside };
 }
 
-const SOFT_HYPHEN = "­";
+const SOFT_HYPHEN = "\u00AD";
 
 const HANGUL = /\p{Script=Hangul}/u;
 
@@ -2306,7 +2417,7 @@ function makeLine(paragraph, items, start, candidate, baseline, span, style, spa
     ...(usesLetterSpacing(style) ? letterSpaces(lineItems, style, spaceWidth, fixedGaps) : []),
     ...(usesGlyphExpansions(style) ? glyphExpansions(lineItems, style) : []),
     ...kashidas(lineItems, offset, start, Math.min(candidate.end, start + tailAt - offset), kashidaAt, style),
-    ...gaps(lineItems, offset, start, Math.min(candidate.end, start + tailAt - offset), gapAt, style),
+    ...gaps(lineItems, offset, start, Math.min(candidate.end, start + tailAt - offset), gapAt, style, spaceWidth),
   ];
   const ascent = lineItems.length ? Math.max(...lineItems.map((item) => item.ascent)) : endHeight.ascent;
   const descent = lineItems.length ? Math.max(...lineItems.map((item) => item.descent)) : endHeight.descent;
@@ -2511,8 +2622,11 @@ function kashidas(items, leadLength, start, end, kashidaAt, style) {
 // - "headline": between two syllables the headline joins (Devanagari).
 //   Nothing, and no limit: only a modifier stretches it (Headline), with
 //   the headline drawn across it (insertHeadlines).
+// - "punctuation": before ; ! ? : » and after «, with no space typed there.
+//   Nothing, and no limit: only a modifier widens it (French punctuation
+//   spacing). Its unit is a space in the punctuation's font.
 // And "aki" (akiSpace) beside punctuation with aki.
-function gaps(items, leadLength, start, end, gapAt, style) {
+function gaps(items, leadLength, start, end, gapAt, style, spaceWidth) {
   const expansions = [];
   for (let k = leadLength + 1; k < leadLength + end - start; k++) {
     const kind = gapAt.get(start + k - leadLength);
@@ -2527,6 +2641,12 @@ function gaps(items, leadLength, start, end, gapAt, style) {
       expansions.push({
         after: k - 1, count: 0, kind, natural: 0, shrink: 0, stretch: 0, priority: PRIORITY.headline, em: items[k].size,
         limits: { shrink: 0, stretch: 0 },
+      });
+    } else if (kind === "punctuation-before" || kind === "punctuation-after") {
+      const mark = items[kind === "punctuation-before" ? k : k - 1];
+      expansions.push({
+        after: k - 1, count: 0, kind: "punctuation", natural: 0, shrink: 0, stretch: 0, priority: PRIORITY.space,
+        em: mark.size, unit: spaceWidth(mark, true), limits: { shrink: 0, stretch: 0 },
       });
     } else if ((kind === "mixed-before" || kind === "mixed-after") && style.cjk.autospace) {
       const em = items[kind === "mixed-before" ? k - 1 : k].size;
@@ -2693,7 +2813,12 @@ function headlineJoins(items, k) {
 // two of its clusters elsewhere; "headline" between
 // two syllables the headline joins (headlineJoins); "cjk" between two kanji
 // or kana; "mixed-before" between a kanji or kana and a Latin letter or
-// digit after it, "mixed-after" the other way round.
+// digit after it, "mixed-after" the other way round; "punctuation-before"
+// before ; ! ? : » and "punctuation-after" after «, where no space is typed.
+const PUNCTUATION_GAP_BEFORE = ";!?:»";
+const PUNCTUATION_GAP_AFTER = "«";
+const PUNCTUATION_GAP_TEXT = /[;!?:«»]/u;
+
 function gapItems(text, items, candidates) {
   const at = new Map();
   for (const { end, kind } of candidates) {
@@ -2708,6 +2833,16 @@ function gapItems(text, items, candidates) {
   }
   if (HEADLINE_TEXT.test(text)) {
     for (let k = 1; k < items.length; k++) if (headlineJoins(items, k)) at.set(k, "headline");
+  }
+  // Before ; ! ? : » and after «, with no space typed between.
+  if (PUNCTUATION_GAP_TEXT.test(text)) {
+    for (let k = 1; k < items.length; k++) {
+      const [a, b] = [items[k - 1], items[k]];
+      if (at.has(k) || a.kind !== "glyph" || b.kind !== "glyph" || a.isSpace || b.isSpace || !(b.char > a.char)) continue;
+      if (/\s/u.test(text[b.char - 1]) || /\s/u.test(text[b.char])) continue; // a no-break space
+      if (PUNCTUATION_GAP_BEFORE.includes(text[b.char])) at.set(k, "punctuation-before");
+      else if (PUNCTUATION_GAP_AFTER.includes(text[b.char - 1])) at.set(k, "punctuation-after");
+    }
   }
   if (!/[\p{scx=Hani}\p{scx=Hira}\p{scx=Kana}]/u.test(text)) return at;
   for (let k = 1; k < items.length; k++) {
@@ -3092,6 +3227,18 @@ function copyMeta(meta) {
 }
 
 // A paragraph's style for its key in the cache: fonts by id.
+// Composer settings as given, each checked, the rest the defaults.
+function composerSettingsOf({ looseness, emergencyStretch, demerits } = {}) {
+  const number = (value, fallback) => (Number.isFinite(value) ? value : fallback);
+  const d = { ...DEFAULT_DEMERITS };
+  for (const key of Object.keys(d)) d[key] = number(demerits?.[key], d[key]);
+  return {
+    looseness: Math.trunc(number(looseness, 0)),
+    emergencyStretch: Math.max(number(emergencyStretch, 0), 0),
+    demerits: d,
+  };
+}
+
 function styleKey(style, cache) {
   return JSON.stringify(style, (key, value) => {
     if (key === "font") return cache.id(value);
@@ -3227,12 +3374,12 @@ function anchoredOn(line, pin, text) {
 function checkFast(measured, line, { solution, fits }, where) {
   const general = {
     cost: solution.cost.total, glue: solution.cost.glue, fitness: solution.fitness, feasible: fits, dropped: solution.dropped.length > 0,
-    ascent: line.ascent, leading: line.leading,
+    unused: solution.unused, ascent: line.ascent, leading: line.leading,
   };
   // Costs from running totals may differ in their last bits (fast.js).
   const close = (a, b) => Object.is(a, b) || Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
   for (const key of Object.keys(general)) {
-    if (key === "cost" || key === "glue" ? close(general[key], measured[key]) : Object.is(general[key], measured[key])) continue;
+    if (key === "cost" || key === "glue" || key === "unused" ? close(general[key], measured[key]) : Object.is(general[key], measured[key])) continue;
     const { paragraphIndex, i, candidate, span } = where;
     throw new Error(`Fast path differs on ${key}: ${measured[key]}, solver ${general[key]}. `
       + `Paragraph ${paragraphIndex}, items ${i} to ${candidate.end} (${candidate.kind}), span ${span.x0} to ${span.x1}; `

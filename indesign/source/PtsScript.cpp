@@ -39,8 +39,9 @@ namespace
 		with one is left out. It calls glue, rag, align, pins, breakPenalty,
 		lineEnd, lineSpan, lineStart, firstBaseline, placeLine, paragraphEnd,
 		styleRuns and direction. Not languageSettings: the plug-in has none of
-		the script settings it sets. */
-	const char* const kHooksToCome[] = {"paragraphStart", "fitsLine", "languageSettings"};
+		the script settings it sets; nor composerSettings, until its paragraph
+		composer takes looseness, emergency stretch and demerits. */
+	const char* const kHooksToCome[] = {"paragraphStart", "fitsLine", "languageSettings", "composerSettings"};
 
 	/** The host module, beside index.js so its import resolves there. It keeps
 		the modifiers by id and calls their hooks with the modifier as this. */
@@ -50,8 +51,9 @@ import modifiers from "./index.js";
 
 // Left out here: InDesign can't set two paragraphs' lines on one row, and
 // the plug-in's lines break without Unicode's line breaking rules, so have
-// neither Japanese kinsoku nor gaps between Thai words.
-const WEB_ONLY = ["run-in-paragraphs", "headline", "japanese", "thai-word-gaps"];
+// neither Japanese kinsoku nor gaps between Thai words; and its paragraph
+// composer doesn't take TeX's settings yet.
+const WEB_ONLY = ["run-in-paragraphs", "headline", "japanese", "thai-word-gaps", "composer-settings"];
 const byId = new Map(modifiers.filter((modifier) => !WEB_ONLY.includes(modifier.id)).map((modifier) => [modifier.id, modifier]));
 
 // Users' modifier files, after the built-in ones: each a module whose
@@ -237,6 +239,7 @@ globalThis.pts = {
 		case PtsExpansion::kSentence: return "sentence";
 		case PtsExpansion::kIndent: return "indent";
 		case PtsExpansion::kKashida: return "kashida";
+		case PtsExpansion::kFixed: return "fixed";
 		case PtsExpansion::kSpace: break;
 		}
 		return "space";
@@ -250,6 +253,7 @@ globalThis.pts = {
 		if (name == "sentence") return PtsExpansion::kSentence;
 		if (name == "indent") return PtsExpansion::kIndent;
 		if (name == "kashida") return PtsExpansion::kKashida;
+		if (name == "fixed") return PtsExpansion::kFixed;
 		return fallback;
 	}
 

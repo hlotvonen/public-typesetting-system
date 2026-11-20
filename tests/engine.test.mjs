@@ -21,7 +21,7 @@ function shapeWith(ligatures = new Set()) {
   return ({ text }) => {
     const items = [];
     [...text].forEach((char, k) => {
-      const width = char === " " ? 5 : char === "-" ? 5 : 10;
+      const width = char === " " ? 5 : char === "-" ? 5 : char === "\u00AD" ? 0 : 10;
       if (ligatures.has(k)) {
         items[items.length - 1].width += width;
         return;
@@ -168,6 +168,50 @@ test("soft justify with center on a word space: each end held if it fits, on its
   assert.equal(Math.round(last.x + last.width), 90);
   assert.equal(line.meta.dropped, "start");
   assert.ok(line.cost < 1e6, `cost ${line.cost}`);
+});
+
+test("hyphenation zone: with the single-line composer, no hyphen where the line without it is ragged by less", () => {
+  // "aaaa" leaves 60 of 100; "aaaa bbbbb-" fills it.
+  const text = "aaaa bbbbbbbbbb";
+  const hyphenate = () => [10];
+  const set = (zone, composer = "single-line", modifiers = []) =>
+    setLines(text, { composer, modifiers, hyphenate, hyphenation: { enabled: true, zone } }).map((l) => lineText(text, l));
+  assert.deepEqual(set(0), ["aaaa bbbbb-", "bbbbb"]);
+  assert.deepEqual(set(50), ["aaaa bbbbb-", "bbbbb"]);
+  assert.deepEqual(set(70), ["aaaa", "bbbbbbbbbb"]);
+  // The paragraph composer ignores it, as InDesign's does.
+  assert.deepEqual(set(70, "paragraph"), ["aaaa bbbbb-", "bbbbb"]);
+  // "aa bb cc" leaves 30; a justified line leaves none, so the zone doesn't
+  // apply.
+  const other = "aa bb cc dddddddddd";
+  const lines = (options) => setLines(other, { hyphenate: () => [11], ...options }).map((l) => lineText(other, l));
+  assert.deepEqual(lines({ hyphenation: { enabled: true, zone: 35 } }), ["aa bb cc", "dddddddddd"]);
+  assert.deepEqual(lines({ hyphenation: { enabled: true, zone: 25 } }), ["aa bb cc dd-", "dddddddd"]);
+  assert.deepEqual(lines({ modifiers: ["justify"], hyphenation: { enabled: true, zone: 35 } }), ["aa bb cc dd-", "dddddddd"]);
+});
+
+test("a soft hyphen breaks with a hyphen, hyphenation on or off, and is the only break in its word", () => {
+  const shy = "\u00AD";
+  const show = (text, lines) => lines.map((l) => lineText(text, l).replaceAll(shy, ""));
+  // "aaaa bbb-" is 80 wide; the soft hyphen itself has no width.
+  const text = `aaaa bbb${shy}ccccc`;
+  for (const enabled of [false, true]) {
+    for (const composer of ["single-line", "paragraph"]) {
+      const lines = setLines(text, { composer, hyphenate: () => [10], hyphenation: { enabled } });
+      // Not at the hyphenator's bbb-c|cccc, which would fill the line more.
+      assert.deepEqual(show(text, lines), ["aaaa bbb-", "ccccc"], `${composer} ${enabled}`);
+      assert.equal(lines[0].break, "hyphen");
+    }
+  }
+  // Where it doesn't break, it takes no room and gets no hyphen.
+  const one = setLines(text, { width: 200 });
+  assert.deepEqual(show(text, one), ["aaaa bbbccccc"]);
+  assert.equal(one[0].items.at(-1).x + 10, 125);
+  // One starting a word keeps it whole.
+  const whole = `aaaa ${shy}bbbbbbbb`;
+  const lines = setLines(whole, { hyphenate: () => [9], hyphenation: { enabled: true } });
+  assert.deepEqual(show(whole, lines), ["aaaa", "bbbbbbbb"]);
+  assert.deepEqual(show("aaaa bbbbbbbb", setLines("aaaa bbbbbbbb", { hyphenate: () => [8], hyphenation: { enabled: true } })), ["aaaa bbb-", "bbbbb"]);
 });
 
 test("hyphenation honors the minimum letters before and after", () => {
@@ -341,10 +385,140 @@ test("indents come off each line's span, the first line's indent off the first l
     assert.deepEqual(lines.map((l) => [l.span.x0, l.span.x1]), [[30, 95], [10, 95], [10, 95]], composer);
     assert.equal(lines[0].items[0].x, 30, composer);
   }
-  assert.deepEqual(seen.at(-1), { left: 10, right: 5, firstLine: 20 });
+  assert.deepEqual(seen.at(-1), { left: 10, right: 5, firstLine: 20, lastLineRight: 0 });
   // A negative first line indent hangs the first line out.
   const hanging = setLines(text, { indents: { left: 20, firstLine: -20 } });
   assert.deepEqual(hanging.map((l) => l.span.x0), [0, 20, 20]);
+});
+
+test("last line right indent: the paragraph's last line's span narrower on the right, justified there with Last line too", () => {
+  // Each word 30, a space 5: two words a line at 100, three at 120.
+  const text = "aaa bbb ccc ddd eee fff";
+  for (const composer of ["single-line", "paragraph"]) {
+    const lines = setLines(text, { composer, indents: { right: 5, lastLineRight: 20 }, modifiers: [{ id: "justify", params: { lastLine: true } }] });
+    assert.deepEqual(lines.map((l) => [l.span.x0, l.span.x1]), [[0, 95], [0, 95], [0, 75]], composer);
+    const last = lines.at(-1).items.at(-1);
+    assert.equal(last.x + last.width, 75, composer);
+    // A last line that doesn't fit the narrower span leaves a word for one more line.
+    const narrower = setLines("aaa bbb ccc", { composer, width: 70, indents: { lastLineRight: 10 } });
+    assert.deepEqual(narrower.map((l) => lineText("aaa bbb ccc", l)), ["aaa bbb", "ccc"], composer);
+  }
+  // Right to left, the frame's right is the line's start.
+  const rtl = setLines("ابت ثجح خدذ رزس شصض", { direction: "rtl", indents: { lastLineRight: 30 } });
+  assert.deepEqual([rtl.at(-1).span.x0, rtl.at(-1).span.x1], [0, 70]);
+});
+
+test("hanging indent: the lines after the first n indented at the start, or the first n at the end", () => {
+  // Each word 30, a space 5.
+  const text = "aaa bbb ccc ddd eee fff ggg";
+  for (const composer of ["single-line", "paragraph"]) {
+    const spans = (params) => setLines(text, { composer, modifiers: [{ id: "hanging-indent", params }] }).map((l) => [l.span.x0, l.span.x1]).slice(0, 3);
+    assert.deepEqual(spans({ indent: 18, after: 1 }), [[0, 100], [18, 100], [18, 100]], composer);
+    assert.deepEqual(spans({ indent: -30, after: -2 }), [[0, 70], [0, 70], [0, 100]], composer);
+    assert.deepEqual(spans({ indent: 18, after: 2 }), [[0, 100], [0, 100], [18, 100]], composer);
+  }
+});
+
+test("paragraph shape: each line's width from the list, the last repeating, where the position puts it", () => {
+  const text = "aaa bbb ccc ddd eee fff ggg hhh";
+  for (const composer of ["single-line", "paragraph"]) {
+    const spans = (params) => setLines(text, { composer, modifiers: [{ id: "paragraph-shape", params }] }).map((l) => [l.span.x0, l.span.x1]);
+    assert.deepEqual(spans({ widths: "100%, 70%, 40", position: "center" }), [[0, 100], [15, 85], [30, 70], [30, 70], [30, 70]], composer);
+    assert.deepEqual(spans({ widths: "70%", position: "end" }).slice(0, 2), [[30, 100], [30, 100]], composer);
+    // Not wider than the span; what isn't a width is left out.
+    assert.deepEqual(spans({ widths: "200, x, 75%", position: "start" }).slice(0, 2), [[0, 100], [0, 75]], composer);
+  }
+});
+
+test("balance ragged lines: lines about as long as each other, the last too; full lines left as they are", () => {
+  const set = (text, modifiers) => setLines(text, { composer: "paragraph", modifiers }).map((l) => lineText(text, l));
+  const text = "aa bbb cc dddd ee fff gg";
+  assert.deepEqual(set(text, []), ["aa bbb cc", "dddd ee fff", "gg"]);
+  assert.deepEqual(set(text, ["balance-ragged-lines"]), ["aa bbb", "cc dddd", "ee fff gg"]);
+  const full = "aaa bbb ccc ddd eee fff";
+  assert.deepEqual(set(full, ["balance-ragged-lines"]), ["aaa bbb ccc", "ddd eee fff"]);
+  assert.deepEqual(set("aaa bbb", ["balance-ragged-lines"]), ["aaa bbb"]);
+});
+
+test("bind patterns: no break after an abbreviation or an initial, before a unit or a lone dash", () => {
+  const set = (text, modifiers) => setLines(text, { modifiers }).map((l) => lineText(text, l));
+  for (const [text, free, bound] of [
+    ["aaaaa Mr. Smith", ["aaaaa Mr.", "Smith"], ["aaaaa", "Mr. Smith"]],
+    ["aaaaa J. Smith", ["aaaaa J.", "Smith"], ["aaaaa", "J. Smith"]],
+    ["aaaaaaa 10 kg", ["aaaaaaa 10", "kg"], ["aaaaaaa", "10 kg"]],
+    ["aaaaaaa bb — cc", ["aaaaaaa bb", "— cc"], ["aaaaaaa", "bb — cc"]],
+  ]) {
+    assert.deepEqual(set(text, []), free, text);
+    assert.deepEqual(set(text, ["bind-patterns"]), bound, text);
+  }
+  // Not a unit, nor an abbreviation: as without it.
+  assert.deepEqual(set("aaaaaaa 10 kgs", ["bind-patterns"]), ["aaaaaaa 10", "kgs"]);
+  assert.deepEqual(set("aaaaa Mrs Smith", ["bind-patterns"]), ["aaaaa Mrs", "Smith"]);
+  // A pattern that isn't one binds nothing; a lower penalty only discourages.
+  assert.deepEqual(set("aaaaa Mr. Smith", [{ id: "bind-patterns", params: { before: "(", after: "" } }]), ["aaaaa Mr.", "Smith"]);
+});
+
+test("french punctuation spacing: a thin space before ; ! ?, a word space before : and inside « », fixed and not broken", () => {
+  // Each letter 10, a space 5. How wide the space at text[at] is set.
+  const gap = (text, line, at) => {
+    const before = line.items.find((item) => item.char === at - 1);
+    const after = line.items.find((item) => item.char === at + 1);
+    return after.x - (before.x + before.width);
+  };
+  for (const composer of ["single-line", "paragraph"]) {
+    const set = (text, modifiers) => setLines(text, { composer, modifiers }).map((l) => lineText(text, l));
+    // No break before the punctuation, nor after «.
+    assert.deepEqual(set("aaaaaaa bb ?", []), ["aaaaaaa bb", "?"], composer);
+    assert.deepEqual(set("aaaaaaa bb ?", ["french-spacing"]), ["aaaaaaa", "bb ?"], composer);
+    assert.deepEqual(set("aaaaaaaa « b", ["french-spacing"]), ["aaaaaaaa", "« b"], composer);
+    // Justified, the thin space keeps its width while the word spaces stretch.
+    const text = "aa bb ? cc dd ee";
+    const plain = setLines(text, { composer, modifiers: ["justify"] });
+    const french = setLines(text, { composer, modifiers: ["french-spacing", "justify"] });
+    assert.deepEqual(french.map((l) => lineText(text, l)), ["aa bb ? cc", "dd ee"], composer);
+    assert.ok(gap(text, plain[0], 5) > 5, composer);
+    assert.ok(Math.abs(gap(text, french[0], 5) - 2.5) < 1e-6, composer);
+    assert.ok(gap(text, french[0], 2) > 5, composer);
+    // After Justify in the stack too.
+    const after = setLines(text, { composer, modifiers: ["justify", "french-spacing"] });
+    assert.ok(Math.abs(gap(text, after[0], 5) - 2.5) < 1e-6, composer);
+    // A word space before : and inside « », also fixed.
+    const quoted = "« aa » : bb cc dd";
+    const lines = setLines(quoted, { composer, modifiers: ["french-spacing", "justify"] });
+    assert.deepEqual(lines.map((l) => lineText(quoted, l)), ["« aa » : bb", "cc dd"], composer);
+    for (const at of [1, 4, 6]) assert.ok(Math.abs(gap(quoted, lines[0], at) - 5) < 1e-6, `${composer} ${at}`);
+    assert.ok(gap(quoted, lines[0], 8) > 5, composer);
+    // Guillemets off: those are word spaces again.
+    const off = setLines(quoted, { composer, modifiers: [{ id: "french-spacing", params: { guillemets: false } }, "justify"] });
+    assert.ok(gap(quoted, off[0], 1) > 5, composer);
+  }
+});
+
+test("french punctuation spacing adds the spaces where none is typed, unless Add missing spaces is off", () => {
+  // Each letter 10, a space 5. Where each character starts on the line.
+  const xs = (text, modifiers) => {
+    const [line] = setLines(text, { width: 300, modifiers });
+    return Object.fromEntries(line.items.map((item) => [item.char, item.x]));
+  };
+  // Vraiment?! «Oui»: thin before ?, nothing between ? and !, a word space
+  // inside the guillemets.
+  const text = "aa?! «b» c:d e:";
+  const plain = xs(text, []);
+  const french = xs(text, ["french-spacing"]);
+  assert.equal(french[2] - plain[2], 2.5); // before ?
+  assert.equal(french[3] - french[2], 10); // ? and ! together
+  assert.equal(french[6] - french[5], 15); // after «
+  assert.equal(french[7] - french[6], 15); // before »
+  assert.equal(french[10] - french[9], 10); // not inside c:d
+  assert.equal(french[11] - french[10], 10);
+  assert.equal(french[14] - french[13], 15); // before a : that ends a word
+  assert.deepEqual(xs(text, [{ id: "french-spacing", params: { missing: false } }]), plain);
+  // Justified, the added space stays as it is while the word spaces stretch.
+  const justified = "aa bb? cc dd";
+  const [line] = setLines(justified, { width: 80, modifiers: ["french-spacing", "justify"] });
+  const at = Object.fromEntries(line.items.map((item) => [item.char, item.x]));
+  assert.equal(at[5] - at[4], 12.5);
+  assert.ok(at[3] - at[1] > 15);
 });
 
 test("ctx.startChar is where the line starts in the text, in every line's hooks", () => {
@@ -365,6 +539,110 @@ test("ctx.startChar is where the line starts in the text, in every line's hooks"
     assert.ok(seen.length > 4, composer);
     for (const [hook, startChar, first] of seen) assert.equal(startChar, first, `${composer} ${hook}`);
   }
+});
+
+// Each word 20 and a space 5, which goes from 2.5 to 10 (min 0.5, max 2).
+const roomy = { composer: "paragraph", modifiers: ["justify"], wordSpacing: { min: 0.5, desired: 1, max: 2 } };
+const roomier = { ...roomy, wordSpacing: { min: 0.5, desired: 1, max: 3 } };
+
+test("looseness: the paragraph a line longer or shorter if it can be, else the nearest count", () => {
+  const text = "aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo";
+  const count = (options) => setLines(text, { ...roomier, width: 112, tolerance: 10000, ...options }).length;
+  assert.equal(count({}), 4);
+  assert.equal(count({ composerSettings: { looseness: 1 } }), 5);
+  assert.equal(count({ composerSettings: { looseness: -1 } }), 3);
+  // Five is as many as it can take at this tolerance.
+  assert.equal(count({ composerSettings: { looseness: 5 } }), 5);
+  // With no room for a line more, it stays as it is.
+  const tight = setLines(text, { ...roomier, width: 112, tolerance: 100, composerSettings: { looseness: 1 } });
+  assert.equal(tight.length, 4);
+  // The single-line composer ignores it.
+  assert.equal(count({ composer: "single-line", composerSettings: { looseness: 1 } }), count({ composer: "single-line" }));
+});
+
+test("emergency stretch: a paragraph with a line past tolerance shares the badness out, set with the stretch it has", () => {
+  const text = "a bbbb ccc dd eee fffff ggggg";
+  const options = { ...roomy, width: 85, tolerance: 100 };
+  const without = setLines(text, options);
+  const lines = setLines(text, { ...options, composerSettings: { emergencyStretch: 30 } });
+  assert.deepEqual(without.map((l) => lineText(text, l)), ["a bbbb ccc", "dd eee", "fffff", "ggggg"]);
+  assert.deepEqual(lines.map((l) => lineText(text, l)), ["a bbbb", "ccc dd", "eee fffff", "ggggg"]);
+  const worst = (ls) => Math.max(...ls.map((l) => l.cost));
+  assert.ok(worst(lines) < 100 && worst(without) > 10000, `${worst(lines)}, ${worst(without)}`);
+  assert.ok(lines.every((l) => l.meta.emergencyStretch === 30));
+  // Each line placed as it is on its own, where nothing needs the extra.
+  for (const line of lines.slice(0, -1)) {
+    const alone = setLines(lineText(text, line), { ...options, modifiers: [{ id: "justify", params: { lastLine: true } }] });
+    assert.equal(alone.length, 1);
+    // (Less the space it ends with.)
+    assert.deepEqual(line.items.slice(0, -1).map((i) => i.x), alone[0].items.map((i) => i.x), lineText(text, line));
+  }
+  // Without a line past tolerance, there's no second pass.
+  const fine = setLines(text, { ...options, tolerance: 10000000, composerSettings: { emergencyStretch: 30 } });
+  assert.ok(fine.every((l) => l.meta.emergencyStretch === undefined));
+});
+
+test("demerits: with adjacent demerits 0, a loose line may follow a tight one", () => {
+  const text = "aaa bbbb cc dddd e f g hh iiii";
+  const options = { ...roomy, width: 80, tolerance: 10000 };
+  const fitness = (lines) => lines.map((l) => l.fitness);
+  const usual = setLines(text, options);
+  assert.deepEqual(usual.map((l) => lineText(text, l)), ["aaa bbbb", "cc dddd", "e f g hh", "iiii"]);
+  assert.deepEqual(fitness(usual), [3, 3, 3, 1]);
+  const lines = setLines(text, { ...options, composerSettings: { demerits: { adjacent: 0 } } });
+  assert.deepEqual(lines.map((l) => lineText(text, l)), ["aaa bbbb", "cc dddd e", "f g hh", "iiii"]);
+  assert.deepEqual(fitness(lines), [3, 1, 3, 1]);
+  // Less badness, which is what the 10000 for each jump outweighs.
+  assert.ok(demerits(lines) - 20000 < demerits(usual) && demerits(usual) < demerits(lines));
+});
+
+test("the composerSettings hook: the first in the stack wins, and without it the style's apply", () => {
+  const text = "aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo";
+  const count = (options) => setLines(text, { ...roomier, width: 112, tolerance: 10000, ...options }).length;
+  const settings = (looseness) => ({ id: "composer-settings", params: { looseness } });
+  assert.equal(count({ modifiers: ["justify", settings(1), settings(-1)] }), 5);
+  assert.equal(count({ modifiers: ["justify", settings(-1), settings(1)] }), 3);
+  // The modifier's over the style's.
+  assert.equal(count({ modifiers: ["justify", settings(1)], composerSettings: { looseness: -1 } }), 5);
+  assert.equal(count({ modifiers: ["justify"], composerSettings: { looseness: -1 } }), 3);
+});
+
+test("single word justification: a justified line of one word at the start, center or end, or its letters spread", () => {
+  // "aaaaa" is 50 wide at 100, a line to itself; "ccc dd" is the last line.
+  const text = "aaaaa bbbbbbbbb ccc dd";
+  const xs = (line) => line.items.filter((i) => !i.isSpace).map((i) => i.x);
+  for (const modifier of ["justify", "tex-justify", "semi-justify", "alternate-justified-rag"]) {
+    for (const composer of ["single-line", "paragraph"]) {
+      const set = (singleWord, options) => setLines(text, { composer, singleWord, modifiers: [modifier], ...options });
+      const label = `${modifier} ${composer}`;
+      assert.deepEqual(set(undefined).map((l) => lineText(text, l)), ["aaaaa", "bbbbbbbbb", "ccc dd"], label);
+      assert.deepEqual(xs(set(undefined)[0]), [0, 10, 20, 30, 40], label);
+      assert.deepEqual(xs(set("start")[0]), [0, 10, 20, 30, 40], label);
+      assert.deepEqual(xs(set("center")[0]), [25, 35, 45, 55, 65], label);
+      assert.deepEqual(xs(set("end")[0]), [50, 60, 70, 80, 90], label);
+      // Full: the four gaps take the 50 equally; past the letter spacing's
+      // maximum, as bad as 10000 and more as it goes further.
+      const full = set("full");
+      assert.deepEqual(xs(full[0]), [0, 22.5, 45, 67.5, 90], label);
+      assert.ok(full[0].cost > 10000 && full[0].cost < 20000, `${label}: ${full[0].cost}`);
+      // Lines with a word space and the last line are as they were.
+      assert.deepEqual(xs(full[2]), xs(set("start")[2]), label);
+      // With letter spacing that can stretch, as far past that.
+      const letterSpacing = { min: 0, desired: 0, max: 0.5 };
+      assert.deepEqual(xs(set("full", { letterSpacing })[0]), [0, 22.5, 45, 67.5, 90], label);
+    }
+  }
+  // A justified line with word spaces keeps its letters, even with letter
+  // spacing that may stretch.
+  const spaced = setLines("aaaa bbbb cccccccc", { singleWord: "full", modifiers: ["justify"], letterSpacing: { min: 0, desired: 0, max: 0.1 } });
+  assert.deepEqual(spaced.map((l) => lineText("aaaa bbbb cccccccc", l)), ["aaaa bbbb", "cccccccc"]);
+  const line = spaced[0];
+  assert.equal(line.items.at(-2).x + line.items.at(-2).width, 100);
+  assert.ok(line.meta.wordSpace > 1);
+  // The last line, with Last line too, is set as the others.
+  const last = setLines("aaaaa", { singleWord: "center", modifiers: [{ id: "justify", params: { lastLine: true } }] });
+  assert.deepEqual(xs(last[0]), [25, 35, 45, 55, 65]);
+  assert.deepEqual(xs(setLines("aaaaa", { singleWord: "center", modifiers: ["justify"] })[0]), [0, 10, 20, 30, 40]);
 });
 
 // TeX's demerits for a paragraph's lines, as the paragraph composer counts

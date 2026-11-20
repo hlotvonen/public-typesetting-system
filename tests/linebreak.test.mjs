@@ -389,6 +389,12 @@ for (const composer of ["paragraph", "single-line"]) {
       assert.equal(lines[0].break, "hyphen");
     }
   });
+
+  test(`${composer}: a soft hyphen starting a word keeps it whole`, () => {
+    const text = `aaa ${SOFT_HYPHEN}bbbbbb`;
+    const lines = set(text, composer, { width: 70, hyphenation: { enabled: true } });
+    assert.deepEqual(pieces(lines, text), ["aaa ", `${SOFT_HYPHEN}bbbbbb`]);
+  });
 }
 
 test("push in first: neither composer pushes out a character a line takes by shrinking", () => {

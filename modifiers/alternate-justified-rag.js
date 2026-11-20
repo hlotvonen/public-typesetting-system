@@ -1,7 +1,8 @@
-import { applyLimits, overstretches } from "./util.js";
+import { applyLimits, overstretches, singleWordAlign, singleWordGlue } from "./util.js";
 
 // Odd lines (1st, 3rd, …) justified, even lines left ragged.
-// The last line of a paragraph isn't justified.
+// The last line of a paragraph isn't justified. A justified line without a
+// word space is set by the paragraph's Single Word Justification (util.js).
 export default {
   id: "alternate-justified-rag",
   name: "Alternate justified–rag",
@@ -17,9 +18,10 @@ export default {
   },
 
   // Every line's spaces as Justify's.
-  glue(space) {
+  glue(space, ctx) {
     applyLimits(space);
     if (overstretches(space)) space.overstretch = true;
+    singleWordGlue(space, ctx);
   },
 
   // A justified line's ends at the span's. A ragged one has no pins, so it
@@ -32,6 +34,10 @@ export default {
     if (justified(ctx, params)) return [{ at: "start", x: x0 }, { at: "end", x: x1 }];
     if (line.naturalWidth <= x1 - x0) return [];
     return [{ at: "start", x: x0, required: true }, { at: "end", x: x0 + line.naturalWidth, required: true }];
+  },
+
+  align(line, ctx, params) {
+    return justified(ctx, params) ? singleWordAlign(line, ctx) : undefined;
   },
 
   // Across paragraphs, carries whether an odd number of lines came before,

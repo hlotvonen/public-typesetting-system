@@ -1,4 +1,4 @@
-import { applyLimits, isWordSpace } from "./util.js";
+import { applyLimits, isWordSpace, singleWordAlign, singleWordGlue } from "./util.js";
 
 // TeX's interword glue. Each word space shrinks and stretches by the
 // paragraph's minimum and maximum word spacing, scaled by TeX's space factor:
@@ -6,6 +6,8 @@ import { applyLimits, isWordSpace } from "./util.js";
 // they also get extra natural space. Shrink is a hard limit; stretch isn't, so
 // a line that needs more is still justified, at a badness over 100, like
 // TeX's underfull lines. The last line isn't justified, as with \parfillskip.
+// A line without a word space is set by the paragraph's Single Word
+// Justification (util.js).
 //
 // With a minimum of 67% and a maximum of 150% this is Computer Modern's glue
 // (stretch 1/2 and shrink 1/3 of the space).
@@ -22,6 +24,7 @@ export default {
 
   glue(space, ctx, params) {
     applyLimits(space);
+    singleWordGlue(space, ctx);
     if (!isWordSpace(space)) return;
     const { shrink, stretch } = space.limits;
     const f = params.frenchSpacing ? 1000 : spaceFactor(ctx.text, space.char);
@@ -37,6 +40,10 @@ export default {
   pins(line, ctx) {
     if (ctx.isLastLine) return [];
     return [{ at: "start", x: line.span.x0 }, { at: "end", x: line.span.x1 }];
+  },
+
+  align(line, ctx) {
+    return ctx.isLastLine ? undefined : singleWordAlign(line, ctx);
   },
 };
 
