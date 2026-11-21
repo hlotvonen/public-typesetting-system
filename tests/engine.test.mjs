@@ -1432,6 +1432,32 @@ test("fixed spaces keep their width when word spaces stretch or change", () => {
   near(xAt(setLines("aa \u2009bb", { shape: shapeSpaces, wordSpacing: { min: 2, desired: 2, max: 2 }, width: 200 }), 4), 32); // a run: only the word space doubled
 });
 
+test("indent to here: the paragraph's lines after its line start where it's set", () => {
+  const text = "1. \u0007aaa bbb ccc ddd eee\nfff";
+  const starts = (lines) => lines.map((line) => line.items[0].x);
+  for (const composer of ["paragraph", "single-line"]) {
+    const lines = setLines(text, { composer });
+    assert.deepEqual(lines.slice(0, 3).map((l) => lineText(text, l)), ["1. \u0007aaa bbb", "ccc ddd", "eee"]);
+    assert.equal(xAt(lines, 3), 25); // it takes no room
+    assert.equal(xAt(lines, 4), 25);
+    assert.deepEqual(starts(lines), [0, 25, 25, 0]); // not the next paragraph
+  }
+  // In place of the left indent; after a tab, at its stop.
+  assert.deepEqual(starts(setLines(text, { indents: { left: 10, right: 0, firstLine: 0 } })), [10, 35, 35, 10]);
+  const tabbed = "1.\t\u0007aaa bbb ccc ddd eee";
+  assert.deepEqual(starts(setLines(tabbed, { tabs: [{ position: 30 }] })), [0, 30, 30]);
+  // Where it's set on a justified line, not at its natural spacing.
+  const justified = setLines("aa \u0007bb cc dd ee ff gg hh", { modifiers: ["justify"] });
+  near(xAt(justified, 3), 80 / 3);
+  starts(justified).slice(1).forEach((x) => near(x, 80 / 3));
+  // A later one on a later line moves the start again.
+  assert.deepEqual(starts(setLines("aa \u0007bbb ccc ddd f\u0007gg hh", { width: 60 })), [0, 25, 25, 25, 35]);
+  // Right to left, from the right.
+  const rtl = setLines("1. \u0007aaa bbb ccc ddd eee", { direction: "rtl" });
+  assert.deepEqual(rtl.map((line) => line.span.x1), [100, 75, 75]);
+  assert.equal(xAt(rtl, 4), 65);
+});
+
 test("tabs: a right indent tab ends its text at the line's end", () => {
   near(xAt(setLines("ab\u0008cd", { width: 200, tabs: [{ position: 50 }] }), 3), 180);
 });

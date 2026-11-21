@@ -314,6 +314,7 @@ The same file runs in both. PTS for InDesign gives hooks a little less, for now:
 - Items have only `char`, `width`, `isSpace` and `x`. The demo's also have the glyph, font, size, ascent and descent.
 - An anchored object (a graphic in the text) is an item too: its character in `ctx.text` is U+FFFC, `"\uFFFC"`, and its width is the object's. It never has letter spacing or glyph scaling. In the demo its item has `kind: "box"`, and its `ascent` is the object's height.
 - A tab (`"\t"`, or the right indent tab `"\u0008"`) is an item too, whose width is set to reach its stop (the left indent is a stop too, as in InDesign); in the demo, `kind: "tab"`. A leader's glyphs are added to a chosen line with `char` −1 and, in the demo, `leader: true`.
+- An Indent to Here (`"\u0007"`) is an item 0 wide. The lines after its line start where it's set, so `lineSpan` gets their span starting there.
 - `ctx.style` has the size, leading, Justification settings and indents; the demo's also has the font, hyphenation, composer settings and Single Word Justification (`singleWord`), so in InDesign a line of one word is set as with Align Left. There's no `ctx.paragraphIndex`.
 - `ctx.measure` doesn't kern, and measures in the paragraph's first font.
 - `paragraphStart` and `fitsLine` aren't called; a file with them is left out.

@@ -157,6 +157,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <div class="field"><span>Sample text</span><div id="samples"></div></div>
     <button type="button" id="insertObject">Insert anchored object</button>
     <button type="button" id="insertFlushSpace" title="U+2001. Pasted, it often turns into an em space (U+2003), its Unicode equivalent.">Insert flush space</button>
+    <button type="button" id="insertIndentToHere" title="U+0007, InDesign's Indent to Here: the paragraph's lines after its line start where it is. It doesn't show in the text box.">Insert indent to here</button>
     <label class="field"><span>Object width (pt)</span><input type="number" id="objectWidth" value="40" min="0" step="1"></label>
     <label class="field"><span>Object height (pt)</span><input type="number" id="objectHeight" value="30" min="0" step="1"></label>
   </fieldset>
@@ -371,7 +372,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 <output id="timing"></output>
 
 <script type="module">
-  import { ellipse, FLUSH_SPACE, FORCED_LINE_BREAK, hyphenFactor, OBJECT_CHARACTER, paramDefaults, rectangle } from "./src/engine.js";
+  import { ellipse, FLUSH_SPACE, FORCED_LINE_BREAK, hyphenFactor, INDENT_TO_HERE, OBJECT_CHARACTER, paramDefaults, rectangle } from "./src/engine.js";
   import { MARGIN } from "./src/render.js";
   import { parseTabStops } from "./demo/tab-stops.js";
   import { OVERLAYS } from "./demo/overlays.js";
@@ -876,6 +877,12 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   $("insertFlushSpace").addEventListener("click", () => {
     const text = $("text");
     text.setRangeText(FLUSH_SPACE, text.selectionStart, text.selectionEnd, "end");
+    text.focus();
+    scheduleUpdate();
+  });
+  $("insertIndentToHere").addEventListener("click", () => {
+    const text = $("text");
+    text.setRangeText(INDENT_TO_HERE, text.selectionStart, text.selectionEnd, "end");
     text.focus();
     scheduleUpdate();
   });

@@ -30,6 +30,11 @@ namespace
 			item.isBox = item.isTab;
 			item.character = static_cast<char32_t>(c);
 			item.width = item.isSpace || item.isTab ? 5.0 : 10.0;
+			if (c == '^')
+			{
+				item.character = kPtsIndentToHere; // takes no room
+				item.width = 0.0;
+			}
 			items.push_back(item);
 		}
 		return items;
@@ -1006,6 +1011,35 @@ int main()
 				Ok(breaks[n].end == static_cast<int>(8 * (n + 1)) || n == breaks.size() - 1, "line " + std::to_string(n));
 			}
 		}
+	});
+
+	Test("indent to here: the paragraph composer starts the lines after its line where it's set", []
+	{
+		// As engine.test.mjs: "1. " is 25 wide, so the lines after the first
+		// start at 25, as the paragraph's span puts them (PtsLineBreaker's Indented).
+		PtsParagraph paragraph = Paragraph("1. ^aaa bbb ccc ddd eee", {}, 100);
+		const std::function<PtsSpan(int, int, const PtsLineStart&)> span = paragraph.span;
+		paragraph.span = [span](int from, int slot, const PtsLineStart& at)
+		{
+			PtsSpan s = span(from, slot, at);
+			if (at.indented)
+			{
+				s.x0 = std::min(std::max(s.x0, at.indent), s.x1);
+			}
+			return s;
+		};
+		const std::vector<PtsBreak> breaks = PtsBreakParagraph(paragraph);
+		Ok(breaks.size() == 3, "three lines: " + std::to_string(breaks.size()));
+		const std::vector<double> starts = {0, 25, 25};
+		for (size_t n = 0; n < breaks.size() && n < starts.size(); n++)
+		{
+			Near(breaks[n].span.x0, starts[n], "line " + std::to_string(n) + " starts");
+		}
+		Ok(breaks.size() > 0 && breaks[0].end == 12, "1. aaa bbb / ccc ddd / eee");
+		double x = 0.0;
+		Ok(PtsIndentAfter(paragraph.evaluate(0, 12, 0, Span(0, 100), PtsLineStart()), x), "the first line has one");
+		Near(x, 25, "at 25");
+		Ok(!PtsIndentAfter(paragraph.evaluate(12, 20, 1, Span(25, 100), PtsLineStart()), x), "the second hasn't");
 	});
 
 	Test("each line is told its index, in both composers", []

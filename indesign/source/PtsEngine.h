@@ -104,7 +104,16 @@ struct PtsLineStart
 	PtsState lineState;
 	/** How many lines in a row before it ended at a hyphen. */
 	int hyphens = 0;
+	/** Whether an Indent to Here on a line before puts its start at indent:
+		the last one's x as its line is set (PtsIndentAfter), in the
+		parcel's coordinates, mirrored right to left. The line starts there
+		in place of the paragraph's start indent. */
+	bool indented = false;
+	double indent = 0.0;
 };
+
+/** InDesign's Indent to Here (kTextChar_IndentToHere). */
+const char32_t kPtsIndentToHere = 0x0007;
 
 /** A frame, or a column of one: where a story's lines go. */
 struct PtsFrame
@@ -500,6 +509,13 @@ PtsSpan PtsLineSpan(const PtsModifierStack& stack, const PtsSpan& slot, const st
 /** Runs the modifiers' LineEnd on a tentative line.
 	@return the next line's lineState: their results merged in order. */
 PtsState PtsFinishLine(const PtsModifierStack& stack, const PtsEvaluation& evaluation);
+
+/** Where the last Indent to Here on a tentative line is set: the x the
+	paragraph's lines after it start at (PtsLineStart::indent), from its
+	solution, which a line measured from totals doesn't have (PtsFastLines):
+	one with an Indent to Here is built. engine.js's entry.indent.
+	@return false if the line has none. */
+bool PtsIndentAfter(const PtsEvaluation& evaluation, double& x);
 
 /** @return true if a modifier in the stack has LineEnd: then setting a line
 	needs the lines before it in its paragraph. */

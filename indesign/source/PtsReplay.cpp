@@ -281,6 +281,27 @@ bool16 PtsFindLineStart(const IWaxIterator* iterator, IComposeScanner* composeSc
 	at.hyphens = hyphens;
 	if (!PtsHasLineState(settings.stack))
 	{
+		// Where an Indent to Here on a line before puts its start: the last
+		// one's line, set again. With line state, the replay finds it too.
+		const TextIndex here = PtsLastIndentToHere(composeScanner, paragraphStart, lineStart);
+		for (size_t n = lines.size(); here >= 0 && n > 0; n--)
+		{
+			const EarlierLine& line = lines[n - 1];
+			if (here < line.start)
+			{
+				continue;
+			}
+			PtsText text;
+			if (text.Read(composeScanner, services, line.start, line.start + line.span, -1.0, &settings) && text.Count() == line.span)
+			{
+				PtsLineStart before;
+				before.lineIndex = static_cast<int>(n) - 1;
+				const PtsEvaluation evaluation = PtsEvaluateTile(text, 0, line.span, PtsSpanOf(line.x, line.width), kFalse, settings,
+																 before, line.baseline);
+				at.indented = PtsIndentAfter(evaluation, at.indent);
+			}
+			break;
+		}
 		return kTrue;
 	}
 

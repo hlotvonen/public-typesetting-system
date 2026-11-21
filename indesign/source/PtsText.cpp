@@ -222,10 +222,13 @@ namespace
 			IsDirectionalControl(character);
 	}
 
-	/** Characters set as an invisible space of no width. */
+	/** Characters set as an invisible space of no width; an Indent to Here
+		too, whose x the paragraph's lines after its line start at
+		(PtsIndentAfter). */
 	bool16 IsInvisible(uint32 character)
 	{
 		return character == kTextChar_DiscretionaryHyphen ||
+			character == kTextChar_IndentToHere ||
 			character == kTextChar_ZeroSpaceBreak ||
 			character == kTextChar_ZeroSpaceNoBreak ||
 			character == 0x200C ||		// zero width non-joiner
@@ -1225,7 +1228,42 @@ PtsLineStart PtsNextLineStart(const PtsModifierStack& stack, const PtsEvaluation
 	next.lineIndex = at.lineIndex + 1;
 	next.lineState = PtsFinishLine(stack, evaluation);
 	next.hyphens = hyphen ? at.hyphens + 1 : 0;
+	next.indented = at.indented;
+	next.indent = at.indent;
+	double x = 0.0;
+	if (PtsIndentAfter(evaluation, x))
+	{
+		next.indented = true;
+		next.indent = x;
+	}
 	return next;
+}
+
+/*
+*/
+TextIndex PtsLastIndentToHere(IComposeScanner* composeScanner, TextIndex from, TextIndex end)
+{
+	TextIndex last = -1;
+	TextIndex index = from;
+	while (composeScanner != nil && index < end)
+	{
+		int32 length = 0;
+		TextIterator iter = composeScanner->QueryDataAt(index, nil, &length);
+		if (iter.IsNull() || length <= 0)
+		{
+			break;
+		}
+		length = std::min(length, static_cast<int32>(end - index));
+		for (int32 i = 0; i < length; i++)
+		{
+			if (UTF32TextChar(iter[i]).GetValue() == kTextChar_IndentToHere)
+			{
+				last = index + i;
+			}
+		}
+		index += length;
+	}
+	return last;
 }
 
 /*
@@ -1424,9 +1462,15 @@ PtsEvaluation PtsEvaluateTile(const PtsText& text, int32 from, int32 end, const 
 	// its first and last glyphs hang past it. Hooks still see the slot's in ctx.span.
 	const PtsSpan lineSpan = Hung(text, from, end, span, !lead.empty() || defined.space > 0.0,
 								  hyphenated ? &hyphen : nullptr, settings);
-	// Measured from the paragraph's totals, if it can be, without a lead.
+	// Measured from the paragraph's totals, if it can be, without a lead,
+	// and without an Indent to Here, whose position is needed (PtsIndentAfter).
+	bool16 here = kFalse;
+	for (int32 k = from; fast != nullptr && k < end && !here; k++)
+	{
+		here = text.GetItem(k).character == kTextChar_IndentToHere;
+	}
 	PtsEvaluation measured;
-	if (fast != nullptr && lead.empty() && !(defined.space > 0.0) &&
+	if (fast != nullptr && !here && lead.empty() && !(defined.space > 0.0) &&
 		fast->Measure(from, end, tail, ctx, candidate, baseline, measured, &lineSpan))
 	{
 		return measured;

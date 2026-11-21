@@ -283,7 +283,23 @@ namespace
 		/** The slot it went in, and its span there. */
 		int slot;
 		PtsSpan span;
+		/** Where an Indent to Here on it puts the next line's start (PtsIndentAfter). */
+		bool indented = false;
+		double indent = 0.0;
 	};
+
+	/** A tentative line, with where an Indent to Here on it puts the next line's start. */
+	TentativeLine WithIndent(TentativeLine line, const PtsEvaluation& evaluation)
+	{
+		line.indented = PtsIndentAfter(evaluation, line.indent);
+		return line;
+	}
+
+	/** A line start's Indent to Here, for telling nodes apart. */
+	double IndentKey(const PtsLineStart& at)
+	{
+		return at.indented ? at.indent : -kPtsInfinity;
+	}
 
 	/** A tentative line evaluated, and the next line's line state after it,
 		worked out the first time it's asked for. */
@@ -430,15 +446,17 @@ namespace
 			}
 			const int end = std::max(paragraph.overflow(from, span), from + 1);
 			const std::shared_ptr<EvaluatedLine> overflow = Evaluate(paragraph, shared, from, end, slot, span, at);
-			return {TentativeLine{end, overflow->evaluation.solution.cost.total, 0.0, overflow->evaluation.solution.fitness, false,
-								  paragraph.isHyphen && paragraph.isHyphen(end), NextState(paragraph, *overflow), slot, span}};
+			return {WithIndent(TentativeLine{end, overflow->evaluation.solution.cost.total, 0.0, overflow->evaluation.solution.fitness, false,
+											 paragraph.isHyphen && paragraph.isHyphen(end), NextState(paragraph, *overflow), slot, span},
+							   overflow->evaluation)};
 		}
 		const auto line = [&](int n)
 		{
 			Fitted& f = fitted(n);
 			const PtsEvaluation& e = f.line->evaluation;
-			return TentativeLine{ends[n], e.solution.cost.total, e.penalty, e.solution.fitness, false,
-								 paragraph.isHyphen && paragraph.isHyphen(ends[n]), NextState(paragraph, *f.line), f.slot, f.span};
+			return WithIndent(TentativeLine{ends[n], e.solution.cost.total, e.penalty, e.solution.fitness, false,
+											paragraph.isHyphen && paragraph.isHyphen(ends[n]), NextState(paragraph, *f.line), f.slot, f.span},
+							  e);
 		};
 		if (inside(longest))
 		{
@@ -1535,6 +1553,21 @@ PtsState PtsFinishLine(const PtsModifierStack& stack, const PtsEvaluation& evalu
 	return PtsMergeObjects(results);
 }
 
+bool PtsIndentAfter(const PtsEvaluation& evaluation, double& x)
+{
+	const std::vector<PtsSolverItem>& items = evaluation.line.items;
+	const std::vector<double>& xs = evaluation.solution.xs;
+	for (size_t k = std::min(items.size(), xs.size()); k > 0; k--)
+	{
+		if (items[k - 1].charIndex >= 0 && items[k - 1].character == kPtsIndentToHere)
+		{
+			x = xs[k - 1];
+			return true;
+		}
+	}
+	return false;
+}
+
 void PtsPlaceLine(const PtsModifierStack& stack, PtsEvaluation& line)
 {
 	for (const std::shared_ptr<const PtsModifier>& modifier : stack)
@@ -1783,15 +1816,15 @@ std::vector<PtsBreak> PtsBreakParagraph(const PtsParagraph& paragraph)
 	};
 	// Slot first, so a node's empty slot comes after it. A node's hyphens are
 	// the hyphenated lines in a row it ends.
-	typedef std::tuple<int, int, int, int, PtsState> Key;
+	typedef std::tuple<int, int, int, int, PtsState, double> Key;
 	typedef std::map<Key, int> NodesAt;
 	std::vector<Node> all = {Node{0, 0, 1, 0.0, -1, -1, paragraph.start, PtsSpan()}};
 	std::map<int, NodesAt> nodes = {
-		{0, NodesAt{{Key(0, paragraph.start.lineIndex, paragraph.start.hyphens, 1, paragraph.start.lineState), 0}}}}; // by position
+		{0, NodesAt{{Key(0, paragraph.start.lineIndex, paragraph.start.hyphens, 1, paragraph.start.lineState, IndentKey(paragraph.start)), 0}}}}; // by position
 	const auto add = [&all, &nodes](const Node& node)
 	{
 		NodesAt& there = nodes[node.position];
-		const Key key(node.slot, node.at.lineIndex, node.at.hyphens, node.fitness, node.at.lineState);
+		const Key key(node.slot, node.at.lineIndex, node.at.hyphens, node.fitness, node.at.lineState, IndentKey(node.at));
 		const NodesAt::const_iterator found = there.find(key);
 		if (found == there.end())
 		{
@@ -1807,7 +1840,7 @@ std::vector<PtsBreak> PtsBreakParagraph(const PtsParagraph& paragraph)
 	// Nodes in the same slot at the same position, as the same line with the
 	// same line state, and both under the hyphen limit or both at it, get the
 	// same lines.
-	std::map<std::tuple<int, int, int, bool, PtsState>, std::vector<TentativeLine>> shared;
+	std::map<std::tuple<int, int, int, bool, PtsState, double>, std::vector<TentativeLine>> shared;
 	// And if no hook reads a line's index or baseline, nodes at the same
 	// position in other slots and as other lines get the same evaluations of
 	// them where their span and line state are the same (plan-performance.md,
@@ -1842,7 +1875,8 @@ std::vector<PtsBreak> PtsBreakParagraph(const PtsParagraph& paragraph)
 				continue;
 			}
 			const bool blocked = paragraph.hyphenLimit > 0 && node.at.hyphens >= paragraph.hyphenLimit;
-			const std::tuple<int, int, int, bool, PtsState> key(position, node.slot, node.at.lineIndex, blocked, node.at.lineState);
+			const std::tuple<int, int, int, bool, PtsState, double> key(position, node.slot, node.at.lineIndex, blocked, node.at.lineState,
+																		IndentKey(node.at));
 			if (shared.find(key) == shared.end())
 			{
 				shared[key] = LinesFrom(paragraph, position, node.slot, node.at, paragraph.sharesAcrossLines ? &sharedLines : nullptr);
@@ -1877,6 +1911,8 @@ std::vector<PtsBreak> PtsBreakParagraph(const PtsParagraph& paragraph)
 				at.lineIndex = node.at.lineIndex + 1;
 				at.lineState = line.lineState;
 				at.hyphens = line.hyphen ? node.at.hyphens + 1 : 0;
+				at.indented = line.indented || node.at.indented;
+				at.indent = line.indented ? line.indent : node.at.indent;
 				add(Node{line.end, paragraph.next(line.slot, line.end), line.fitness,
 						 node.demerits + demerits, index, line.slot, at, line.span});
 			}
@@ -1884,7 +1920,8 @@ std::vector<PtsBreak> PtsBreakParagraph(const PtsParagraph& paragraph)
 		// The lines from this position are done with; keep memory bounded.
 		sharedLines.clear();
 		shared.erase(shared.begin(), shared.lower_bound(std::make_tuple(position + 1, std::numeric_limits<int>::min(),
-																		  std::numeric_limits<int>::min(), false, PtsState())));
+																		  std::numeric_limits<int>::min(), false, PtsState(),
+																		  -kPtsInfinity)));
 	}
 
 	int best = -1;

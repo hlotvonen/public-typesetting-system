@@ -862,7 +862,20 @@ export function compose(story, frame, options) {
     // Line lineIndex of the paragraph, from item i, after cursor (where the
     // line before it went): returns its break candidates, a guess at the
     // longest that fits, and evaluate(candidate) → a tentative line.
-    const lineFrom = ({ i, head = null, lineIndex, lineState, hyphens }, after) => {
+    // The Indent to Here items, in order, and the last on the line from item
+    // i to item end (-1 if none is): where it's set, from the line's slot's
+    // start, is where the paragraph's lines after it start (the entry's
+    // indent). Such a line is built, as its positions are needed.
+    const heres = [];
+    items.forEach((item, k) => { if (item.here) heres.push(k); });
+    const hereIn = (i, end) => {
+      for (let n = heres.length - 1; n >= 0; n--) if (heres[n] < end) return heres[n] >= i ? heres[n] : -1;
+      return -1;
+    };
+
+    // indent: where an Indent to Here on a line before put the line's start,
+    // from the slot's start (null if none did).
+    const lineFrom =({ i, head = null, lineIndex, lineState, hyphens, indent = null }, after) => {
       // A line after a break inside a ligature starts with the rest of it
       // (head), then item i; lines from there are evaluated apart from
       // those from item i itself.
@@ -884,6 +897,8 @@ export function compose(story, frame, options) {
         if (setups.has(key)) return setups.get(key);
         const slot = placeLine(paragraphFrame, after, height, style);
         let span = indented(slot.span, style.indents, lineIndex === 0);
+        // An Indent to Here's start, in place of the left indent's.
+        if (indent !== null) span = { x0: Math.min(slot.span.x0 + Math.max(indent, 0), span.x1), x1: span.x1 };
 
         // Modifiers may narrow the span before the line is fitted. They see the
         // items still to be set, starting with the line's first.
@@ -964,6 +979,7 @@ export function compose(story, frame, options) {
             cost: was.cost, glue: was.glue, fitness: was.fitness, dropped: was.dropped, unused: was.unused, fits: was.fits, allowed: was.allowed, penalty: was.penalty,
             shrunk: was.shrunk,
             candidate, head, next: null, height: was.height, fast: was.fast, owned: deepCopies, // a deep copy has its own items
+            hereX: was.hereX, indent: was.hereX === undefined ? undefined : was.hereX - slot.span.x0,
           };
         }
         // Tried afresh, noting whether hooks read the line's number or
@@ -971,7 +987,8 @@ export function compose(story, frame, options) {
         // and the paragraph may be moved (shifts). On the fast path, without
         // building it.
         noReads();
-        const sums = fast && !head && lead.items.length === 0 && !(lead.space > 0) ? fast.lineSums(i, candidate, isLastLine) : null;
+        const here = hereIn(i, candidate.end);
+        const sums = fast && !head && lead.items.length === 0 && !(lead.space > 0) && here < 0 ? fast.lineSums(i, candidate, isLastLine) : null;
         const measured = sums && measureLine(sums, ctx, setup, candidate);
         const make = () => makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight, kashidaAt, gapAt, tabs, head);
         let line = null;
@@ -1011,6 +1028,10 @@ export function compose(story, frame, options) {
           fits, allowed: penalty < FORBIDDEN && edgeOk, penalty, candidate, head, next: null, shrunk: natural > span.x1 - span.x0 + EPSILON,
           height: measured ?? { ascent: line.ascent, leading: line.leading }, fast: Boolean(measured),
         };
+        if (here >= 0) {
+          entry.hereX = placed(solution).xs[line.lead + (head?.length ?? 0) + here - i];
+          entry.indent = entry.hereX - slot.span.x0;
+        }
         if (line && (sharing || shifts)) settle(line, "baseline", reads);
         if (line && tracks) settle(line, "paragraph", reads);
         noteReads();
@@ -1441,7 +1462,7 @@ function taller(line, height) {
 // one before it, whichever costs less. Returns the chosen tentative lines.
 function composeSingleLines({ items, style, lineFrom, finish, start }) {
   const entries = [];
-  let at = { i: 0, lineIndex: 0, lineState: Object.freeze({}), hyphens: 0 };
+  let at = { i: 0, lineIndex: 0, lineState: Object.freeze({}), hyphens: 0, indent: null };
   let cursor = start;
   do {
     const entry = bestLine(lineFrom(at, cursor), style.tolerance);
@@ -1453,6 +1474,7 @@ function composeSingleLines({ items, style, lineFrom, finish, start }) {
       lineIndex: at.lineIndex + 1,
       lineState,
       hyphens: entry.candidate.kind === "hyphen" ? at.hyphens + 1 : 0,
+      indent: entry.indent ?? at.indent,
     };
   } while (at.i < items.length);
   return entries;
@@ -1544,7 +1566,7 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
   const counts = looseness !== 0;
   const start = {
     i: 0, lineIndex: 0, lineState: NO_LINE_STATE, hyphens: 0, fitness: 1, cursor,
-    demerits: 0, previous: null, entry: null,
+    demerits: 0, previous: null, entry: null, indent: null,
   };
   const nodes = new Map([[0, new Map([["", start]])]]); // position → key → node
 
@@ -1554,7 +1576,7 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
   const shared = new Map();
   const linesAt = (node) => {
     const blocked = limit > 0 && node.hyphens >= limit;
-    const at = `${node.i}|${node.head?.[0].char ?? ""}`;
+    const at = `${node.i}|${node.head?.[0].char ?? ""}|${node.indent}`;
     const key = alike ? `${at}|${blocked}|${keyOfState(node.lineState)}`
       : `${at}|${node.lineIndex}|${blocked}|${cursorKey(node.cursor)}|${keyOfState(node.lineState)}`;
     if (!shared.has(key)) {
@@ -1609,8 +1631,9 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
           demerits: node.demerits + demerits,
           previous: node,
           entry,
+          indent: entry.indent ?? node.indent,
         };
-        const head = `${next.head?.[0].char ?? ""}${counts ? `#${next.lineIndex}` : ""}`;
+        const head = `${next.head?.[0].char ?? ""}|${next.indent}${counts ? `#${next.lineIndex}` : ""}`;
         const key = alike ? `${head}|${next.hyphens}|${fitness}|${keyOfState(lineState)}`
           : `${head}|${next.lineIndex}|${next.hyphens}|${fitness}|${cursorKey(next.cursor)}|${keyOfState(lineState)}`;
         if (!nodes.has(next.i)) nodes.set(next.i, new Map());
@@ -1649,7 +1672,7 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
 // rows alike rule out.
 function placedAgain({ lineFrom, finish, start }, chosen) {
   const entries = [];
-  let at = { i: 0, lineIndex: 0, lineState: NO_LINE_STATE, hyphens: 0 };
+  let at = { i: 0, lineIndex: 0, lineState: NO_LINE_STATE, hyphens: 0, indent: null };
   let cursor = start;
   for (const was of chosen) {
     const entry = lineFrom(at, cursor).evaluate(was.candidate);
@@ -1659,7 +1682,7 @@ function placedAgain({ lineFrom, finish, start }, chosen) {
     cursor = afterSlot(entry.slot);
     at = {
       ...nextStart(entry.candidate), lineIndex: at.lineIndex + 1, lineState: finish(entry),
-      hyphens: entry.candidate.kind === "hyphen" ? at.hyphens + 1 : 0,
+      hyphens: entry.candidate.kind === "hyphen" ? at.hyphens + 1 : 0, indent: entry.indent ?? at.indent,
     };
   }
   return entries;
@@ -2165,7 +2188,7 @@ function shapeRuns(paragraph, info, runs, style, shape, given) {
     let space = null;
     for (let k = run.start; k < run.end; k++) {
       const c = paragraph.text[k];
-      if (c !== OBJECT_CHARACTER && c !== TAB && c !== RIGHT_INDENT_TAB && c !== FORCED_LINE_BREAK && c !== FLUSH_SPACE) continue;
+      if (c !== OBJECT_CHARACTER && c !== TAB && c !== RIGHT_INDENT_TAB && c !== FORCED_LINE_BREAK && c !== FLUSH_SPACE && c !== INDENT_TO_HERE) continue;
       shapeText(start, k);
       if (c === OBJECT_CHARACTER) {
         items.push(objectItem(paragraph, k, run, given[r].leading === "auto"));
@@ -2174,6 +2197,7 @@ function shapeRuns(paragraph, info, runs, style, shape, given) {
           style, shape, run.font === style.font)[0];
         items.push(c === FORCED_LINE_BREAK ? forcedBreakItem(space, k, run)
           : c === FLUSH_SPACE ? flushItem(space, k, run)
+          : c === INDENT_TO_HERE ? hereItem(space, k, run)
           : tabItem(space, k, run, c === RIGHT_INDENT_TAB));
       }
       start = k + 1;
@@ -2208,6 +2232,10 @@ export const RIGHT_INDENT_TAB = "\u0008";
 // of a justified line it's on, before anything else (an expansion of kind
 // "flush"), and the justifying modifiers justify a last line with one.
 export const FLUSH_SPACE = "\u2001";
+// InDesign's Indent to Here (Cmd-\ there): it takes no room, and the
+// paragraph's lines after the one it's on start where it is set, to the
+// paragraph's end, or the next one's.
+export const INDENT_TO_HERE = "\u0007";
 // Spaces of their own width, as InDesign's en, em, thin, hair and others:
 // they break and trail a line as word spaces do, but don't change with the
 // word spacing or justification.
@@ -2231,6 +2259,15 @@ function tabItem(space, char, run, toEnd) {
     ...(space ?? { font: run.font, size: run.fontSize, ascent: run.font.ascender * run.fontSize, descent: -run.font.descender * run.fontSize }),
     kind: "tab", char, width, unit: width, isSpace: false, leading: run.leading, x: 0, script: "Zyyy",
     ...(toEnd ? { toEnd: true } : {}),
+  };
+}
+
+// An Indent to Here's item: a space's glyph, so nothing is drawn, 0 wide.
+// Not a space: it doesn't trail its line, and a word goes on past it.
+function hereItem(space, char, run) {
+  return {
+    ...(space ?? { font: run.font, size: run.fontSize, ascent: run.font.ascender * run.fontSize, descent: -run.font.descender * run.fontSize }),
+    kind: "glyph", char, width: 0, isSpace: false, here: true, leading: run.leading, x: 0, script: "Zyyy",
   };
 }
 

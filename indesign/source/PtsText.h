@@ -335,9 +335,14 @@ bool16 PtsTabBreakAt(const PtsText& text, int32 end);
 bool16 PtsNoBreakAt(const PtsText& text, int32 end);
 
 /** The line start after a line set as evaluation, from the one before:
-	the next line's index, line state and hyphenated lines in a row. */
+	the next line's index, line state, hyphenated lines in a row, and the
+	Indent to Here it starts at, the line's own last one's or the one
+	before's (PtsIndentAfter). */
 PtsLineStart PtsNextLineStart(const PtsModifierStack& stack, const PtsEvaluation& evaluation, const PtsLineStart& at,
 							  bool16 hyphen);
+
+/** @return the text index of the last Indent to Here from from to end; -1 if there is none. */
+TextIndex PtsLastIndentToHere(IComposeScanner* composeScanner, TextIndex from, TextIndex end);
 
 /** What a line's hooks are told, from the paragraph's settings and where
 	the line starts: all but isLastLine. */

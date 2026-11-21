@@ -153,7 +153,36 @@ namespace
 		PMReal x;
 		PMReal width;
 		int32 span;
+		/** The tile with no indents: the tiler's, within the parcel's margins. */
+		PMReal x0;
+		PMReal x1;
 	};
+
+	/** The tile for a line an Indent to Here on a line before starts
+		(PtsLineStart::indent): from its x, in place of the paragraph's start
+		indent, the left one, or the right in a right-to-left paragraph, as
+		far as the tile goes. The tile as it is if none does. */
+	Tile Indented(const Tile& tile, const PtsLineStart& at, const PtsParagraphSettings& settings)
+	{
+		if (!at.indented)
+		{
+			return tile;
+		}
+		Tile indented = tile;
+		const PMReal end = tile.x + tile.width;
+		if (settings.style.rtl)
+		{
+			// The indent is mirrored, as the line's positions are (PtsEvaluateTile).
+			const PMReal x1 = std::max(std::min(tile.x1, PMReal(settings.MirrorAxis() - at.indent)), tile.x);
+			indented.width = x1 - tile.x;
+		}
+		else
+		{
+			indented.x = std::min(std::max(tile.x0, PMReal(at.indent)), end);
+			indented.width = end - indented.x;
+		}
+		return indented;
+	}
 
 	/** The grid alignment for the line, as the SDK's single-line composer works it out. */
 	Text::GridAlignmentMetric GetGridAlignment(IDrawingStyle* drawingStyle, bool16 firstLine)
@@ -188,7 +217,7 @@ namespace
 			const PMReal x1 = rects[i].Right() < right ? rects[i].Right() : right;
 			if (x1 > x0)
 			{
-				Tile tile = { x0, x1 - x0, 0 };
+				Tile tile = { x0, x1 - x0, 0, std::max(rects[i].Left(), leftMargin), std::min(rects[i].Right(), rightMargin) };
 				tiles.push_back(tile);
 			}
 		}
@@ -823,7 +852,7 @@ namespace
 			return 0;
 		}
 		first.width = x - first.x;
-		Tile second = {x, room, count};
+		Tile second = {x, room, count, x, x + room};
 		row.tiles.push_back(second);
 		PtsLog("Shared row probe: the line at %d ends its paragraph and takes %d characters of the next, at x %.2f\n",
 			   start.start, count, ::ToDouble(x));
@@ -868,9 +897,10 @@ bool16 PtsLineBreaker::Recompose(IParagraphComposer::RecomposeHelper* helper)
 		}
 		const PtsTextServices services = PtsServicesOf(helper);
 
-		// The first tile's line index and line state, from the lines before it.
+		// The first tile's line index, line state and Indent to Here, from the lines before it.
 		PtsLineStart first;
-		if (!start.settings.stack.empty() || !start.settings.hyphens.empty())
+		if (!start.settings.stack.empty() || !start.settings.hyphens.empty() ||
+			PtsLastIndentToHere(start.composeScanner, helper->GetParagraphStart(), start.start) >= 0)
 		{
 			std::unique_ptr<IWaxIterator> iterator(helper->NewWaxIterator());
 			if (!PtsFindLineStart(iterator.get(), start.composeScanner, services, helper->GetParagraphStart(),
@@ -935,6 +965,7 @@ bool16 PtsLineBreaker::Recompose(IParagraphComposer::RecomposeHelper* helper)
 				int32 end = next;
 				if (!lineEnded)
 				{
+					tiles[i] = Indented(tiles[i], at, start.settings);
 					end = ChooseBreak(text, next, tiles[i], start.paragraphEnd, start.settings, at, ::ToDouble(row.bottom), &lineEnded);
 					if (end == next && overset)
 					{
@@ -1163,7 +1194,12 @@ bool16 PtsLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 	paragraph.sharesAcrossLines = PtsSharesAcrossLines(settings.stack);
 	paragraph.span = [&](int from, int slot, const PtsLineStart& at)
 	{
-		return hasSlot(slot) ? PtsTileSpan(text, from, tileOf(slot).x, tileOf(slot).width, settings, at) : PtsSpan();
+		if (!hasSlot(slot))
+		{
+			return PtsSpan();
+		}
+		const Tile tile = Indented(tileOf(slot), at, settings);
+		return PtsTileSpan(text, from, tile.x, tile.width, settings, at);
 	};
 	// Tried lines measured from the paragraph's totals, without building
 	// them, where the modifiers let them be (plan-performance.md 5.6).
@@ -1175,7 +1211,7 @@ bool16 PtsLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 							   nullptr, fast.get());
 	};
 	paragraph.finish = [&settings](const PtsEvaluation& evaluation) { return PtsFinishLine(settings.stack, evaluation); };
-	if (!settings.stack.empty())
+	if (!settings.stack.empty() || PtsLastIndentToHere(start.composeScanner, paragraphStart, start.start) >= 0)
 	{
 		// Composing from the paragraph's start unless it couldn't back up that far.
 		std::unique_ptr<IWaxIterator> iterator(helper->NewWaxIterator());
