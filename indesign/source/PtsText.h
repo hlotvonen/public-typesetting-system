@@ -359,7 +359,8 @@ PtsSpan PtsSpanOf(const PMReal& x, const PMReal& width);
 		or Hebrew or Arabic with no HarfBuzz to shape it (PtsCanShape). Also
 		kTrue when PTS can set it but it has Hebrew or Arabic or is right
 		to left: the composer to fall back on, or to probe with.
-	@return kTrue if PTS can set the paragraph.
+	@return kTrue if PTS can set the paragraph: not if it is vertical, has
+		bullets or numbering, or has a character PTS can't set.
 */
 bool16 PtsCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex end, bool16 isVertical,
 					 bool16* worldReady = nullptr);

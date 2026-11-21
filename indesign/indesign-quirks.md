@@ -20,6 +20,15 @@ What InDesign 21.6 did that its SDK documentation doesn't say, or says otherwise
 
 InDesign leaves Drop Caps to the composer: `ICompositionStyle::GetDropCapInfo` gives the settings, and nothing else happens unless the composer sets the cap. The first wax line records it with `IWaxLine::SetDropCapIndents`. `IFontInstance::GetGlyphBBox` doesn't say which way its y goes. The Adobe composers size a cap that has a character style by scaling the automatic size by the style's size over the text's (12 pt text, 2 lines, a 30 pt style: about 85 pt). PTS's drop caps, which read descents either way and took a style's size as it is, are parked on the branch `drop-caps` (plan-develop 13); on main, a paragraph with a drop cap is set as if it had none.
 
+### Bullets and numbering are the composer's, and a third-party one can't make them
+
+The SDK doesn't say who draws a list paragraph's bullet or number. It's an adornment on the first wax run of the paragraph's first line: `kBNTextAdornmentBoss`, with data of class `kBNTextAdornmentDataBoss`, drawn in pass 0. The Adobe Paragraph Composer adds it itself, two for a bullet and one for a number, and starts that run past the marker, at the first tab stop after it. It isn't among the adornments `IDrawingStyle::AddAdornments` adds from the text's attributes, and the bullet offset (`IWaxLine::GetBulletNumberOffset`) stays 0.
+
+- **Symptom:** paragraphs set by PTS showed no bullets or numbers. Their first line started at the indent, with nothing in front.
+- **Found** (Nov 21, 2026) with the list probe (`PTS-list-probe`, README), which logs each list line's runs and the adornments on them, for PTS and for the Adobe composer.
+- **Why PTS can't do it:** `kBNTextAdornmentDataBoss` has no public interface to fill in. A paragraph's number (its place in the list, its level, lists continuing across stories) and the marker's format aren't public either: the numbered-list interfaces in BNCoreID.h have no headers. Only turning a number into text is public: the numbering style `IBNDrawingStyle::GetNumberingStyle` gives is a service boss with `INumberConverter::NumberToString`. The SDK's sample composers don't do lists.
+- **PTS:** a paragraph with bullets or numbering goes to the Adobe Paragraph Composer, or the World-Ready one if its text needs that (`PtsCanCompose`), so its modifiers don't apply. Untried: letting Adobe's composer set the first line and copying its marker adornments and first-run x onto PTS's line with `IWaxRun::GetAdornments` and `AddAdornment`, all public calls (probe L2, docs/plans/plan-parity.md).
+
 ### Nested styles only while asked for
 
 The compose scanner applies nested styles (Drop Caps and Nested Styles, the Drop Cap's character style) only between `IComposeScanner::StartComposingNestedStyles` and `StopComposingNestedStyles`, which are undocumented. The drop caps on the branch `drop-caps` call them around composing and rebuilding; main doesn't, so nested styles don't apply to PTS's paragraphs.

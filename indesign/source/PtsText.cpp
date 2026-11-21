@@ -15,6 +15,7 @@
 
 // Interface includes:
 #include "IAttrReport.h"
+#include "IBNDrawingStyle.h"
 #include "ICompositionUtils.h"
 #include "IComposeScanner.h"
 #include "ICompositionStyle.h"
@@ -1461,6 +1462,16 @@ bool16 PtsCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex
 			}
 		}
 		index += length;
+	}
+	// Bullets and numbering: the marker is an adornment Adobe's composers add
+	// and a third-party one can't make (indesign-quirks.md). After the scan,
+	// so worldReady still picks the composer the text needs.
+	InterfacePtr<IBNDrawingStyle> list(drawingStyle, UseDefaultIID());
+	if (list != nil && list->IsBulletOrNumberingApplied())
+	{
+		PtsLog("Paragraph at %d has bullets or numbering: %s\n", start,
+			   worldReady != nullptr && *worldReady ? "World-Ready Paragraph Composer" : "Adobe Paragraph Composer");
+		return kFalse;
 	}
 	return kTrue;
 }

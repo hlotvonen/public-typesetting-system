@@ -12,9 +12,14 @@
 #include <string>
 
 // Interface includes:
+#include "IBNDrawingStyle.h"
+#include "ICompositionStyle.h"
+#include "IComposeScanner.h"
+#include "IDrawingStyle.h"
 #include "IK2ServiceProvider.h"
 #include "IK2ServiceRegistry.h"
 #include "IParagraphComposer.h"
+#include "ITextAdornmentData.h"
 #include "IWaxCollection.h"
 #include "IWaxGlyphs.h"
 #include "IWaxGlyphsME.h"
@@ -52,6 +57,16 @@ namespace
 		PTS-verbose, as a click crashed InDesign once it was added. */
 	const char* kCursorProbeFlag = "PTS-cursor-probe";
 
+	/** While ~/Library/Logs/PTS-list-probe exists, each paragraph with
+		bullets or numbering logs its list settings as it is composed, and
+		each of its lines as it is rebuilt: tiles, runs and the adornments
+		on them (InDesign draws the marker as one, kBNTextAdornmentBoss), and
+		the line's bullet offset. Whichever composer sets it: PTS, or with
+		PTS-adobe-probe too, Adobe's. For bullets and numbering in the
+		plug-in (plan-parity.md 3.4). */
+	const char* kListProbeFlag = "PTS-list-probe";
+
+
 	/** Logs a wax line's position, tiles and text spans. */
 	void LogWaxLine(const char* label, const IWaxLine* waxLine, TextIndex paragraphStart, TextIndex paragraphEnd)
 	{
@@ -83,6 +98,76 @@ namespace
 		{
 			out.append(buffer, std::min(static_cast<size_t>(length), sizeof(buffer) - 1));
 		}
+	}
+
+	/** The list settings of the paragraph at paragraphStart, if it has
+		bullets or numbering: logged with label when log is kTrue.
+		@return kTrue if it has them. */
+	bool16 ListParagraph(IComposeScanner* composeScanner, TextIndex paragraphStart, const char* label, bool16 log)
+	{
+		if (composeScanner == nil)
+		{
+			return kFalse;
+		}
+		IDrawingStyle* drawingStyle = composeScanner->GetCompleteStyleAt(paragraphStart); // not ours to release
+		InterfacePtr<IBNDrawingStyle> list(drawingStyle, UseDefaultIID());
+		if (list == nil || !list->IsBulletOrNumberingApplied())
+		{
+			return kFalse;
+		}
+		if (log)
+		{
+			InterfacePtr<ICompositionStyle> composition(drawingStyle, UseDefaultIID());
+			const int32 type = list->GetListType();
+			PtsLog("List probe, %s: paragraph at %d, %s list; bullet type %d, value U+%04X, alignment %d; "
+				   "numbering style 0x%X, separator U+%04X, starts at %d, alignment %d; indents left %.2f, first line %.2f\n",
+				   label, paragraphStart, type == ITextAttrListType::kBulletedList ? "bulleted" :
+				   type == ITextAttrListType::kNumberedList ? "numbered" : "no",
+				   static_cast<int32>(list->GetBulletCharacterType()), list->GetBulletCharacterValue(),
+				   static_cast<int32>(list->GetBulletAlignment()), list->GetNumberingStyle().Get(),
+				   list->GetNumberingSeparator(), list->GetNumberStartAt(), static_cast<int32>(list->GetNumberingAlignment()),
+				   composition != nil ? ::ToDouble(composition->IndentLeftBody()) : -1.0,
+				   composition != nil ? ::ToDouble(composition->IndentLeftFirst()) : -1.0);
+		}
+		return kTrue;
+	}
+
+	/** Logs a list paragraph's wax line as rebuilt: its bullet offset, each
+		run's class, text, x and width, and the adornments on each run, by
+		class, drawing pass and data class (the marker's is
+		kBNTextAdornmentBoss). */
+	void LogListLine(const IWaxLine* waxLine)
+	{
+		if (waxLine == nil)
+		{
+			return;
+		}
+		std::string out;
+		Append(out, "  Bullet offset %.2f\n", ::ToDouble(waxLine->GetBulletNumberOffset()));
+		InterfacePtr<IWaxCollection> collection(waxLine, UseDefaultIID());
+		for (int32 r = 0; collection != nil && r < collection->Count(); r++)
+		{
+			InterfacePtr<IWaxRun> run(collection->QueryRun(r));
+			if (run == nil)
+			{
+				continue;
+			}
+			Append(out, "  Run %d: class 0x%X, text %d + %d, x %.2f, width %.2f\n", r, ::GetClass(run).Get(), run->TextOrigin(),
+				   run->GetCharCount(), ::ToDouble(run->GetXPosition()), ::ToDouble(run->GetWidth()));
+			int32 count = 0;
+			const ClassID* ids = nil;
+			const Text::DrawPriority* priorities = nil;
+			const ITextAdornmentData** data = nil;
+			run->GetAdornments(&count, &ids, &priorities, &data);
+			for (int32 a = 0; a < count; a++)
+			{
+				const ClassID dataClass = data != nil && data[a] != nil ? ::GetClass(data[a]) : kInvalidClass;
+				Append(out, "    adornment class 0x%X%s, pass %d, data class 0x%X\n", ids != nil ? ids[a].Get() : 0,
+					   ids != nil && ids[a] == kBNTextAdornmentBoss ? " (bullets and numbering)" : "",
+					   priorities != nil ? static_cast<int32>(priorities[a].GetPass()) : -1, dataClass.Get());
+			}
+		}
+		PtsLog("%s", out.c_str());
 	}
 }
 
@@ -330,6 +415,11 @@ bool16 PtsComposer::Recompose(IParagraphComposer::RecomposeHelper* helper)
 		bool16 worldReady = kFalse;
 		const bool16 canCompose = PtsCanCompose(helper->GetComposeScanner(), helper->GetParagraphStart(), helper->GetParagraphStart() + helper->GetParagraphSpan(),
 												helper->GetIsVertical(), &worldReady);
+		if (PtsLogFlag(kListProbeFlag))
+		{
+			ListParagraph(helper->GetComposeScanner(), helper->GetParagraphStart(),
+						  !probe && canCompose ? "Recompose by PTS" : "Recompose by Adobe", kTrue);
+		}
 		if (!probe && canCompose)
 		{
 			PtsLineBreaker lineBreaker;
@@ -402,12 +492,25 @@ bool16 PtsComposer::RebuildLineToFit(IParagraphComposer::RebuildHelper* helper)
 		bool16 worldReady = kFalse;
 		const bool16 canCompose = PtsCanCompose(helper->GetComposeScanner(), helper->GetParagraphStart(), helper->GetParagraphStart() + helper->GetParagraphSpan(),
 												helper->GetIsVertical(), &worldReady);
+		// A list paragraph's line, logged once rebuilt (PTS-list-probe).
+		const bool16 listProbe = PtsLogFlag(kListProbeFlag) &&
+								 ListParagraph(helper->GetComposeScanner(), helper->GetParagraphStart(), "", kFalse);
+		const auto logList = [&](const char* by)
+		{
+			if (listProbe && result)
+			{
+				LogWaxLine(by, helper->GetWaxLine(), helper->GetParagraphStart(),
+						   helper->GetParagraphStart() + helper->GetParagraphSpan());
+				LogListLine(helper->GetWaxLine());
+			}
+		};
 		if (!probe && canCompose)
 		{
 			PtsLineFitter lineFitter;
 			result = lineFitter.RebuildLineToFit(helper);
 			if (result)
 			{
+				logList("List probe, line rebuilt by PTS");
 				break;
 			}
 			PtsLog("RebuildLineToFit at %d failed: Adobe Paragraph Composer\n", helper->GetTextIndex());
@@ -420,6 +523,7 @@ bool16 PtsComposer::RebuildLineToFit(IParagraphComposer::RebuildHelper* helper)
 		}
 
 		result = adobeComposer->RebuildLineToFit(helper);
+		logList("List probe, line rebuilt by Adobe");
 		if (probe && result && worldReady)
 		{
 			PtsLogWaxRuns(helper->GetWaxLine()); // only for test S1's paragraphs
