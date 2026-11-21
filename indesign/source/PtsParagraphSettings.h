@@ -132,6 +132,10 @@ struct PtsParagraphSettings
 		end from paragraphStart, the size and the leading in points. Empty
 		unless a modifier has StyleRuns. */
 	std::vector<PtsStyleRun> restyled;
+	/** Each character's No Break as its modifiers left it (StyleRuns), by
+		text index from paragraphStart. Empty unless a modifier has
+		StyleRuns: the text's own then holds (PtsRun::GetNoBreak). */
+	std::vector<bool> noBreak;
 	/** Its bidi levels, by text index from paragraphStart (PtsResolveLevels),
 		if it is right to left or has right-to-left text; levels empty if
 		not. Its lines read on the page in their order (PtsVisualOrder). */

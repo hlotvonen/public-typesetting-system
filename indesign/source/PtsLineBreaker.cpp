@@ -345,7 +345,7 @@ namespace
 				spaceWidth += item.width;
 				continue;
 			}
-			if (i > from && PtsIsBreakingSpace(text.GetItem(i - 1).character))
+			if (i > from && PtsIsBreakingSpace(text.GetItem(i - 1).character) && !PtsNoBreakAt(text, i))
 			{
 				breakEnd = i;
 			}
@@ -489,6 +489,8 @@ namespace
 		ends.insert(ends.end(), inside.begin(), inside.end());
 		std::sort(ends.begin(), ends.end());
 		ends.erase(std::unique(ends.begin(), ends.end()), ends.end());
+		// None between two characters of No Break text.
+		ends.erase(std::remove_if(ends.begin(), ends.end(), [&text](int32 end) { return PtsNoBreakAt(text, end); }), ends.end());
 		if (ends.empty())
 		{
 			return from;
@@ -1104,6 +1106,9 @@ bool16 PtsLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 	}
 	std::sort(candidates.begin(), candidates.end());
 	candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
+	// None between two characters of No Break text.
+	candidates.erase(std::remove_if(candidates.begin(), candidates.end(), [&text](int32 end) { return PtsNoBreakAt(text, end); }),
+					 candidates.end());
 	std::vector<PMReal> hyphenWidth(count + 1, 0.0);
 	for (int32 end : hyphenEnds)
 	{

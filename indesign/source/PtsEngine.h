@@ -161,6 +161,9 @@ struct PtsStyleRun
 	/** In points, unless autoLeading; 0 and not auto for the text's own. */
 	double leading = 0.0;
 	bool autoLeading = false;
+	/** No Break (InDesign's), or as a modifier set it: no break between two
+		of its characters (engine.js's run.noBreak). */
+	bool noBreak = false;
 };
 
 /** A paragraph's bidi levels (UAX #9), by its text's UTF-16 index: what the

@@ -406,7 +406,7 @@ namespace
 	class Restyles
 	{
 	public:
-		bool Find(const std::string& key, std::vector<PtsStyleRun>& restyled)
+		bool Find(const std::string& key, std::vector<PtsStyleRun>& restyled, std::vector<bool>& noBreak)
 		{
 			std::lock_guard<std::mutex> lock(fMutex);
 			const std::map<std::string, Entry>::const_iterator found = fEntries.find(key);
@@ -415,17 +415,19 @@ namespace
 				return false;
 			}
 			restyled = found->second.restyled;
+			noBreak = found->second.noBreak;
 			return true;
 		}
 
-		void Add(const std::string& key, const std::vector<PtsStyleRun>& restyled, const PtsModifierStack& stack)
+		void Add(const std::string& key, const std::vector<PtsStyleRun>& restyled, const std::vector<bool>& noBreak,
+				 const PtsModifierStack& stack)
 		{
 			std::lock_guard<std::mutex> lock(fMutex);
 			if (fEntries.size() >= 256)
 			{
 				fEntries.clear();
 			}
-			fEntries[key] = Entry{restyled, stack};
+			fEntries[key] = Entry{restyled, noBreak, stack};
 		}
 
 		void Clear()
@@ -438,6 +440,7 @@ namespace
 		struct Entry
 		{
 			std::vector<PtsStyleRun> restyled;
+			std::vector<bool> noBreak;
 			PtsModifierStack stack;
 		};
 		std::map<std::string, Entry> fEntries;
@@ -638,7 +641,8 @@ namespace
 		}
 		for (const PtsStyleRun& run : given)
 		{
-			key << "|" << run.start << " " << run.end << " " << run.fontSize << " " << run.leading << " " << run.autoLeading;
+			key << "|" << run.start << " " << run.end << " " << run.fontSize << " " << run.leading << " " << run.autoLeading << " "
+				<< run.noBreak;
 		}
 		key << "|" << settings.state << "|" << settings.frame.x << " " << settings.frame.y << " " << settings.frame.width << " "
 			<< settings.frame.height << "|" << settings.style.indents.left << " " << settings.style.indents.right << " "
@@ -930,6 +934,7 @@ void PtsHyphenate(IComposeScanner* composeScanner, const PtsTextServices& servic
 void PtsRestyle(IComposeScanner* composeScanner, PtsParagraphSettings& settings)
 {
 	settings.restyled.clear();
+	settings.noBreak.clear();
 	if (composeScanner == nil || settings.text.empty() || !PtsHasStyleRuns(settings.stack))
 	{
 		return;
@@ -957,6 +962,8 @@ void PtsRestyle(IComposeScanner* composeScanner, PtsParagraphSettings& settings)
 		run.fontSize = ::ToDouble(drawingStyle->GetPointSize());
 		run.leading = ::ToDouble(drawingStyle->GetLeading());
 		run.autoLeading = drawingStyle->UseAutoLeading();
+		InterfacePtr<ICompositionStyle> compositionStyle(drawingStyle, UseDefaultIID());
+		run.noBreak = compositionStyle != nil && compositionStyle->GetNoBreak();
 		given.push_back(run);
 		autoFactors.push_back(AutoFactorOf(drawingStyle));
 		drawingStyle->Release();
@@ -964,12 +971,22 @@ void PtsRestyle(IComposeScanner* composeScanner, PtsParagraphSettings& settings)
 	}
 
 	const std::string key = RestyleKey(settings, given);
-	if (GetRestyles().Find(key, settings.restyled))
+	if (GetRestyles().Find(key, settings.restyled, settings.noBreak))
 	{
 		return;
 	}
 	PtsLineContext ctx = PtsContextOf(settings, PtsLineStart(), PtsSpan());
 	const std::vector<PtsStyleRun> runs = PtsRestyleRuns(settings.stack, given, length, ctx);
+
+	// Each character's No Break, as the modifiers left it.
+	std::vector<bool> noBreak(length, false);
+	for (const PtsStyleRun& run : runs)
+	{
+		for (int k = std::max(run.start, 0); k < std::min(run.end, length); k++)
+		{
+			noBreak[k] = run.noBreak;
+		}
+	}
 
 	// Where the runs differ from the text's own, with "auto" in points.
 	size_t g = 0;
@@ -1003,7 +1020,8 @@ void PtsRestyle(IComposeScanner* composeScanner, PtsParagraphSettings& settings)
 			k = piece.end;
 		}
 	}
-	GetRestyles().Add(key, settings.restyled, settings.stack);
+	settings.noBreak = noBreak;
+	GetRestyles().Add(key, settings.restyled, settings.noBreak, settings.stack);
 	PtsLog("Restyled the paragraph at %d: %d runs resized\n", settings.paragraphStart, static_cast<int>(settings.restyled.size()));
 }
 

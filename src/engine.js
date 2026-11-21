@@ -371,18 +371,22 @@ export function compose(story, frame, options) {
       givenRuns = coverRuns(paragraph.text, hook(givenRuns.map((run) => ({ ...run })), indexed({ ...base }), params) ?? givenRuns, style);
     });
     const runs = givenRuns.map(resolveRun);
+    // The runs as shaped: neighbors that differ only in No Break are one, so
+    // it doesn't change how the text is kerned or ligated.
+    const shapedGiven = shapingRuns(givenRuns);
+    const shaped = shapedGiven.map(resolveRun);
     // The items, from the cache if what shaping reads is as it was: the text
     // and its levels, the runs, and the style's language, width axis and
     // font, and the anchored objects. Items aren't changed after shaping.
     const shapeKey = [
       textKey, cache.id(shape), style.language, JSON.stringify(style.widthAxis), cache.id(style.font),
-      runs.map((run, r) => `${run.start},${run.end},${cache.id(run.font)},${run.fontSize},${run.leading},${givenRuns[r].leading},${run.features.join(" ")},${JSON.stringify(run.variations)}`).join(";"),
+      shaped.map((run, r) => `${run.start},${run.end},${cache.id(run.font)},${run.fontSize},${run.leading},${shapedGiven[r].leading},${run.features.join(" ")},${JSON.stringify(run.variations)}`).join(";"),
       JSON.stringify(paragraph.objects ?? []),
     ].join("|");
     const items = cache.remember(`items|${shapeKey}`, () => markAki(
-      joinSyllables(shapeRuns(paragraph, info, runs, style, shape, givenRuns), paragraph.text), paragraph.text, shape, style.language,
+      joinSyllables(shapeRuns(paragraph, info, shaped, style, shape, shapedGiven), paragraph.text), paragraph.text, shape, style.language,
     ));
-    const spaceWidth = spaceWidthsOf(usesLetterSpacing(style), runs, shapeText);
+    const spaceWidth = spaceWidthsOf(usesLetterSpacing(style), shaped, shapeText);
     // Its tab stops, from the frame's edge (the mirrored frame's, right to
     // left), in order, and a left stop at the left indent (the start side's),
     // as InDesign has, for a hanging first line; past them, left stops every
@@ -421,7 +425,8 @@ export function compose(story, frame, options) {
     };
     // Kashida points, even with the paragraph's kashida off, as a modifier
     // may turn it on (the Kashida modifier).
-    const breaksKey = `${shapeKey}|${cache.id(hyphenate)}|${JSON.stringify(style.hyphenation)}|${cache.id(lineBreaks)}|${style.lineBreak}`;
+    const noBreakKey = runs.filter((run) => run.noBreak).map((run) => `${run.start}-${run.end}`).join(",");
+    const breaksKey = `${shapeKey}|${cache.id(hyphenate)}|${JSON.stringify(style.hyphenation)}|${cache.id(lineBreaks)}|${style.lineBreak}|${noBreakKey}`;
     const { candidates: breaks, insideBreaks, lastResort, kashidaAt, gapAt: textGaps } = cache.remember(`breaks|${breaksKey}`, () => {
       const breaks = breakCandidates(paragraph, items, runs, info.scripts, style, shapeText, hyphenate, lineBreaks);
       return {
@@ -2002,9 +2007,9 @@ export function runsOf(paragraph, style) {
 }
 
 // Runs covering text in order, each with its font, size and leading ("auto"
-// left as it is): the style fills in what a run leaves out and the text
-// between runs. Overlapping runs are cut back, later ones winning; an empty
-// paragraph has one empty run.
+// left as it is), and noBreak if it has it: the style fills in what a run
+// leaves out and the text between runs. Overlapping runs are cut back, later
+// ones winning; an empty paragraph has one empty run.
 function coverRuns(text, given = [], style) {
   const attributes = (run = {}) => ({
     font: run.font ?? style.font,
@@ -2012,6 +2017,7 @@ function coverRuns(text, given = [], style) {
     leading: run.leading ?? style.leading,
     features: featureList([...(style.features ?? []), ...(run.features ?? [])]),
     variations: variationsOf(run.variations),
+    ...(run.noBreak ? { noBreak: true } : {}),
   });
   // Each character's run, by its index in given; -1 for the style.
   const owner = new Array(text.length).fill(-1);
@@ -2025,13 +2031,29 @@ function coverRuns(text, given = [], style) {
     while (end < text.length && owner[end] === owner[k]) end++;
     const run = { start: k, end, ...attributes(given[owner[k]]) };
     const last = runs[runs.length - 1];
-    if (last && last.font === run.font && last.fontSize === run.fontSize && last.leading === run.leading
-      && last.features.join() === run.features.join() && JSON.stringify(last.variations) === JSON.stringify(run.variations)) last.end = end;
+    if (last && sameShaping(last, run) && Boolean(last.noBreak) === Boolean(run.noBreak)) last.end = end;
     else runs.push(run);
     k = end;
   }
   if (runs.length === 0) runs.push({ start: 0, end: 0, ...attributes() });
   return runs;
+}
+
+// Whether two runs are shaped alike: all but noBreak the same.
+function sameShaping(a, b) {
+  return a.font === b.font && a.fontSize === b.fontSize && a.leading === b.leading
+    && a.features.join() === b.features.join() && JSON.stringify(a.variations) === JSON.stringify(b.variations);
+}
+
+// Runs as they're shaped: neighbors shaped alike are one, without noBreak.
+function shapingRuns(runs) {
+  const out = [];
+  for (const { noBreak, ...run } of runs) {
+    const last = out[out.length - 1];
+    if (last && last.end === run.start && sameShaping(last, run)) last.end = run.end;
+    else out.push({ ...run });
+  }
+  return out;
 }
 
 // OpenType features as HarfBuzz writes them ("smcp", "-kern", "salt=2"),
@@ -2455,8 +2477,22 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
     }
   }
 
+  // No break between two characters of No Break text (InDesign's), but at
+  // a forced line break.
+  const bound = noBreakBetween(text, runs);
+  const allowed = (c) => !bound || c.kind === "line-end" || !bound(c.char);
   candidates.push({ end: items.length, kind: "end", char: text.length, penalty: 0, pre: [] });
-  return { candidates: candidates.sort((a, b) => a.end - b.end), inside };
+  return { candidates: candidates.filter(allowed).sort((a, b) => a.end - b.end), inside: inside.filter(allowed) };
+}
+
+// For text with No Break runs: whether a break at k, between text[k - 1] and
+// text[k], has No Break text on both sides, so may not be taken. Null
+// without any.
+function noBreakBetween(text, runs) {
+  if (!runs.some((run) => run.noBreak)) return null;
+  const held = new Uint8Array(text.length);
+  for (const run of runs) if (run.noBreak) held.fill(1, run.start, run.end);
+  return (k) => k > 0 && k < text.length && held[k - 1] === 1 && held[k] === 1;
 }
 
 const SOFT_HYPHEN = "\u00AD";

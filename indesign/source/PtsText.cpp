@@ -282,7 +282,8 @@ PtsRun::PtsRun(IDrawingStyle* drawingStyle, const PtsStyleRun* restyled)
   fCapHeight(0.0),
   fXHeight(0.0),
   fSpaceGlyph(kInvalidGlyphID),
-  fSpaceWidth(0.0)
+  fSpaceWidth(0.0),
+  fNoBreak(kFalse)
 {
 	do
 	{
@@ -297,6 +298,8 @@ PtsRun::PtsRun(IDrawingStyle* drawingStyle, const PtsStyleRun* restyled)
 		}
 		fPointSize = fDrawingStyle->GetPointSize();
 		fLeading = fDrawingStyle->GetLeading();
+		InterfacePtr<ICompositionStyle> compositionStyle(fDrawingStyle, UseDefaultIID());
+		fNoBreak = compositionStyle != nil && compositionStyle->GetNoBreak();
 		if (restyled != nullptr && restyled->fontSize > 0.0 && fPointSize > 0.0)
 		{
 			fScale = restyled->fontSize / fPointSize;
@@ -1123,6 +1126,29 @@ bool16 PtsTabBreakAt(const PtsText& text, int32 end)
 	}
 	const uint32 next = text.GetItem(end).character;
 	return !PtsIsTrailingSpace(next) && next != kTextChar_Tab;
+}
+
+/*
+*/
+bool16 PtsNoBreakAt(const PtsText& text, int32 end)
+{
+	if (end < 1 || end >= text.Count())
+	{
+		return kFalse;
+	}
+	return !PtsIsLineEnd(text.GetItem(end - 1).character) && text.IsNoBreak(end - 1) && text.IsNoBreak(end);
+}
+
+/*
+*/
+bool16 PtsText::IsNoBreak(int32 i) const
+{
+	if (fSettings != nullptr && !fSettings->noBreak.empty())
+	{
+		const TextIndex k = fStart + i - fSettings->paragraphStart;
+		return k >= 0 && k < static_cast<TextIndex>(fSettings->noBreak.size()) && fSettings->noBreak[k];
+	}
+	return fRuns[fItems[i].run]->GetNoBreak();
 }
 
 /*

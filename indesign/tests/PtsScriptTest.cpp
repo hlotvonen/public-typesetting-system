@@ -543,6 +543,36 @@ int main(int argc, char** argv)
 		Ok(cascaded == "0-2 20 auto, 2-3 10 12, 3-5 15 auto, 5-6 10 12, 6-8 11.25 auto, 8-11 10 12", cascaded);
 	});
 
+	Test("styleRuns: a run's No Break goes to the script and back", []
+	{
+		// keep: returns the runs as given; bind: No Break on 3 to 5 only.
+		const std::string user = Folder({
+			{"keep.js", "export default { id: \"keep\", name: \"Keep\", styleRuns(runs) { return runs; } };\n"},
+			{"bind.js", "export default { id: \"bind\", name: \"Bind\", styleRuns(runs) {\n"
+						"  return [{ start: 0, end: 3, fontSize: runs[0].fontSize, leading: runs[0].leading },\n"
+						"          { start: 3, end: 5, fontSize: runs[0].fontSize, leading: runs[0].leading, noBreak: true }];\n"
+						"} };\n"},
+		});
+		std::string loadError;
+		const std::shared_ptr<PtsScriptHost> host = PtsScriptHost::Load(directory, user, nullptr, loadError);
+		Ok(host != nullptr, "load: " + loadError);
+		if (host == nullptr) return;
+		const std::u16string text = u"aa bb";
+		PtsLineContext ctx;
+		ctx.text = &text;
+		PtsStyleRun given;
+		given.end = 5;
+		given.fontSize = 10;
+		given.leading = 12;
+		given.noBreak = true;
+		const std::vector<PtsStyleRun> kept = PtsRestyleRuns(Scripted(host, {"keep"}), {given}, 5, ctx);
+		Ok(kept.size() == 1 && kept[0].noBreak, "the text's No Break kept");
+		given.noBreak = false;
+		const std::vector<PtsStyleRun> bound = PtsRestyleRuns(Scripted(host, {"bind"}), {given}, 5, ctx);
+		Ok(bound.size() == 2 && !bound[0].noBreak && bound[1].start == 3 && bound[1].noBreak && bound[1].fontSize == 10,
+		   "No Break set on 3 to 5");
+	});
+
 	Test("run in: onto the previous paragraph's last line, after its mark", []
 	{
 		// Not in InDesign's list, but its hooks work, from a

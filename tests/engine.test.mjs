@@ -1144,6 +1144,40 @@ test("runs: the style fills in what runs leave out, later runs win", () => {
   assert.deepEqual(runsOf({ text: "" }, style).map(({ start, end }) => [start, end]), [[0, 0]]);
 });
 
+test("No Break: no line breaks between two characters of No Break text", () => {
+  const text = "aaaa bbbb cccc";
+  const lines = (runs, more = {}) => setRuns(text, runs, { width: 90, ...more }).map((l) => lineText(text, l));
+  assert.deepEqual(lines([]), ["aaaa bbbb", "cccc"]);
+  // "bbbb cccc" held together; the break before it is allowed, its space isn't No Break.
+  assert.deepEqual(lines([{ start: 5, end: 14, noBreak: true }]), ["aaaa", "bbbb cccc"]);
+  // No Break on the words but not the space between them: it may break there.
+  assert.deepEqual(lines([{ start: 5, end: 9, noBreak: true }, { start: 10, end: 14, noBreak: true }]), ["aaaa bbbb", "cccc"]);
+  // A forced line break inside No Break text still breaks.
+  const forced = "aa\u2028bb";
+  assert.deepEqual(setRuns(forced, [{ start: 0, end: 5, noBreak: true }]).map((l) => lineText(forced, l)), ["aa", "bb"]);
+  // With the paragraph composer too.
+  assert.deepEqual(lines([{ start: 5, end: 14, noBreak: true }], { composer: "paragraph" }), ["aaaa", "bbbb cccc"]);
+});
+
+test("No Break: no hyphenation inside No Break text, and shaping unchanged", () => {
+  const text = "aaaa bbbbbbbbbb";
+  const hyphenate = () => [10];
+  const set = (runs) => setRuns(text, runs, { hyphenate, hyphenation: { enabled: true } }).map((l) => lineText(text, l));
+  assert.deepEqual(set([]), ["aaaa bbbbb-", "bbbbb"]);
+  assert.deepEqual(set([{ start: 5, end: 15, noBreak: true }]), ["aaaa", "bbbbbbbbbb"]);
+  // A No Break edge inside a word doesn't split it for the shaper.
+  const asked = (runs) => {
+    const texts = [];
+    const shape = (input) => {
+      texts.push(JSON.stringify(input.text));
+      return sized(input);
+    };
+    compose({ paragraphs: [{ text, runs, style: { font, fontSize: 10, leading: 12 } }] }, createFrame(0, 0, 100, 1000), { shape, modifiers: registry });
+    return texts;
+  };
+  assert.deepEqual(asked([{ start: 7, end: 15, noBreak: true }]), asked([]));
+});
+
 test("auto leading is 120% of the run's size", () => {
   const lines = setRuns("aa BB", [big(3, 5, { leading: "auto" })]);
   near(lines[0].leading, 24);

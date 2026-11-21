@@ -1649,6 +1649,10 @@ namespace
 				{
 					SetNumber(context, run, "leading", runs[n].leading);
 				}
+				if (runs[n].noBreak)
+				{
+					SetProperty(context, run, "noBreak", JS_NewBool(context, true));
+				}
 				JS_SetPropertyUint32(context, given.Get(), static_cast<uint32_t>(n), run);
 			}
 			Value result(context, fState->Call(fObject, fID, "styleRuns", given.Get(), ctx, fParams));
@@ -1656,7 +1660,7 @@ namespace
 			{
 				return false; // returning nothing keeps them
 			}
-			// Only size and leading for now: anything else a run has is ignored.
+			// Size, leading and No Break: anything else a run has is ignored.
 			std::vector<PtsStyleRun> restyled;
 			const int count = LengthOf(context, result.Get());
 			for (int n = 0; n < count; n++)
@@ -1679,6 +1683,7 @@ namespace
 				{
 					run.leading = std::max(NumberOf(context, object.Get(), "leading", 0.0), 0.0);
 				}
+				run.noBreak = BoolOf(context, object.Get(), "noBreak");
 				restyled.push_back(run);
 			}
 			runs = restyled;

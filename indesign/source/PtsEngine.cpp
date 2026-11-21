@@ -1615,7 +1615,7 @@ std::vector<PtsStyleRun> PtsRestyleRuns(const PtsModifierStack& stack, const std
 		{
 			const PtsStyleRun& c = characters[k];
 			if (!runs.empty() && runs.back().fontSize == c.fontSize && runs.back().leading == c.leading &&
-				runs.back().autoLeading == c.autoLeading)
+				runs.back().autoLeading == c.autoLeading && runs.back().noBreak == c.noBreak)
 			{
 				runs.back().end = k + 1;
 				continue;
@@ -1645,6 +1645,7 @@ std::vector<PtsStyleRun> PtsRestyleRuns(const PtsModifierStack& stack, const std
 				const bool keepsLeading = run.leading <= 0.0 && !run.autoLeading;
 				c.leading = keepsLeading ? before.leading : run.leading;
 				c.autoLeading = keepsLeading ? before.autoLeading : run.autoLeading;
+				c.noBreak = run.noBreak; // as the runs say, as engine.js's: left out is off
 			}
 		}
 		characters = next;

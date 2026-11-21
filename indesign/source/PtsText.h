@@ -68,6 +68,8 @@ public:
 
 	Text::GlyphID GetSpaceGlyph() const { return fSpaceGlyph; }
 	PMReal GetSpaceWidth() const { return fSpaceWidth; }
+	/** kTrue if its text is No Break (ICompositionStyle::GetNoBreak). */
+	bool16 GetNoBreak() const { return fNoBreak; }
 
 private:
 	PtsRun(const PtsRun&);
@@ -83,6 +85,7 @@ private:
 	PMReal fXHeight;
 	Text::GlyphID fSpaceGlyph;
 	PMReal fSpaceWidth;
+	bool16 fNoBreak;
 };
 
 /** A glyph HarfBuzz shaped (PtsShaper): its advance and its offsets, y up. */
@@ -190,6 +193,9 @@ public:
 	const PtsItem& GetItem(int32 i) const { return fItems[i]; }
 	PtsItem& GetItem(int32 i) { return fItems[i]; }
 	const PtsRun& GetRun(int32 i) const { return *fRuns[i]; }
+	/** kTrue if item i is No Break text: as the paragraph's modifiers left
+		it (PtsParagraphSettings::noBreak), or the text's own. */
+	bool16 IsNoBreak(int32 i) const;
 
 private:
 	PtsText(const PtsText&);
@@ -312,6 +318,13 @@ bool16 PtsDashAt(const PtsText& text, int32 end);
 	line, so it has no width (PtsSetTabs).
 */
 bool16 PtsTabBreakAt(const PtsText& text, int32 end);
+
+/** Whether a line may not end with item end - 1: it and item end are both
+	No Break text (InDesign's attribute, or a modifier's), and it isn't a
+	line end. A break
+	inside a word as a last resort still may. engine.js's noBreakBetween.
+*/
+bool16 PtsNoBreakAt(const PtsText& text, int32 end);
 
 /** The line start after a line set as evaluation, from the one before:
 	the next line's index, line state and hyphenated lines in a row. */
