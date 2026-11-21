@@ -342,6 +342,42 @@ namespace
 		return kTrue;
 	}
 
+	/** Adds a footnote reference's run at x: its number's glyphs, in the
+		reference's style, all mapped to the reference, as a tab's leader glyphs
+		are to the tab; their advances scaled to the item's width as set.
+		@return kFalse if the run could not be made. */
+	bool16 AddFootnoteRun(IWaxCollection* waxCollection, const PtsText& text, int32 at, const PMReal& x)
+	{
+		InterfacePtr<IWaxRun> waxRun(CreateTextRun(text, at, x, 1.0));
+		InterfacePtr<IWaxGlyphs> waxGlyphs(waxRun, IID_IWAXGLYPHS);
+		if (waxGlyphs == nil)
+		{
+			return kFalse;
+		}
+		const PtsItem& item = text.GetItem(at);
+		PMReal natural = 0.0;
+		for (const std::pair<Text::GlyphID, PMReal>& glyph : item.footnote)
+		{
+			natural += glyph.second;
+		}
+		const PMReal scale = natural > 0.0 ? item.width / natural : PMReal(1.0);
+		const int32 count = static_cast<int32>(item.footnote.size());
+		if (count > 1)
+		{
+			waxGlyphs->AddMappingWidth(item.width);
+		}
+		for (const std::pair<Text::GlyphID, PMReal>& glyph : item.footnote)
+		{
+			waxGlyphs->AddGlyph(glyph.first, ::ToFloat(glyph.second * scale));
+		}
+		if (count > 1)
+		{
+			waxGlyphs->AddMappingRange(0, 0, count);
+		}
+		waxCollection->AddRun(waxRun);
+		return kTrue;
+	}
+
 	/** Adds a run for items from to end, which share a drawing style, at x.
 		@param testScale IN not 1 to draw the run for test T2, at that scale.
 		@param hyphen IN if not null, the hyphen a line ending at item from
@@ -519,10 +555,20 @@ namespace
 				from++;
 				continue;
 			}
+			if (text.GetItem(from).IsFootnote())
+			{
+				if (!AddFootnoteRun(waxCollection, text, from, x))
+				{
+					return kFalse;
+				}
+				x += text.GetItem(from).width;
+				from++;
+				continue;
+			}
 			const PMReal testScale = from < testEnd ? kTestRunScale : PMReal(1.0);
 			int32 end = from;
 			PMReal width = 0.0;
-			while (end < last && !text.GetItem(end).IsInline() && text.GetItem(end).leader.empty() &&
+			while (end < last && !text.GetItem(end).IsInline() && text.GetItem(end).leader.empty() && !text.GetItem(end).IsFootnote() &&
 				   text.GetItem(end).run == text.GetItem(from).run &&
 				   (end < testEnd) == (from < testEnd) && SameScale(text.GetItem(end), text.GetItem(from)) &&
 				   text.GetItem(end).shift == text.GetItem(from).shift)

@@ -29,6 +29,13 @@ The SDK doesn't say who draws a list paragraph's bullet or number. It's an adorn
 - **Why PTS can't do it:** `kBNTextAdornmentDataBoss` has no public interface to fill in. A paragraph's number (its place in the list, its level, lists continuing across stories) and the marker's format aren't public either: the numbered-list interfaces in BNCoreID.h have no headers. Only turning a number into text is public: the numbering style `IBNDrawingStyle::GetNumberingStyle` gives is a service boss with `INumberConverter::NumberToString`. The SDK's sample composers don't do lists.
 - **PTS:** a paragraph with bullets or numbering goes to the Adobe Paragraph Composer, or the World-Ready one if its text needs that (`PtsCanCompose`), so its modifiers don't apply. Untried: letting Adobe's composer set the first line and copying its marker adornments and first-run x onto PTS's line with `IWaxRun::GetAdornments` and `AddAdornment`, all public calls (probe L2, docs/plans/plan-parity.md).
 
+### Footnotes are laid out for any composer's lines
+
+The SDK doesn't say what a paragraph composer must do for a footnote reference (U+0004, a `kFootnoteReferenceBoss` owned item), only that committing a line to a parcel "will resolve pending composing, such as footnotes" (`IParagraphComposer::Tiler::GetParcelTileableContentBottom`). Little, it turns out. The Adobe Paragraph Composer draws the number as ordinary text, its glyph standing for the character, in the reference's style (superscript is a Position override Footnote Options put on the character), and marks the line `IWaxLine::SetHasOwnedItem`. InDesign does the rest: it lays out the footnote at the column's bottom and keeps the text above it.
+
+- **Found** (Nov 21, 2026) with the footnote probe (`PTS-footnote-probe`, README) on Adobe's lines, then by PTS setting footnote paragraphs the same way behind a switch: the footnotes came out right, and the cursor moved across the references as usual.
+- **PTS:** the number from `ICompositionUtils::GetCalculatedTextString`, in a run of its own (`PtsText`, `PtsLineFitter`), and the mark on each line holding one (`PtsLineBreaker`). The run's drawing style gives a superscript's size and shift, so nothing reads the Position attribute.
+
 ### Nested styles only while asked for
 
 The compose scanner applies nested styles (Drop Caps and Nested Styles, the Drop Cap's character style) only between `IComposeScanner::StartComposingNestedStyles` and `StopComposingNestedStyles`, which are undocumented. The drop caps on the branch `drop-caps` call them around composing and rebuilding; main doesn't, so nested styles don't apply to PTS's paragraphs.

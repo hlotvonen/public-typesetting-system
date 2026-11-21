@@ -583,6 +583,22 @@ namespace
 		at = PtsNextLineStart(settings.stack, evaluation, at, PtsHyphenAt(text, end, settings));
 	}
 
+	/** Marks a wax line about to be applied at the helper's starting index,
+		span characters long, as holding an owned item if a footnote reference
+		is among them, as the Adobe Paragraph Composer's lines are (probe F1). */
+	void MarkFootnotes(const IParagraphComposer::RecomposeHelper* helper, IWaxLine* waxLine, int32 span)
+	{
+		const TextIndex from = helper->GetStartingTextIndex();
+		for (OwnedItemDataList::const_iterator item = helper->GetOwnedItemBeginIter(); item != helper->GetOwnedItemEndIter(); ++item)
+		{
+			if (item->fClassID == kFootnoteReferenceBoss && from <= item->fAt && item->fAt < from + span)
+			{
+				waxLine->SetHasOwnedItem(kTrue);
+				return;
+			}
+		}
+	}
+
 	/** Creates a wax line with the row's tiles and their text spans, at the tiler's position. */
 	IWaxLine* CreateWaxLine(const Row& row, const LineMetrics& metrics)
 	{
@@ -964,6 +980,7 @@ bool16 PtsLineBreaker::Recompose(IParagraphComposer::RecomposeHelper* helper)
 		}
 		// The helper moves on to the next paragraph with the paragraph's last line.
 		const TextIndex paragraphStart = helper->GetParagraphStart();
+		MarkFootnotes(helper, waxLine, span + shared);
 		helper->ApplyComposedLine(waxLine, span + shared);
 		applied = kTrue;
 		if (start.start + span >= start.paragraphEnd)
@@ -1297,6 +1314,7 @@ bool16 PtsLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 		{
 			break;
 		}
+		MarkFootnotes(helper, waxLine, span);
 		helper->ApplyComposedLine(waxLine, span);
 		applied = kTrue;
 	}

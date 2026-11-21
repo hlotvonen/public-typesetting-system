@@ -161,7 +161,14 @@ struct PtsItem
 		tab's start, at the run's size. Empty otherwise. */
 	std::vector<std::pair<Text::GlyphID, double>> leader;
 
+	/** For a footnote reference (kTextChar_FootnoteMarker): its number's glyphs,
+		as InDesign calculates it, and their advances; glyph is the first, width
+		their sum. Drawn in a run of its own, all mapped to the character.
+		Empty otherwise, or if there was no number. */
+	std::vector<std::pair<Text::GlyphID, PMReal>> footnote;
+
 	bool16 IsInline() const { return inlineRef.GetDataBase() != nil; }
+	bool16 IsFootnote() const { return !footnote.empty(); }
 };
 
 /** A range of a paragraph's text as items, one per character, so item i is
@@ -360,7 +367,8 @@ PtsSpan PtsSpanOf(const PMReal& x, const PMReal& width);
 		kTrue when PTS can set it but it has Hebrew or Arabic or is right
 		to left: the composer to fall back on, or to probe with.
 	@return kTrue if PTS can set the paragraph: not if it is vertical, has
-		bullets or numbering, or has a character PTS can't set.
+		bullets or numbering, has a footnote reference and is right to left
+		or has Hebrew or Arabic, or has a character PTS can't set.
 */
 bool16 PtsCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex end, bool16 isVertical,
 					 bool16* worldReady = nullptr);

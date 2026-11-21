@@ -233,6 +233,38 @@ namespace
 			IsDirectionalControl(character);
 	}
 
+	/** Reads a footnote reference as an item: its number, as InDesign
+		calculates it (ICompositionUtils::GetCalculatedTextString), in the
+		reference's run. With no number, an invisible space.
+	*/
+	void ReadFootnote(IComposeScanner* composeScanner, TextIndex index, const PtsRun& run, PtsItem& item)
+	{
+		item.glyph = run.GetSpaceGlyph();
+		item.width = 0.0;
+		InterfacePtr<ITextModel> textModel(composeScanner, UseDefaultIID());
+		WideString number;
+		if (textModel == nil ||
+			Utils<ICompositionUtils>()->GetCalculatedTextString(textModel, index, UTF32TextChar(kTextChar_FootnoteMarker),
+																run.GetDrawingStyle(), &number) != kSuccess)
+		{
+			PtsLog("Footnote at %d: no number\n", index);
+			return;
+		}
+		PMReal width = 0.0;
+		for (int32 k = 0; k < number.CharCount(); k++)
+		{
+			const Text::GlyphID glyph = run.GetFontInstance()->GetGlyphID(number[k]);
+			const PMReal advance = run.GetGlyphWidth(glyph);
+			item.footnote.emplace_back(glyph, advance);
+			width += advance;
+		}
+		if (!item.footnote.empty())
+		{
+			item.glyph = item.footnote.front().first;
+			item.width = width;
+		}
+	}
+
 	/** Characters only the World-Ready Composer sets: directional controls,
 		and any letter or mark outside the Latin ranges IsSupportedCharacter
 		has. */
@@ -504,6 +536,22 @@ bool16 PtsText::Read(IComposeScanner* composeScanner, const PtsTextServices& ser
 					item.glyph = run.GetSpaceGlyph(); // no object there: an invisible space
 					item.width = 0.0;
 				}
+				fItems.push_back(item);
+				unshapedWidth += item.width;
+				first = this->Count();
+				continue;
+			}
+			if (character == kTextChar_FootnoteMarker)
+			{
+				// A footnote reference: its number, shaped and kerned on its
+				// own, as an anchored object is. InDesign lays out the
+				// footnote itself (plan-parity.md, probes F1 and F2).
+				if (this->Count() > first)
+				{
+					this->ShapeRun(composeScanner, services, first);
+					this->KernAcrossRuns(services, composeScanner, first);
+				}
+				ReadFootnote(composeScanner, index + i, run, item);
 				fItems.push_back(item);
 				unshapedWidth += item.width;
 				first = this->Count();
@@ -977,6 +1025,7 @@ void PtsText::KernAcrossRuns(const PtsTextServices& services, IComposeScanner* c
 		before--;
 	}
 	if (before < 0 || first >= this->Count() || fItems[before].IsInline() || fItems[first].IsInline() ||
+		fItems[before].IsFootnote() || fItems[first].IsFootnote() ||
 		!fItems[before].glyphs.empty() || !fItems[first].glyphs.empty())
 	{
 		return;
@@ -1432,6 +1481,9 @@ bool16 PtsCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex
 		}
 		return kFalse;
 	}
+	// Footnote references, in left-to-right paragraphs of unshaped text.
+	bool16 hasFootnote = kFalse;
+	bool16 shaped = kFalse;
 	TextIndex index = start;
 	while (index < end)
 	{
@@ -1445,9 +1497,18 @@ bool16 PtsCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex
 		for (int32 i = 0; i < length; i++)
 		{
 			const uint32 character = UTF32TextChar(iter[i]).GetValue();
-			if (worldReady != nullptr && IsShapedCharacter(character))
+			if (character == kTextChar_FootnoteMarker)
 			{
-				*worldReady = kTrue;
+				hasFootnote = kTrue;
+				continue;
+			}
+			if (IsShapedCharacter(character))
+			{
+				shaped = kTrue;
+				if (worldReady != nullptr)
+				{
+					*worldReady = kTrue;
+				}
 			}
 			if (!IsSupportedCharacter(character))
 			{
@@ -1462,6 +1523,13 @@ bool16 PtsCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex
 			}
 		}
 		index += length;
+	}
+	if (hasFootnote && (rightToLeft || shaped))
+	{
+		// Not tried: a reference in the visual order right-to-left lines are set in.
+		PtsLog("Paragraph at %d has a footnote and shaped or right-to-left text: %s\n", start,
+			   worldReady != nullptr && *worldReady ? "World-Ready Paragraph Composer" : "Adobe Paragraph Composer");
+		return kFalse;
 	}
 	// Bullets and numbering: the marker is an adornment Adobe's composers add
 	// and a third-party one can't make (indesign-quirks.md). After the scan,

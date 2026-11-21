@@ -10,16 +10,20 @@
 #include <cstdarg>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 // Interface includes:
 #include "IBNDrawingStyle.h"
 #include "ICompositionStyle.h"
 #include "IComposeScanner.h"
+#include "ICompositionUtils.h"
 #include "IDrawingStyle.h"
+#include "IItemStrand.h"
 #include "IK2ServiceProvider.h"
 #include "IK2ServiceRegistry.h"
 #include "IParagraphComposer.h"
 #include "ITextAdornmentData.h"
+#include "ITextModel.h"
 #include "IWaxCollection.h"
 #include "IWaxGlyphs.h"
 #include "IWaxGlyphsME.h"
@@ -30,9 +34,12 @@
 
 // General includes:
 #include "CPMUnknown.h"
+#include "StringUtils.h"
 #include "TCID.h"
 #include "TEInputOutputMapping.h"
+#include "TextChar.h"
 #include "TextID.h"
+#include "Utils.h"
 
 // Project includes:
 #include "PtsID.h"
@@ -66,6 +73,15 @@ namespace
 		plug-in (plan-parity.md 3.4). */
 	const char* kListProbeFlag = "PTS-list-probe";
 
+	/** While ~/Library/Logs/PTS-footnote-probe exists, each paragraph with a
+		footnote reference, which goes to the Adobe composers, logs what they
+		are given and do: as it is composed, the helper's owned items, each
+		reference's footnote and number, and the parcel's growable bottom
+		before and after; as each line holding a reference is rebuilt, its
+		tiles, whether it says it has an owned item, and its runs, glyphs and
+		adornments. For footnotes in PTS (plan-parity.md 2.1). */
+	const char* kFootnoteProbeFlag = "PTS-footnote-probe";
+
 
 	/** Logs a wax line's position, tiles and text spans. */
 	void LogWaxLine(const char* label, const IWaxLine* waxLine, TextIndex paragraphStart, TextIndex paragraphEnd)
@@ -97,6 +113,24 @@ namespace
 		if (length > 0)
 		{
 			out.append(buffer, std::min(static_cast<size_t>(length), sizeof(buffer) - 1));
+		}
+	}
+
+	/** Appends a wax run's adornments, by class, drawing pass and data
+		class. */
+	void AppendAdornments(const IWaxRun* run, std::string& out)
+	{
+		int32 count = 0;
+		const ClassID* ids = nil;
+		const Text::DrawPriority* priorities = nil;
+		const ITextAdornmentData** data = nil;
+		run->GetAdornments(&count, &ids, &priorities, &data);
+		for (int32 a = 0; a < count; a++)
+		{
+			const ClassID dataClass = data != nil && data[a] != nil ? ::GetClass(data[a]) : kInvalidClass;
+			Append(out, "    adornment class 0x%X%s, pass %d, data class 0x%X\n", ids != nil ? ids[a].Get() : 0,
+				   ids != nil && ids[a] == kBNTextAdornmentBoss ? " (bullets and numbering)" : "",
+				   priorities != nil ? static_cast<int32>(priorities[a].GetPass()) : -1, dataClass.Get());
 		}
 	}
 
@@ -154,20 +188,58 @@ namespace
 			}
 			Append(out, "  Run %d: class 0x%X, text %d + %d, x %.2f, width %.2f\n", r, ::GetClass(run).Get(), run->TextOrigin(),
 				   run->GetCharCount(), ::ToDouble(run->GetXPosition()), ::ToDouble(run->GetWidth()));
-			int32 count = 0;
-			const ClassID* ids = nil;
-			const Text::DrawPriority* priorities = nil;
-			const ITextAdornmentData** data = nil;
-			run->GetAdornments(&count, &ids, &priorities, &data);
-			for (int32 a = 0; a < count; a++)
-			{
-				const ClassID dataClass = data != nil && data[a] != nil ? ::GetClass(data[a]) : kInvalidClass;
-				Append(out, "    adornment class 0x%X%s, pass %d, data class 0x%X\n", ids != nil ? ids[a].Get() : 0,
-					   ids != nil && ids[a] == kBNTextAdornmentBoss ? " (bullets and numbering)" : "",
-					   priorities != nil ? static_cast<int32>(priorities[a].GetPass()) : -1, dataClass.Get());
-			}
+			AppendAdornments(run, out);
 		}
 		PtsLog("%s", out.c_str());
+	}
+
+	/** The footnote references (kTextChar_FootnoteMarker) in [start, end),
+		by text index. */
+	std::vector<TextIndex> FootnotesIn(IComposeScanner* composeScanner, TextIndex start, TextIndex end)
+	{
+		std::vector<TextIndex> at;
+		TextIndex index = start;
+		while (composeScanner != nil && index < end)
+		{
+			int32 length = 0;
+			TextIterator iter = composeScanner->QueryDataAt(index, nil, &length);
+			if (iter.IsNull() || length <= 0)
+			{
+				break;
+			}
+			length = std::min(length, static_cast<int32>(end - index));
+			for (int32 i = 0; i < length; i++)
+			{
+				if (UTF32TextChar(iter[i]).GetValue() == kTextChar_FootnoteMarker)
+				{
+					at.push_back(index + i);
+				}
+			}
+			index += length;
+		}
+		return at;
+	}
+
+	/** Appends each footnote reference's text index, its kFootnoteReferenceBoss
+		in the owned item strand, and its number as InDesign calculates it
+		(ICompositionUtils::GetCalculatedTextString). */
+	void AppendFootnotes(IComposeScanner* composeScanner, const std::vector<TextIndex>& at, std::string& out)
+	{
+		InterfacePtr<ITextModel> textModel(composeScanner, UseDefaultIID());
+		InterfacePtr<IItemStrand> strand(textModel != nil ?
+			static_cast<IItemStrand*>(textModel->QueryStrand(kOwnedItemStrandBoss, IItemStrand::kDefaultIID)) : nil);
+		for (const TextIndex index : at)
+		{
+			const UID uid = strand != nil ? strand->GetOwnedUID(index, kFootnoteReferenceBoss) : kInvalidUID;
+			WideString number;
+			std::string utf8;
+			const ErrorCode error = textModel != nil ?
+				Utils<ICompositionUtils>()->GetCalculatedTextString(textModel, index, UTF32TextChar(kTextChar_FootnoteMarker),
+																	composeScanner->GetCompleteStyleAt(index), &number) : kFailure;
+			StringUtils::ConvertWideStringToUTF8(number, utf8);
+			Append(out, " [at %d, footnote UID %d, number \"%s\"%s]", index, uid.Get(), utf8.c_str(),
+				   error == kSuccess ? "" : " (failed)");
+		}
 	}
 }
 
@@ -270,6 +342,7 @@ void PtsLogWaxRuns(const IWaxLine* waxLine)
 			   ::GetClass(run).Get(), run->TextOrigin(), run->GetCharCount(), ::ToDouble(run->GetXPosition()),
 			   ::ToDouble(run->GetYPosition()), ::ToDouble(run->GetWidth()), glyphs != nil ? glyphs->GetGlyphCount() : -1,
 			   glyphs != nil && glyphs->IsMapped() ? ", mapped" : "", me != nil ? ", ME" : "");
+		AppendAdornments(run, out);
 		if (cursorProbe)
 		{
 			out += "    cursor x:";
@@ -403,6 +476,8 @@ bool16 PtsComposer::Recompose(IParagraphComposer::RecomposeHelper* helper)
 {
 	const PtsTimer timer(kPtsTimeRecompose);
 	bool16 result = kFalse;
+	std::vector<TextIndex> footnotes; // PTS-footnote-probe's
+	ParcelKey footnoteKey;
 	do
 	{
 		if (helper == nil)
@@ -419,6 +494,29 @@ bool16 PtsComposer::Recompose(IParagraphComposer::RecomposeHelper* helper)
 		{
 			ListParagraph(helper->GetComposeScanner(), helper->GetParagraphStart(),
 						  !probe && canCompose ? "Recompose by PTS" : "Recompose by Adobe", kTrue);
+		}
+		// A paragraph with footnote references (PTS-footnote-probe): logged
+		// before it is composed, and after (below the loop).
+		if (PtsLogFlag(kFootnoteProbeFlag))
+		{
+			footnotes = FootnotesIn(helper->GetComposeScanner(), helper->GetParagraphStart(),
+									helper->GetParagraphStart() + helper->GetParagraphSpan());
+			footnoteKey = helper->GetStartingParcelKey();
+		}
+		if (!footnotes.empty())
+		{
+			std::string out;
+			Append(out, "Footnote probe, Recompose by %s: paragraph [%d, %d), from %d at y %.2f, parcel growable bottom %.2f; owned items:",
+				   !probe && canCompose ? "PTS" : worldReady ? "World-Ready" : "Adobe", helper->GetParagraphStart(),
+				   helper->GetParagraphStart() + helper->GetParagraphSpan(), helper->GetStartingTextIndex(),
+				   ::ToDouble(helper->GetStartingYPosition()), ::ToDouble(helper->GetParcelGrowableContentBottom(footnoteKey)));
+			for (OwnedItemDataList::const_iterator item = helper->GetOwnedItemBeginIter(); item != helper->GetOwnedItemEndIter(); ++item)
+			{
+				Append(out, " [at %d, UID %d, class 0x%X]", item->fAt, item->fUID.Get(), item->fClassID.Get());
+			}
+			out += "; references:";
+			AppendFootnotes(helper->GetComposeScanner(), footnotes, out);
+			PtsLog("%s\n", out.c_str());
 		}
 		if (!probe && canCompose)
 		{
@@ -466,6 +564,12 @@ bool16 PtsComposer::Recompose(IParagraphComposer::RecomposeHelper* helper)
 		}
 
 	} while (false);
+	if (!footnotes.empty())
+	{
+		PtsLog("Footnote probe, Recompose done: result %d, now at %d, y %.2f, first parcel's growable bottom %.2f\n", result,
+			   helper->GetStartingTextIndex(), ::ToDouble(helper->GetStartingYPosition()),
+			   ::ToDouble(helper->GetParcelGrowableContentBottom(footnoteKey)));
+	}
 	return result;
 }
 
@@ -504,6 +608,25 @@ bool16 PtsComposer::RebuildLineToFit(IParagraphComposer::RebuildHelper* helper)
 				LogListLine(helper->GetWaxLine());
 			}
 		};
+		// A line holding a footnote reference, logged once rebuilt (PTS-footnote-probe).
+		const IWaxLine* line = helper->GetWaxLine();
+		const std::vector<TextIndex> footnotes = PtsLogFlag(kFootnoteProbeFlag) && line != nil ?
+			FootnotesIn(helper->GetComposeScanner(), line->TextOrigin(), line->TextOrigin() + line->GetTextSpan()) : std::vector<TextIndex>();
+		const auto logFootnotes = [&](const char* by)
+		{
+			if (footnotes.empty() || !result)
+			{
+				return;
+			}
+			const IWaxLine* rebuilt = helper->GetWaxLine();
+			LogWaxLine(by, rebuilt, helper->GetParagraphStart(), helper->GetParagraphStart() + helper->GetParagraphSpan());
+			std::string out;
+			Append(out, "  Has owned item %d, runs invalidated %d; references:", rebuilt->GetHasOwnedItem(),
+				   rebuilt->GetRunsWereInvalidated());
+			AppendFootnotes(helper->GetComposeScanner(), footnotes, out);
+			PtsLog("%s\n", out.c_str());
+			PtsLogWaxRuns(rebuilt);
+		};
 		if (!probe && canCompose)
 		{
 			PtsLineFitter lineFitter;
@@ -511,6 +634,7 @@ bool16 PtsComposer::RebuildLineToFit(IParagraphComposer::RebuildHelper* helper)
 			if (result)
 			{
 				logList("List probe, line rebuilt by PTS");
+				logFootnotes("Footnote probe, line rebuilt by PTS");
 				break;
 			}
 			PtsLog("RebuildLineToFit at %d failed: Adobe Paragraph Composer\n", helper->GetTextIndex());
@@ -524,6 +648,7 @@ bool16 PtsComposer::RebuildLineToFit(IParagraphComposer::RebuildHelper* helper)
 
 		result = adobeComposer->RebuildLineToFit(helper);
 		logList("List probe, line rebuilt by Adobe");
+		logFootnotes(worldReady ? "Footnote probe, line rebuilt by World-Ready" : "Footnote probe, line rebuilt by Adobe");
 		if (probe && result && worldReady)
 		{
 			PtsLogWaxRuns(helper->GetWaxLine()); // only for test S1's paragraphs
