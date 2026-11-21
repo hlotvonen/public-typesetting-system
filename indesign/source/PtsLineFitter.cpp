@@ -845,6 +845,24 @@ namespace
 		{
 			const PtsItem& textItem = text.GetItem(item.item);
 			const double scale = ::ToDouble(textItem.scale);
+			if (textItem.IsFootnote())
+			{
+				// A footnote reference's number, left to right whatever its
+				// level, as wide as it's set; its first glyph stands for it.
+				double natural = 0.0;
+				for (const std::pair<Text::GlyphID, PMReal>& glyph : textItem.footnote)
+				{
+					natural += ::ToDouble(glyph.second);
+				}
+				const double fit = natural > 0.0 ? item.glyphWidth / natural : 1.0;
+				double at = item.glyphX;
+				for (const std::pair<Text::GlyphID, PMReal>& glyph : textItem.footnote)
+				{
+					item.glyphs.push_back(PlacedGlyph{glyph.first, at, 0.0, 0.0, item.glyphs.empty()});
+					at += ::ToDouble(glyph.second) * fit;
+				}
+				continue;
+			}
 			if (textItem.glyphs.empty())
 			{
 				item.glyphs.push_back(PlacedGlyph{textItem.glyph, item.glyphX, 0.0, 0.0, true});
@@ -1289,7 +1307,8 @@ namespace
 			{
 				const PlacedItem& next = placed[end];
 				const PtsItem& item = text.GetItem(next.item);
-				if (item.IsInline() || item.run != startItem.run || next.level != start.level ||
+				// A footnote reference is a run of its own, as in AddRuns.
+				if (item.IsInline() || item.IsFootnote() || startItem.IsFootnote() || item.run != startItem.run || next.level != start.level ||
 					next.item != placed[end - 1].item + step || !SameScale(item, startItem) || item.shift != startItem.shift ||
 					next.tatweelScale != start.tatweelScale)
 				{

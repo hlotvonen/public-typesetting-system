@@ -233,21 +233,27 @@ namespace
 			IsDirectionalControl(character);
 	}
 
-	/** Reads a footnote reference as an item: its number, as InDesign
-		calculates it (ICompositionUtils::GetCalculatedTextString), in the
-		reference's run. With no number, an invisible space.
+	/** @return kTrue for a footnote or endnote reference's character. */
+	bool16 IsNoteReference(uint32 character)
+	{
+		return character == kTextChar_FootnoteMarker || character == kTextChar_EndnoteMarker;
+	}
+
+	/** Reads a footnote or endnote reference as an item: its number, as
+		InDesign calculates it (ICompositionUtils::GetCalculatedTextString),
+		in the reference's run. With no number, an invisible space.
 	*/
-	void ReadFootnote(IComposeScanner* composeScanner, TextIndex index, const PtsRun& run, PtsItem& item)
+	void ReadFootnote(IComposeScanner* composeScanner, TextIndex index, uint32 character, const PtsRun& run, PtsItem& item)
 	{
 		item.glyph = run.GetSpaceGlyph();
 		item.width = 0.0;
 		InterfacePtr<ITextModel> textModel(composeScanner, UseDefaultIID());
 		WideString number;
 		if (textModel == nil ||
-			Utils<ICompositionUtils>()->GetCalculatedTextString(textModel, index, UTF32TextChar(kTextChar_FootnoteMarker),
+			Utils<ICompositionUtils>()->GetCalculatedTextString(textModel, index, UTF32TextChar(character),
 																run.GetDrawingStyle(), &number) != kSuccess)
 		{
-			PtsLog("Footnote at %d: no number\n", index);
+			PtsLog("%s at %d: no number\n", character == kTextChar_EndnoteMarker ? "Endnote" : "Footnote", index);
 			return;
 		}
 		PMReal width = 0.0;
@@ -541,17 +547,17 @@ bool16 PtsText::Read(IComposeScanner* composeScanner, const PtsTextServices& ser
 				first = this->Count();
 				continue;
 			}
-			if (character == kTextChar_FootnoteMarker)
+			if (IsNoteReference(character))
 			{
-				// A footnote reference: its number, shaped and kerned on its
-				// own, as an anchored object is. InDesign lays out the
-				// footnote itself (plan-parity.md, probes F1 and F2).
+				// A footnote or endnote reference: its number, shaped and
+				// kerned on its own, as an anchored object is. InDesign lays
+				// out the note itself (plan-parity.md, probes F1 and F2).
 				if (this->Count() > first)
 				{
 					this->ShapeRun(composeScanner, services, first);
 					this->KernAcrossRuns(services, composeScanner, first);
 				}
-				ReadFootnote(composeScanner, index + i, run, item);
+				ReadFootnote(composeScanner, index + i, character, run, item);
 				fItems.push_back(item);
 				unshapedWidth += item.width;
 				first = this->Count();
@@ -820,6 +826,19 @@ bool16 PtsText::ShapeWithHarfBuzz(IComposeScanner* composeScanner, int32 first, 
 			item.glyphs.clear();
 			continue;
 		}
+		const bool16 invisible = IsInvisible(item.character);
+		if (invisible || PtsIsLineEnd(item.character) || item.character == kTextChar_Tab ||
+			item.character == kTextChar_RightAlignedTab || item.character == kTextChar_FlushSpace)
+		{
+			// Set as Read sets them, as spaces, an invisible one of no width:
+			// HarfBuzz gives them the font's glyph for the character, which
+			// most fonts don't have, so they were drawn as .notdef boxes. They
+			// still shape the text around them (a joiner, a non-joiner).
+			item.glyphs.clear();
+			item.glyph = run.GetSpaceGlyph();
+			item.width = invisible ? PMReal(0.0) : run.GetSpaceWidth();
+			continue;
+		}
 		if (item.glyphs.empty())
 		{
 			// In a ligature, or a character HarfBuzz left no glyph for.
@@ -833,10 +852,6 @@ bool16 PtsText::ShapeWithHarfBuzz(IComposeScanner* composeScanner, int32 first, 
 		for (const PtsGlyph& glyph : item.glyphs)
 		{
 			item.width += glyph.advance;
-		}
-		if (PtsIsLineEnd(item.character) || item.character == kTextChar_FlushSpace)
-		{
-			item.width = run.GetSpaceWidth(); // as a space, as InDesign does; a flush space as a word space
 		}
 	}
 	// Tracking, as Shape, but never between two joining letters.
@@ -1481,9 +1496,6 @@ bool16 PtsCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex
 		}
 		return kFalse;
 	}
-	// Footnote references, in left-to-right paragraphs of unshaped text.
-	bool16 hasFootnote = kFalse;
-	bool16 shaped = kFalse;
 	TextIndex index = start;
 	while (index < end)
 	{
@@ -1497,18 +1509,13 @@ bool16 PtsCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex
 		for (int32 i = 0; i < length; i++)
 		{
 			const uint32 character = UTF32TextChar(iter[i]).GetValue();
-			if (character == kTextChar_FootnoteMarker)
+			if (IsNoteReference(character))
 			{
-				hasFootnote = kTrue;
-				continue;
+				continue; // set as its number; InDesign lays out the note
 			}
-			if (IsShapedCharacter(character))
+			if (worldReady != nullptr && IsShapedCharacter(character))
 			{
-				shaped = kTrue;
-				if (worldReady != nullptr)
-				{
-					*worldReady = kTrue;
-				}
+				*worldReady = kTrue;
 			}
 			if (!IsSupportedCharacter(character))
 			{
@@ -1523,13 +1530,6 @@ bool16 PtsCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex
 			}
 		}
 		index += length;
-	}
-	if (hasFootnote && (rightToLeft || shaped))
-	{
-		// Not tried: a reference in the visual order right-to-left lines are set in.
-		PtsLog("Paragraph at %d has a footnote and shaped or right-to-left text: %s\n", start,
-			   worldReady != nullptr && *worldReady ? "World-Ready Paragraph Composer" : "Adobe Paragraph Composer");
-		return kFalse;
 	}
 	// Bullets and numbering: the marker is an adornment Adobe's composers add
 	// and a third-party one can't make (indesign-quirks.md). After the scan,

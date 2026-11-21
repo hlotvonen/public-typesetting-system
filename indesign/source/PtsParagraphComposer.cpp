@@ -193,7 +193,8 @@ namespace
 		PtsLog("%s", out.c_str());
 	}
 
-	/** The footnote references (kTextChar_FootnoteMarker) in [start, end),
+	/** The footnote and endnote references (kTextChar_FootnoteMarker,
+		kTextChar_EndnoteMarker) in [start, end),
 		by text index. */
 	std::vector<TextIndex> FootnotesIn(IComposeScanner* composeScanner, TextIndex start, TextIndex end)
 	{
@@ -210,7 +211,8 @@ namespace
 			length = std::min(length, static_cast<int32>(end - index));
 			for (int32 i = 0; i < length; i++)
 			{
-				if (UTF32TextChar(iter[i]).GetValue() == kTextChar_FootnoteMarker)
+				const uint32 character = UTF32TextChar(iter[i]).GetValue();
+				if (character == kTextChar_FootnoteMarker || character == kTextChar_EndnoteMarker)
 				{
 					at.push_back(index + i);
 				}
@@ -230,15 +232,18 @@ namespace
 			static_cast<IItemStrand*>(textModel->QueryStrand(kOwnedItemStrandBoss, IItemStrand::kDefaultIID)) : nil);
 		for (const TextIndex index : at)
 		{
-			const UID uid = strand != nil ? strand->GetOwnedUID(index, kFootnoteReferenceBoss) : kInvalidUID;
+			const UID footnote = strand != nil ? strand->GetOwnedUID(index, kFootnoteReferenceBoss) : kInvalidUID;
+			const UID endnote = strand != nil && footnote == kInvalidUID ? strand->GetOwnedUID(index, kEndnoteAnchorBoss) : kInvalidUID;
+			const bool16 isEndnote = endnote != kInvalidUID;
 			WideString number;
 			std::string utf8;
 			const ErrorCode error = textModel != nil ?
-				Utils<ICompositionUtils>()->GetCalculatedTextString(textModel, index, UTF32TextChar(kTextChar_FootnoteMarker),
+				Utils<ICompositionUtils>()->GetCalculatedTextString(textModel, index,
+																	UTF32TextChar(isEndnote ? kTextChar_EndnoteMarker : kTextChar_FootnoteMarker),
 																	composeScanner->GetCompleteStyleAt(index), &number) : kFailure;
 			StringUtils::ConvertWideStringToUTF8(number, utf8);
-			Append(out, " [at %d, footnote UID %d, number \"%s\"%s]", index, uid.Get(), utf8.c_str(),
-				   error == kSuccess ? "" : " (failed)");
+			Append(out, " [at %d, %s UID %d, number \"%s\"%s]", index, isEndnote ? "endnote" : "footnote",
+				   (isEndnote ? endnote : footnote).Get(), utf8.c_str(), error == kSuccess ? "" : " (failed)");
 		}
 	}
 }

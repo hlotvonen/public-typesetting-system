@@ -584,14 +584,16 @@ namespace
 	}
 
 	/** Marks a wax line about to be applied at the helper's starting index,
-		span characters long, as holding an owned item if a footnote reference
-		is among them, as the Adobe Paragraph Composer's lines are (probe F1). */
+		span characters long, as holding an owned item if a footnote or endnote
+		reference is among them, as the Adobe Paragraph Composer's lines are
+		(probe F1). */
 	void MarkFootnotes(const IParagraphComposer::RecomposeHelper* helper, IWaxLine* waxLine, int32 span)
 	{
 		const TextIndex from = helper->GetStartingTextIndex();
 		for (OwnedItemDataList::const_iterator item = helper->GetOwnedItemBeginIter(); item != helper->GetOwnedItemEndIter(); ++item)
 		{
-			if (item->fClassID == kFootnoteReferenceBoss && from <= item->fAt && item->fAt < from + span)
+			if ((item->fClassID == kFootnoteReferenceBoss || item->fClassID == kEndnoteAnchorBoss) && from <= item->fAt &&
+				item->fAt < from + span)
 			{
 				waxLine->SetHasOwnedItem(kTrue);
 				return;

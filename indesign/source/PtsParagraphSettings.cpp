@@ -549,7 +549,15 @@ namespace
 			settings.levels.trailing.resize(text.size());
 			for (size_t i = 0; i < text.size(); i++)
 			{
-				settings.levels.trailing[i] = PtsIsBidiTrailing(text[i]);
+				// A footnote or endnote reference (U+0004, U+0005, boundary
+				// neutrals) goes with the character before it, its word, even
+				// at a line's end.
+				const bool footnote = text[i] == kTextChar_FootnoteMarker || text[i] == kTextChar_EndnoteMarker;
+				if (footnote && i > 0 && i < settings.levels.levels.size())
+				{
+					settings.levels.levels[i] = settings.levels.levels[i - 1];
+				}
+				settings.levels.trailing[i] = !footnote && PtsIsBidiTrailing(text[i]);
 			}
 			settings.bidi = std::any_of(levels.levels.begin(), levels.levels.end(),
 										[&levels](uint8_t level) { return level != levels.level; });
