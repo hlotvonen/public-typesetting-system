@@ -209,6 +209,58 @@ int main()
 		Ok(PtsIsUnspaced(U'\u0E01') && PtsIsUnspaced(U'\u0E34') && !PtsIsUnspaced(U'a') && !PtsIsUnspaced(U'\u0915'), "unspaced scripts");
 	});
 
+	Test("CJK breaks: beside Chinese and Japanese at each strictness, as linebreak.js's (R.2)", []
+	{
+		// 「ちょっと」ーテスト々です。: strict keeps small kana and ー from
+		// starting a line, normal lets them, loose also breaks before 々.
+		const std::u16string text = u"「ちょっと」ーテスト々です。";
+		Ok(PtsWordBreaks(text) == std::vector<int>({4, 7, 8, 9, 11, 12}), "strict, the default");
+		Ok(PtsWordBreaks(text, "ja_JP", "normal") == std::vector<int>({2, 3, 4, 6, 7, 8, 9, 11, 12}), "normal");
+		Ok(PtsWordBreaks(text, "", "loose") == std::vector<int>({2, 3, 4, 6, 7, 8, 9, 10, 11, 12}), "loose");
+		// None before a closing bracket or full stop, nor after an opening one;
+		// before an opening one, yes.
+		const std::vector<int> quoted = PtsWordBreaks(u"彼は「はい」と言った。", "", "loose");
+		Ok(std::find(quoted.begin(), quoted.end(), 2) != quoted.end(), "before 「");
+		for (int at : quoted)
+		{
+			Ok(at != 3 && at != 5 && at != 10, "kinsoku at " + std::to_string(at));
+		}
+		// Beside Latin and digits too; a space's break is its own.
+		Ok(PtsWordBreaks(u"漢字ABC漢字") == std::vector<int>({1, 2, 5, 6}), "between kanji and Latin");
+		Ok(PtsWordBreaks(u"Call me 漢字.") == std::vector<int>({8, 9}), "after a space before kanji, and between them");
+		// Beside Hangul only inside breaks and a space's; in Korean, none
+		// between Hanja.
+		Ok(PtsWordBreaks(u"한국어 漢字 사람(人)이") == std::vector<int>({4, 5}), "not beside Hangul");
+		Ok(PtsWordBreaks(u"漢字 漢字", "ko_KR") == std::vector<int>({3}), "Korean: not between Hanja");
+		Ok(PtsIsCjk(U'。') && PtsIsCjk(U'あ') && PtsIsCjk(U'漢') && PtsIsCjk(U'！') && !PtsIsCjk(U'가') &&
+		   !PtsIsCjk(U'ﾡ') && !PtsIsCjk(U'a'), "CJK characters");
+	});
+
+	Test("CJK classes: kanji, kana, 々 and ー are CJK letters; Latin letters and digits western, not full width (R.3)", []
+	{
+		for (char32_t c : {U'漢', U'あ', U'ア', U'々', U'ー', U'ｱ'})
+		{
+			Ok(PtsCjkClassOf(c) == kPtsCjkLetter, "CJK letter " + std::to_string(c));
+		}
+		for (char32_t c : {U'a', U'Z', U'3', U'é', U'α', U'ж'})
+		{
+			Ok(PtsCjkClassOf(c) == kPtsWestern, "western " + std::to_string(c));
+		}
+		for (char32_t c : {U'。', U'「', U'Ａ', U'３', U'한', U' ', U'.', U'・'})
+		{
+			Ok(PtsCjkClassOf(c) == kPtsNeither, "neither " + std::to_string(c));
+		}
+	});
+
+	Test("inside breaks: between Hangul syllables, a syllable and Hanja, and Hanja in Korean", []
+	{
+		Ok(PtsInsideBreakAt(U'한', U'국', false), "two syllables");
+		Ok(PtsInsideBreakAt(U'람', U'人', false) && PtsInsideBreakAt(U'人', U'이', false), "a syllable and Hanja");
+		Ok(!PtsInsideBreakAt(U'漢', U'字', false) && PtsInsideBreakAt(U'漢', U'字', true), "two Hanja, in Korean only");
+		Ok(!PtsInsideBreakAt(U'한', U'ᅡ', false), "not before a vowel jamo");
+		Ok(!PtsInsideBreakAt(U'한', U'A', false) && !PtsInsideBreakAt(U'あ', U'い', true), "not beside Latin, nor kana");
+	});
+
 	Test("syllables: a letter after an unseen virama continues the one before; not after Tamil's", []
 	{
 		const std::u16string text = u"\u0938\u094D\u0935\u0924"; // स्वत

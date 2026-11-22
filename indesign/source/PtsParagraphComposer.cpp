@@ -19,7 +19,12 @@
 #include "IComposeScanner.h"
 #include "ICompositionUtils.h"
 #include "IDrawingStyle.h"
+#include "IFontInstance.h"
 #include "IHyphenationStyle.h"
+#include "IKinsokuTable.h"
+#include "ILanguage.h"
+#include "IMojikumiStyle.h"
+#include "IPMFont.h"
 #include "IWaxIterator.h"
 #include "IItemStrand.h"
 #include "IK2ServiceProvider.h"
@@ -37,6 +42,7 @@
 
 // General includes:
 #include "CPMUnknown.h"
+#include "PMRealGlyphPoint.h"
 #include "StringUtils.h"
 #include "TCID.h"
 #include "TEInputOutputMapping.h"
@@ -97,6 +103,17 @@ namespace
 		where PTS and Adobe's composers break the same paragraph. */
 	const char* kBreakProbeFlag = "PTS-break-probe";
 
+	/** While ~/Library/Logs/PTS-cjk-probe exists, each paragraph with
+		Chinese or Japanese, which goes to Adobe's composers, logs as it is
+		composed: which composer takes it and which of Adobe's Japanese
+		composers are there, its language, its kinsoku type, hanging type,
+		kinsoku set (its characters, and what it says of a few) and mojikumi
+		set (IMojikumiStyle), and what its font's chws, halt and palt do to
+		「あ」、。・ through IFontInstance::ApplyFeatures. Each of its lines,
+		once Adobe has rebuilt it, logs its text, runs and glyphs. Probe R.0
+		(plan-scripts.md, section 11). */
+	const char* kCjkProbeFlag = "PTS-cjk-probe";
+
 
 	/** Logs a wax line's position, tiles and text spans. */
 	void LogWaxLine(const char* label, const IWaxLine* waxLine, TextIndex paragraphStart, TextIndex paragraphEnd)
@@ -129,6 +146,195 @@ namespace
 		{
 			out.append(buffer, std::min(static_cast<size_t>(length), sizeof(buffer) - 1));
 		}
+	}
+
+	/** Kanji, kana, CJK punctuation and symbols, fullwidth forms. */
+	bool IsCjk(uint32 c)
+	{
+		return (c >= 0x3000 && c <= 0x30FF) || (c >= 0x3400 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF) ||
+			   (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFF00 && c <= 0xFFEF) || (c >= 0x31F0 && c <= 0x31FF);
+	}
+
+	/** Appends a character as UTF-8. */
+	void AppendUTF8(std::string& out, uint32 c)
+	{
+		if (c < 0x80)
+		{
+			out += static_cast<char>(c < 0x20 ? '?' : c);
+		}
+		else if (c < 0x800)
+		{
+			out += static_cast<char>(0xC0 | (c >> 6));
+			out += static_cast<char>(0x80 | (c & 0x3F));
+		}
+		else if (c < 0x10000)
+		{
+			out += static_cast<char>(0xE0 | (c >> 12));
+			out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+			out += static_cast<char>(0x80 | (c & 0x3F));
+		}
+		else
+		{
+			out += static_cast<char>(0xF0 | (c >> 18));
+			out += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
+			out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+			out += static_cast<char>(0x80 | (c & 0x3F));
+		}
+	}
+
+	/** The text from start to end, as UTF-8, up to limit characters.
+		@return true if it has a CJK character (IsCjk). */
+	bool TextOf(IComposeScanner* composeScanner, TextIndex start, TextIndex end, std::string& text, int32 limit = 1000)
+	{
+		bool cjk = false;
+		int32 written = 0;
+		TextIndex index = start;
+		while (index < end)
+		{
+			int32 length = 0;
+			TextIterator iter = composeScanner->QueryDataAt(index, nil, &length);
+			if (iter.IsNull() || length <= 0)
+			{
+				break;
+			}
+			length = std::min(length, static_cast<int32>(end - index));
+			for (int32 i = 0; i < length; i++)
+			{
+				const uint32 c = UTF32TextChar(iter[i]).GetValue();
+				cjk = cjk || IsCjk(c);
+				if (written++ < limit)
+				{
+					AppendUTF8(text, c);
+				}
+			}
+			index += length;
+		}
+		return cjk;
+	}
+
+	/** Appends what one OpenType feature does to glyphs, through
+		ApplyFeatures: each glyph's position change, and the pen's at the end. */
+	void AppendFeature(IFontInstance* font, const char* feature, const std::vector<Text::GlyphID>& glyphs, std::string& out)
+	{
+		const size_t count = glyphs.size();
+		std::vector<PMRealGlyphPoint> points(2 * count);
+		for (size_t g = 0; g < count; g++)
+		{
+			points[g].Set(glyphs[g]);
+		}
+		size_t numPoints = count;
+		size_t available = points.size();
+		const int32 choice = -1;
+		PMReal pen[2] = {0.0, 0.0};
+		const bool16 applied = font->ApplyFeatures(&points[0], numPoints, available, 1, feature, &choice, nil, nil,
+												   IFontInstance::kApplyGlyphSubAndPos, pen, nil, "kana", kDefaultLanguageTag);
+		Append(out, "  %s: applied %d, %d glyphs:", feature, applied, static_cast<int32>(numPoints));
+		for (size_t g = 0; g < numPoints && g < points.size(); g++)
+		{
+			Append(out, " %d (%.2f, %.2f)", points[g].GetGlyphID(), points[g].GetXPosition(), points[g].GetYPosition());
+		}
+		Append(out, "; pen %.2f\n", ::ToDouble(pen[0]));
+	}
+
+	/** PTS-cjk-probe: a Chinese or Japanese paragraph's settings, as Adobe's composers get it. */
+	void LogCjkParagraph(IComposeScanner* composeScanner, TextIndex start, TextIndex end, const char* by)
+	{
+		std::string text;
+		if (composeScanner == nil || !TextOf(composeScanner, start, end, text, 40))
+		{
+			return;
+		}
+		std::string out;
+		out += "CJK probe, recomposed by ";
+		out += by;
+		Append(out, ": paragraph [%d, %d) \"", start, end);
+		out += text + "\"\n";
+		InterfacePtr<IK2ServiceRegistry> registry(GetExecutionContextSession(), UseDefaultIID());
+		const auto has = [&registry](ClassID composer)
+		{
+			InterfacePtr<IK2ServiceProvider> provider(registry != nil ? registry->QueryServiceProviderByClassID(kTextEngineService, composer) : nil);
+			return provider != nil;
+		};
+		Append(out, "  composers there: Japanese paragraph %d, Japanese single-line %d, World-Ready paragraph %d\n",
+			   has(kJParagraphComposerBoss), has(kJSingleComposerBoss), has(kOptycaParagraphComposerBoss));
+		IDrawingStyle* drawingStyle = composeScanner->GetCompleteStyleAt(start); // not ours to release
+		InterfacePtr<IHyphenationStyle> hyphenation(drawingStyle, UseDefaultIID());
+		InterfacePtr<ILanguage> language(hyphenation != nil ? hyphenation->QueryLanguage() : nil);
+		Append(out, "  language: script %s, language %s\n",
+			   language != nil && language->GetOpenTypeScriptTag() != nil ? language->GetOpenTypeScriptTag() : "none",
+			   language != nil && language->GetOpenTypeLanguageTag() != nil ? language->GetOpenTypeLanguageTag() : "none");
+		InterfacePtr<IMojikumiStyle> mojikumi(drawingStyle, UseDefaultIID());
+		if (mojikumi == nil)
+		{
+			out += "  no IMojikumiStyle on the drawing style\n";
+		}
+		else
+		{
+			Append(out, "  kinsoku type %d (0 push in first, 1 push out first, 2 push out only, 3 push in always), hanging %d (0 none, 1 regular, 2 force)\n",
+				   static_cast<int32>(mojikumi->GetKinsokuType()), static_cast<int32>(mojikumi->GetKinsokuHangType()));
+			Append(out, "  kinsoku set UID %d, mojikumi set UID %d, tsume set UID %d\n", mojikumi->GetKinsokuTable().Get(),
+				   mojikumi->GetMojikumiTable().Get(), mojikumi->GetTsumeTable().Get());
+			InterfacePtr<IKinsokuTable> kinsoku(mojikumi->QueryKinsokuTable());
+			if (kinsoku == nil)
+			{
+				out += "  no kinsoku set\n";
+			}
+			else
+			{
+				const auto list = [&out](const char* label, const WideString& characters)
+				{
+					std::string utf8;
+					StringUtils::ConvertWideStringToUTF8(characters, utf8);
+					out += "  ";
+					out += label;
+					out += ": " + utf8 + "\n";
+				};
+				WideString characters;
+				kinsoku->GetKinsokuBefore(characters);
+				list("not at a line's start", characters);
+				kinsoku->GetKinsokuAfter(characters);
+				list("not at a line's end", characters);
+				kinsoku->GetKinsokuHanging(characters);
+				list("hanging", characters);
+				kinsoku->GetKinsokuNotSeparate(characters);
+				list("not separated", characters);
+				out += "  no break before (NoBreakBefore):";
+				for (uint32 c : {0x3087u, 0x30FCu, 0x3005u, 0x3001u, 0x3002u, 0x300Du, 0x30FBu, 0xFF01u})
+				{
+					out += " ";
+					AppendUTF8(out, c);
+					Append(out, "%d", kinsoku->NoBreakBefore(UTF32TextChar(c)));
+				}
+				out += "; no break after (NoBreakAfter):";
+				for (uint32 c : {0x300Cu, 0xFF08u, 0x3042u})
+				{
+					out += " ";
+					AppendUTF8(out, c);
+					Append(out, "%d", kinsoku->NoBreakAfter(UTF32TextChar(c)));
+				}
+				out += "\n";
+			}
+		}
+		InterfacePtr<IFontInstance> font(drawingStyle->QueryFontInstance(kFalse));
+		InterfacePtr<IPMFont> pmFont(drawingStyle->QueryFont());
+		if (font != nil)
+		{
+			std::vector<Text::GlyphID> glyphs;
+			out += "  font ";
+			out += pmFont != nil ? pmFont->GetPostScriptName() : std::string("?");
+			out += ", 「あ」、。・ glyphs and widths:";
+			for (uint32 c : {0x300Cu, 0x3042u, 0x300Du, 0x3001u, 0x3002u, 0x30FBu})
+			{
+				glyphs.push_back(font->GetGlyphID(UTF32TextChar(c)));
+				Append(out, " %d/%.2f", glyphs.back(), ::ToDouble(font->GetGlyphWidth(glyphs.back())));
+			}
+			out += "\n";
+			for (const char* feature : {"chws", "halt", "palt"})
+			{
+				AppendFeature(font, feature, glyphs, out);
+			}
+		}
+		PtsLog("%s", out.c_str());
 	}
 
 	/** Appends a wax run's adornments, by class, drawing pass and data
@@ -746,6 +952,10 @@ bool16 PtsComposer::Recompose(IParagraphComposer::RecomposeHelper* helper)
 		{
 			by = worldReady ? "World-Ready" : "Adobe";
 		}
+		if ((!canCompose || probe) && PtsLogFlag(kCjkProbeFlag))
+		{
+			LogCjkParagraph(helper->GetComposeScanner(), breakStart, breakEnd, worldReady ? "World-Ready" : "Adobe");
+		}
 		if (!probe && canCompose)
 		{
 			PtsLineBreaker lineBreaker;
@@ -882,6 +1092,17 @@ bool16 PtsComposer::RebuildLineToFit(IParagraphComposer::RebuildHelper* helper)
 
 		result = adobeComposer->RebuildLineToFit(helper);
 		logList("List probe, line rebuilt by Adobe");
+		// A Chinese or Japanese line Adobe set (PTS-cjk-probe): its text, runs and glyphs.
+		const IWaxLine* rebuilt = helper->GetWaxLine();
+		std::string lineText;
+		if (result && rebuilt != nil && PtsLogFlag(kCjkProbeFlag) &&
+			TextOf(helper->GetComposeScanner(), rebuilt->TextOrigin(), rebuilt->TextOrigin() + rebuilt->GetTextSpan(), lineText))
+		{
+			LogWaxLine(worldReady ? "CJK probe, line rebuilt by World-Ready" : "CJK probe, line rebuilt by Adobe", rebuilt,
+					   helper->GetParagraphStart(), helper->GetParagraphStart() + helper->GetParagraphSpan());
+			PtsLog("  text \"%s\"\n", lineText.c_str());
+			PtsLogWaxRuns(rebuilt);
+		}
 		logFootnotes(worldReady ? "Footnote probe, line rebuilt by World-Ready" : "Footnote probe, line rebuilt by Adobe");
 		if (probe && result && worldReady)
 		{

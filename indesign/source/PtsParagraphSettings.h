@@ -148,9 +148,24 @@ struct PtsParagraphSettings
 		all at the paragraph's level if it's in one direction. */
 	std::vector<PtsScriptRun> scripts;
 	/** Where a line may break between two words of a script written without
-		spaces (PtsWordBreaks), by text index from paragraphStart, in order:
-		break candidates of kind "char" (PtsWordBreakAt). */
+		spaces, or beside Chinese or Japanese (PtsWordBreaks), by text index
+		from paragraphStart, in order: break candidates of kind "char"
+		(PtsWordBreakAt). */
 	std::vector<int> wordBreaks;
+	/** Its language, from its start's (ILanguage::GetICULocaleString), as
+		ICU has it ("en_US", "ja_JP"); empty if it has none. */
+	std::string language;
+	/** CSS's line-break, how strict its kinsoku is: "strict", "normal" or
+		"loose" (plan-scripts.md, R.2). */
+	std::string lineBreak = "strict";
+	/** kTrue if it has Chinese or Japanese (PtsIsCjk): its items then get
+		their gaps (R.3). */
+	bool16 cjkText = kFalse;
+	/** Their spacing (R.3): the demo's defaults. */
+	PtsCjk cjk;
+	/** Push In First (PtsParagraph::pushIn): from its kinsoku type when it
+		has a kinsoku set (IMojikumiStyle), else off, as the demo's "cost". */
+	bool pushIn = false;
 	/** kTrue if its levels aren't all its own: text in both directions, which
 		lines are then solved in visual order (PtsLineContext::levels). */
 	bool16 bidi = kFalse;
@@ -190,6 +205,7 @@ struct PtsParagraphSettings
 		justification.glyphScaling = glyphScaling;
 		justification.kashida = kashida;
 		justification.wordGap = wordGap;
+		justification.cjk = cjk;
 		justification.tabs = tabs;
 		return justification;
 	}

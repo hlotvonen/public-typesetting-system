@@ -24,6 +24,7 @@ extern "C"
 	const uint8_t* ubidi_getLevels(UBiDi* bidi, UErrorCode* error);
 	uint8_t ubidi_getParaLevel(const UBiDi* bidi);
 	const char* uscript_getShortName(int32_t script);
+	UBool uscript_hasScript(UChar32 c, int32_t script);
 	// From ubrk.h.
 	typedef struct UBreakIterator UBreakIterator;
 	UBreakIterator* ubrk_open(int type, const char* locale, const UChar* text, int32_t length, UErrorCode* status);
@@ -355,16 +356,88 @@ bool PtsIsUnspaced(char32_t character)
 	return script == "Thai" || script == "Laoo" || script == "Khmr" || script == "Mymr";
 }
 
-std::vector<int> PtsWordBreaks(const std::u16string& text, const std::string& language)
+bool PtsIsHan(char32_t character)
+{
+	return (character >= 0x3400 && character <= 0x4DBF) ||		// Extension A
+		(character >= 0x4E00 && character <= 0x9FFF) ||			// the unified ideographs
+		(character >= 0xF900 && character <= 0xFAFF) ||			// compatibility ideographs
+		(character >= 0x20000 && character <= 0x3134F);			// Extensions B to G
+}
+
+PtsCjkClass PtsCjkClassOf(char32_t character)
+{
+	// ICU's USCRIPT_HAN, USCRIPT_HANGUL, USCRIPT_HIRAGANA and USCRIPT_KATAKANA.
+	const int32_t kHan = 17, kHangul = 18, kHiragana = 20, kKatakana = 22;
+	const UChar32 c = static_cast<UChar32>(character);
+	const int8_t type = u_charType(c);
+	const bool letter = type == U_UPPERCASE_LETTER || type == U_LOWERCASE_LETTER || type == U_TITLECASE_LETTER ||
+		type == U_MODIFIER_LETTER || type == U_OTHER_LETTER;
+	const bool cjk = uscript_hasScript(c, kHan) || uscript_hasScript(c, kHiragana) || uscript_hasScript(c, kKatakana);
+	if ((letter || type == U_LETTER_NUMBER) && cjk)
+	{
+		return kPtsCjkLetter;
+	}
+	if ((letter || type == U_DECIMAL_DIGIT_NUMBER) && !cjk && !uscript_hasScript(c, kHangul) &&
+		!(character >= 0xFF00 && character <= 0xFFEF))
+	{
+		return kPtsWestern;
+	}
+	return kPtsNeither;
+}
+
+bool PtsIsHangul(char32_t character)
+{
+	return (character >= 0xAC00 && character <= 0xD7A3) || (character >= 0x1100 && character <= 0x11FF) ||
+		(character >= 0x3130 && character <= 0x318F) || (character >= 0xA960 && character <= 0xA97F) ||
+		(character >= 0xD7B0 && character <= 0xD7FF) || (character >= 0xFFA0 && character <= 0xFFDC);
+}
+
+bool PtsIsCjk(char32_t character)
+{
+	if (character < 0x2E80)
+	{
+		return false;
+	}
+	if (PtsIsHangul(character))
+	{
+		return false;
+	}
+	return PtsIsHan(character) ||
+		(character >= 0x2E80 && character <= 0x2FDF) ||			// radicals
+		(character >= 0x2FF0 && character <= 0x2FFF) ||			// ideographic description
+		(character >= 0x3000 && character <= 0x303F) ||			// CJK symbols and punctuation
+		(character >= 0x3040 && character <= 0x30FF) ||			// Hiragana, Katakana
+		(character >= 0x3100 && character <= 0x312F) ||			// Bopomofo
+		(character >= 0x3190 && character <= 0x33FF) ||			// Kanbun to CJK compatibility, enclosed
+		(character >= 0xFE30 && character <= 0xFE4F) ||			// CJK compatibility forms
+		(character >= 0xFF00 && character <= 0xFFEF);			// halfwidth and fullwidth forms
+}
+
+bool PtsInsideBreakAt(char32_t a, char32_t b, bool korean)
+{
+	const bool startsSyllable = (b >= 0xAC00 && b <= 0xD7A3) || (b >= 0x1100 && b <= 0x115F) ||
+		(b >= 0x3130 && b <= 0x318F) || (b >= 0xA960 && b <= 0xA97F);
+	if (PtsIsHangul(a))
+	{
+		return startsSyllable || PtsIsHan(b);
+	}
+	return PtsIsHan(a) && ((startsSyllable && b >= 0xAC00) || (korean && PtsIsHan(b)));
+}
+
+std::vector<int> PtsWordBreaks(const std::u16string& text, const std::string& language, const std::string& strictness)
 {
 	std::vector<int> breaks;
-	if (std::none_of(text.begin(), text.end(), [](char16_t c) { return PtsIsUnspaced(c); }))
+	const bool cjk = std::any_of(text.begin(), text.end(), [](char16_t c) { return PtsIsCjk(c) || (c >= 0xD840 && c <= 0xD884); });
+	if (!cjk && std::none_of(text.begin(), text.end(), [](char16_t c) { return PtsIsUnspaced(c); }))
 	{
 		return breaks;
 	}
+	// CSS's strictness as ICU's keyword, which it takes without a language too.
+	const std::string locale = language + "@lb=" + (strictness == "normal" || strictness == "loose" ? strictness : "strict");
+	const bool korean = language == "ko" || language.compare(0, 3, "ko-") == 0 || language.compare(0, 3, "ko_") == 0;
 	const int kLineBreaks = 2; // UBRK_LINE
 	UErrorCode status = U_ZERO_ERROR;
-	UBreakIterator* iterator = ubrk_open(kLineBreaks, language.c_str(), reinterpret_cast<const UChar*>(text.data()),
+	UBreakIterator* iterator = ubrk_open(kLineBreaks, locale.c_str(), reinterpret_cast<const UChar*>(text.data()),
 										 static_cast<int32_t>(text.size()), &status);
 	if (iterator == nullptr || U_FAILURE(status))
 	{
@@ -382,9 +455,31 @@ std::vector<int> PtsWordBreaks(const std::u16string& text, const std::string& la
 	for (int32_t at = ubrk_next(iterator); at > 0 && at < static_cast<int32_t>(text.size()); at = ubrk_next(iterator))
 	{
 		// Between two letters of those scripts, never before a mark.
-		const char32_t before = text[at - 1];
 		const char32_t after = PtsCodePointAt(text, at);
-		if (PtsIsUnspaced(before) && PtsIsUnspaced(after) && !isMark(after))
+		if (isMark(after))
+		{
+			continue;
+		}
+		int back = at - 1;
+		if (back > 0 && text[back] >= 0xDC00 && text[back] <= 0xDFFF && text[back - 1] >= 0xD800 && text[back - 1] <= 0xDBFF)
+		{
+			back--;
+		}
+		char32_t before = PtsCodePointAt(text, back);
+		if (PtsIsUnspaced(before) && PtsIsUnspaced(after))
+		{
+			breaks.push_back(at);
+			continue;
+		}
+		// Beside Chinese or Japanese: the character before is the one under
+		// any marks (UAX #14's LB9). Breaks beside Hangul are a space's or
+		// inside ones (PtsInsideBreakAt), else none, as linebreak.js's.
+		while (back > 0 && isMark(before))
+		{
+			before = text[--back];
+		}
+		if ((PtsIsCjk(before) || PtsIsCjk(after)) && !PtsIsHangul(before) && !PtsIsHangul(after) &&
+			!(korean && PtsIsHan(before) && PtsIsHan(after)))
 		{
 			breaks.push_back(at);
 		}

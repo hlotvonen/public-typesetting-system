@@ -34,6 +34,15 @@ namespace
 		(Thai): after word spaces, before letter spacing. engine.js's
 		PRIORITY.word and PRIORITY.cluster. */
 	const double kPriorityWord = 0.5;
+	/** Japanese–Western spacing, then the gaps between kanji and kana:
+		after Thai's, before letter spacing. engine.js's PRIORITY.mixed and
+		PRIORITY.cjk. */
+	const double kPriorityMixed = 0.6;
+	const double kPriorityCjk = 0.7;
+	/** engine.js's MIXED_SPACE, in ems of the kanji or kana. */
+	const double kMixedMin = 1.0 / 8.0;
+	const double kMixedDesired = 1.0 / 4.0;
+	const double kMixedMax = 1.0 / 2.0;
 	const int kPriorityLetter = 1;
 	const int kPriorityWidth = 2;
 	const int kPriorityScale = 3;
@@ -231,7 +240,7 @@ namespace
 		for (int k = leadLength + 1; k < static_cast<int>(items.size()); k++)
 		{
 			const PtsSolverItem::Gap gap = items[k].gap;
-			if (gap == PtsSolverItem::kNoGap || gap == PtsSolverItem::kHeadlineGap ||
+			if ((gap != PtsSolverItem::kWordGap && gap != PtsSolverItem::kClusterGap) ||
 				(gap == PtsSolverItem::kClusterGap && !wordGap.distribute))
 			{
 				continue;
@@ -244,6 +253,48 @@ namespace
 			e.em = items[k].size;
 			e.limits.set = true;
 			e.limits.stretch = wordGap.max * items[k].size;
+			expansions.push_back(e);
+		}
+		return expansions;
+	}
+
+	/** Chinese and Japanese gaps before each item with one that's on the
+		line, not at its start (plan-scripts.md, R.3): between two kanji or
+		kana (kCjkGap), nothing at first, stretching up to cjk.max ems of the
+		letter after it; between a kanji or kana and a Latin letter or digit
+		(kMixedBefore, kMixedAfter), with cjk.autospace, a quarter em of the
+		kanji or kana, shrinking to an eighth and stretching to a half.
+		engine.js's gaps, its "cjk" and "mixed". */
+	std::vector<PtsExpansion> CjkGaps(const std::vector<PtsSolverItem>& items, const PtsCjk& cjk, int leadLength)
+	{
+		std::vector<PtsExpansion> expansions;
+		for (int k = leadLength + 1; k < static_cast<int>(items.size()); k++)
+		{
+			const PtsSolverItem::Gap gap = items[k].gap;
+			PtsExpansion e;
+			e.after = k - 1;
+			e.count = 0;
+			e.limits.set = true;
+			if (gap == PtsSolverItem::kCjkGap)
+			{
+				e.kind = PtsExpansion::kCjk;
+				e.priority = kPriorityCjk;
+				e.em = items[k].size;
+				e.limits.stretch = cjk.max * e.em;
+			}
+			else if ((gap == PtsSolverItem::kMixedBefore || gap == PtsSolverItem::kMixedAfter) && cjk.autospace)
+			{
+				e.kind = PtsExpansion::kMixed;
+				e.priority = kPriorityMixed;
+				e.em = items[gap == PtsSolverItem::kMixedBefore ? k - 1 : k].size;
+				e.natural = kMixedDesired * e.em;
+				e.limits.shrink = (kMixedDesired - kMixedMin) * e.em;
+				e.limits.stretch = (kMixedMax - kMixedDesired) * e.em;
+			}
+			else
+			{
+				continue;
+			}
 			expansions.push_back(e);
 		}
 		return expansions;
@@ -400,6 +451,13 @@ namespace
 			found = shared->emplace(key, Evaluate(paragraph, nullptr, from, end, slot, span, at)).first;
 		}
 		return found->second;
+	}
+
+	/** Whether a line is wider at natural spacing than its span: it fits
+		only by shrinking. engine.js's shrunk. */
+	bool Shrunk(const PtsEvaluation& evaluation)
+	{
+		return evaluation.line.naturalWidth > evaluation.line.span.x1 - evaluation.line.span.x0 + 1e-6;
 	}
 
 	PtsState NextState(const PtsParagraph& paragraph, EvaluatedLine& line)
@@ -563,6 +621,10 @@ namespace
 				continue;
 			}
 			allowed++;
+			if (paragraph.pushIn && allowed == 1 && Shrunk(evaluate(n)))
+			{
+				return {line(n)}; // pushed in, nothing pushed out
+			}
 			const PtsSolution& solution = evaluate(n).solution;
 			if (!solution.dropped.empty() &&
 				std::any_of(fitting.begin(), fitting.end(),
@@ -1083,6 +1145,8 @@ PtsSolverLine PtsMakeLine(const std::vector<PtsSolverItem>& items, const PtsSpan
 		line.expansions.insert(line.expansions.end(), gaps.begin(), gaps.end());
 		const std::vector<PtsExpansion> joins = HeadlineJoins(line.items, line.lead);
 		line.expansions.insert(line.expansions.end(), joins.begin(), joins.end());
+		const std::vector<PtsExpansion> cjk = CjkGaps(line.items, justification.cjk, line.lead);
+		line.expansions.insert(line.expansions.end(), cjk.begin(), cjk.end());
 	}
 	line.span = span;
 	if (justification.tabs != nullptr &&
@@ -1845,7 +1909,8 @@ bool PtsInHyphenationZone(const PtsEvaluation& line, double zone)
 }
 
 int PtsBestLine(int count, const std::function<double(int)>& naturalWidth, double width,
-				const std::function<const PtsEvaluation&(int)>& evaluate, const std::function<bool(int)>& isInside, double tolerance)
+				const std::function<const PtsEvaluation&(int)>& evaluate, const std::function<bool(int)>& isInside, double tolerance,
+				bool pushIn)
 {
 	if (count <= 0)
 	{
@@ -1897,7 +1962,8 @@ int PtsBestLine(int count, const std::function<double(int)>& naturalWidth, doubl
 	}
 	const int before = allowedBelow(best - 1);
 	const auto total = [&evaluate](int n) { return evaluate(n).solution.cost.total + evaluate(n).penalty; };
-	const int line = before >= 0 && total(before) < total(best) ? before : best;
+	// Pushing in first, a line that fits by shrinking is kept.
+	const int line = before >= 0 && !(pushIn && Shrunk(evaluate(best))) && total(before) < total(best) ? before : best;
 	if (evaluate(line).solution.cost.glue <= tolerance)
 	{
 		return line;

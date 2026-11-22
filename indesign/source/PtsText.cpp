@@ -26,13 +26,16 @@
 #include "IGeometry.h"
 #include "IHyphenationStyle.h"
 #include "IItemStrand.h"
+#include "IKentenStyle.h"
 #include "ILanguage.h"
 #include "IPairKernDict.h"
 #include "IPMFont.h"
+#include "IRubyStyle.h"
 #include "ITextModel.h"
 #include "ITextAttrBoolean.h"
 #include "ITextAttrClassID.h"
 #include "ITextAttrRealNumber.h"
+#include "IWarichuStyle.h"
 
 // General includes:
 #include "FileUtils.h"
@@ -329,7 +332,12 @@ namespace
 		}
 		// Alphabets set as Latin is, a glyph each, their marks shaped above
 		// (plan-parity.md, 2.6); Korean's syllables too, its conjoining jamo
-		// shaped above (plan-scripts.md, R.1).
+		// shaped above (plan-scripts.md, R.1); Chinese and Japanese, in the
+		// Basic Multilingual Plane (R.2).
+		if (PtsIsCjk(character))
+		{
+			return character <= 0xFFFF;
+		}
 		return character < 0x0300 ||						// Latin, up to the combining marks
 			(character >= 0x0370 && character <= 0x03FF) ||	// Greek
 			(character >= 0x0400 && character <= 0x052F) ||	// Cyrillic, its supplement
@@ -1136,6 +1144,12 @@ void PtsText::Shape(IComposeScanner* composeScanner, const PtsTextServices& serv
 			{
 				for (size_t j = 0; j + 1 < kerned.size(); j++)
 				{
+					// None beside Chinese or Japanese, each an em on the grid
+					// (JLReq 3.1.1), as the demo shapes them with -kern (R.2).
+					if (PtsIsCjk(fItems[visible[j]].character) || PtsIsCjk(fItems[visible[j + 1]].character))
+					{
+						continue;
+					}
 					const float kern = (kerned[j + 1].GetXPosition() - kerned[j].GetXPosition()) -
 									   (points[j + 1].GetXPosition() - points[j].GetXPosition());
 					fItems[visible[j]].width += PMReal(kern) * run.GetScale();
@@ -1177,7 +1191,8 @@ void PtsText::KernAcrossRuns(const PtsTextServices& services, IComposeScanner* c
 	}
 	const PtsRun& run1 = *fRuns[fItems[before].run];
 	const PtsRun& run2 = *fRuns[fItems[first].run];
-	if (ManualKern(run1) != kAutoKernMagicNumber ||
+	if (PtsIsCjk(fItems[before].character) || PtsIsCjk(fItems[first].character) ||
+		ManualKern(run1) != kAutoKernMagicNumber ||
 		!run1.GetDrawingStyle()->CanSimpleKernWith(run2.GetDrawingStyle(), kFalse /*horizontal*/))
 	{
 		return;
@@ -1223,6 +1238,34 @@ bool16 PtsIsTrailingSpace(uint32 character)
 */
 namespace
 {
+	/** The Chinese and Japanese gap before item i (engine.js's gapItems):
+		between two glyphs, the one before not a component of a ligature
+		with it, by the characters on either side (PtsCjkClassOf). */
+	PtsSolverItem::Gap CjkGapBefore(const PtsText& text, int32 i)
+	{
+		const PtsItem& a = text.GetItem(i - 1);
+		const PtsItem& b = text.GetItem(i);
+		if (b.component || a.IsInline() || b.IsInline() || PtsIsTrailingSpace(a.character) || PtsIsTrailingSpace(b.character))
+		{
+			return PtsSolverItem::kNoGap;
+		}
+		const PtsCjkClass before = PtsCjkClassOf(a.character);
+		const PtsCjkClass after = PtsCjkClassOf(b.character);
+		if (before == kPtsCjkLetter && after == kPtsCjkLetter)
+		{
+			return PtsSolverItem::kCjkGap;
+		}
+		if (before == kPtsCjkLetter && after == kPtsWestern)
+		{
+			return PtsSolverItem::kMixedBefore;
+		}
+		if (before == kPtsWestern && after == kPtsCjkLetter)
+		{
+			return PtsSolverItem::kMixedAfter;
+		}
+		return PtsSolverItem::kNoGap;
+	}
+
 	/** The items from to end as the solver sees them. */
 	std::vector<PtsSolverItem> ItemsOf(const PtsText& text, int32 from, int32 end, const PtsParagraphSettings& settings)
 	{
@@ -1244,8 +1287,10 @@ namespace
 			item.headline = text.GetItem(i).headline;
 			// A gap before it between two words of Thai and the scripts like
 			// it, or between two of their clusters (engine.js's gapItems); or
-			// a headline join (MarkHeadlineJoins).
-			if (PtsWordBreakAt(text, i, settings))
+			// a headline join (MarkHeadlineJoins). None between Chinese or
+			// Japanese characters, which break there too (R.2).
+			if (PtsWordBreakAt(text, i, settings) && PtsIsUnspaced(text.GetItem(i - 1).character) &&
+				PtsIsUnspaced(text.GetItem(i).character))
 			{
 				item.gap = PtsSolverItem::kWordGap;
 			}
@@ -1261,6 +1306,12 @@ namespace
 				{
 					item.gap = PtsSolverItem::kClusterGap;
 				}
+			}
+			// Chinese and Japanese gaps (R.3): between two kanji or kana,
+			// and beside a Latin letter or digit, where no other gap is.
+			if (settings.cjkText && i > from && item.gap == PtsSolverItem::kNoGap)
+			{
+				item.gap = CjkGapBefore(text, i);
 			}
 			const PtsItem& textItem = text.GetItem(i);
 			item.kashida = textItem.kashida;
@@ -1712,6 +1763,7 @@ bool16 PtsCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex
 		return kFalse;
 	}
 	TextIndex index = start;
+	bool16 cjk = kFalse;
 	while (index < end)
 	{
 		int32 length = 0;
@@ -1732,6 +1784,7 @@ bool16 PtsCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex
 			{
 				*worldReady = kTrue;
 			}
+			cjk = cjk || PtsIsCjk(character);
 			if (!IsSupportedCharacter(character))
 			{
 				const bool16 needsWorldReady = NeedsWorldReady(character);
@@ -1745,6 +1798,29 @@ bool16 PtsCanCompose(IComposeScanner* composeScanner, TextIndex start, TextIndex
 			}
 		}
 		index += length;
+	}
+	// Ruby, warichu and kenten, which a Japanese InDesign sets and PTS
+	// doesn't (plan-scripts.md, R.8): the Japanese composers' work.
+	for (TextIndex at = start; cjk && at < end;)
+	{
+		int32 left = 0;
+		IDrawingStyle* style = composeScanner->GetCompleteStyleAt(at, &left);
+		InterfacePtr<IRubyStyle> ruby(style, UseDefaultIID());
+		InterfacePtr<IWarichuStyle> warichu(style, UseDefaultIID());
+		InterfacePtr<IKentenStyle> kenten(style, UseDefaultIID());
+		const char* what = ruby != nil && ruby->GetRubyFlag() ? "ruby"
+			: warichu != nil && warichu->GetWarichuFlag() ? "warichu"
+			: kenten != nil && kenten->GetKentenKind() != IKentenStyle::Kenten_None ? "kenten" : nullptr;
+		if (what != nullptr)
+		{
+			PtsLog("Paragraph at %d has %s at %d: Adobe Paragraph Composer\n", start, what, at);
+			return kFalse;
+		}
+		if (style == nil || left <= 0)
+		{
+			break;
+		}
+		at += left;
 	}
 	// Bullets and numbering: the marker is an adornment Adobe's composers add
 	// and a third-party one can't make (indesign-quirks.md). After the scan,

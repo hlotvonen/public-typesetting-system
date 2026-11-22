@@ -86,8 +86,11 @@ struct PtsSolverItem
 		between two clusters inside a word; an expansion with wordGap's limit
 		(PtsMakeLine). kHeadlineGap between two syllables of Devanagari,
 		Bengali or Gurmukhi the headline joins (PtsItem::headlineJoin): an
-		expansion that only a modifier stretches. The solver doesn't read it. */
-	enum Gap { kNoGap, kWordGap, kClusterGap, kHeadlineGap };
+		expansion that only a modifier stretches. kCjkGap between two kanji
+		or kana, kMixedBefore between a kanji or kana and a Latin letter or
+		digit after it, kMixedAfter the other way round (plan-scripts.md,
+		R.3; engine.js's gapItems). The solver doesn't read it. */
+	enum Gap { kNoGap, kWordGap, kClusterGap, kHeadlineGap, kCjkGap, kMixedBefore, kMixedAfter };
 	Gap gap = kNoGap;
 	/** A kashida may go before it: it starts a letter at its word's kashida
 		point (PtsKashidaPoints), a join a tatweel may go in, not inside a
@@ -144,8 +147,9 @@ struct PtsExpansion
 		lengthened Arabic join; a space a modifier fixed, as French punctuation
 		spacing does before ; ! ?; a run of spaces with a flush space, taking
 		all the stretch; a gap between two words, or clusters, of Thai; a
-		headline join, Devanagari's. The solver doesn't read it. */
-	enum Kind { kSpace, kLetter, kGlyph, kSentence, kIndent, kKashida, kFixed, kFlush, kWord, kCluster, kHeadline };
+		headline join, Devanagari's; Japanese–Western spacing, a gap between
+		two kanji or kana. The solver doesn't read it. */
+	enum Kind { kSpace, kLetter, kGlyph, kSentence, kIndent, kKashida, kFixed, kFlush, kWord, kCluster, kHeadline, kMixed, kCjk };
 
 	int after = 0;
 	int count = 0;

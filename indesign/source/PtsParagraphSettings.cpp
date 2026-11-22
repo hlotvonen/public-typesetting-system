@@ -33,6 +33,7 @@
 #include "ILanguage.h"
 #include "ITextAttrWideString.h"
 #include "IKashidaAttr.h"
+#include "IMojikumiStyle.h"
 #include "ITextModel.h"
 #include "IStoryOptions.h"
 
@@ -565,15 +566,29 @@ namespace
 			settings.bidi = std::any_of(levels.levels.begin(), levels.levels.end(),
 										[&levels](uint8_t level) { return level != levels.level; });
 			settings.scripts = PtsScriptRuns(text);
-			settings.wordBreaks = PtsWordBreaks(text);
-			if (!settings.wordBreaks.empty())
-			{
-				settings.wordGap = PtsWordGapOf(settings.stack, PtsContextOf(settings, PtsLineStart(), PtsSpan()), PtsWordGap());
-			}
 			if (settings.text.empty())
 			{
 				settings.text = read; // the context its runs are shaped in
 			}
+		}
+		// Where lines break inside Thai and the scripts like it, and beside
+		// Chinese and Japanese, at the paragraph's strictness (R.2).
+		InterfacePtr<IHyphenationStyle> hyphenationStyle(startStyle, UseDefaultIID());
+		InterfacePtr<ILanguage> language(hyphenationStyle != nil ? hyphenationStyle->QueryLanguage() : nil);
+		settings.language = language != nil ? language->GetICULocaleString() : std::string();
+		settings.wordBreaks = PtsWordBreaks(text, settings.language, settings.lineBreak);
+		settings.cjkText = std::any_of(text.begin(), text.end(), [](char16_t c) { return PtsIsCjk(c); });
+		if (settings.cjkText)
+		{
+			// Push In First from InDesign's kinsoku type, which means nothing
+			// without a kinsoku set: an English InDesign has none (R.0).
+			InterfacePtr<IMojikumiStyle> mojikumi(startStyle, UseDefaultIID());
+			settings.pushIn = mojikumi != nil && mojikumi->GetKinsokuTable() != kInvalidUID &&
+							  mojikumi->GetKinsokuType() == IMojikumiStyle::kKinsoku_PushInFirst;
+		}
+		if (std::any_of(text.begin(), text.end(), [](char16_t c) { return PtsIsUnspaced(c); }) && !settings.wordBreaks.empty())
+		{
+			settings.wordGap = PtsWordGapOf(settings.stack, PtsContextOf(settings, PtsLineStart(), PtsSpan()), PtsWordGap());
 		}
 
 		InterfacePtr<IJustificationStyle> justification(startStyle, UseDefaultIID());

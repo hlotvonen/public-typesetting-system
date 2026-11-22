@@ -117,12 +117,44 @@ bool PtsIsComplex(char32_t character);
 	scripts.js's isUnspacedScript, by the character. */
 bool PtsIsUnspaced(char32_t character);
 
-/** Where a line may break between two words of a script written without
-	spaces: ICU's line breaks, which find such words with its dictionaries,
-	between two characters PtsIsUnspaced, as the demo's segmenter (D.1).
-	language: a BCP 47 tag or empty.
+/** @return true for a character of Chinese or Japanese, not Hangul: the
+	ideographs (Han), kana, Bopomofo, the CJK symbols and punctuation, the
+	enclosed and compatibility characters, and the fullwidth forms
+	(plan-scripts.md, R.2). Between two of them a line may break, as UAX #14
+	allows it. */
+bool PtsIsCjk(char32_t character);
+
+/** What kind of character it is for the spacing around it (R.3):
+	kPtsCjkLetter, a kanji (hanzi), kana or a mark that goes with them (々,
+	ー), not their punctuation nor Hangul; kPtsWestern, a letter or digit set
+	as Latin is, not full width; else kPtsNeither. scripts.js's cjkClassAt. */
+enum PtsCjkClass { kPtsNeither, kPtsCjkLetter, kPtsWestern };
+PtsCjkClass PtsCjkClassOf(char32_t character);
+
+/** @return true for a Han ideograph, which Korean writes as Hanja. */
+bool PtsIsHan(char32_t character);
+
+/** @return true for a Hangul syllable or jamo, of any form. */
+bool PtsIsHangul(char32_t character);
+
+/** Where a line may break inside text without spaces between its words:
+	ICU's line breaks (UAX #14), which find such words with its
+	dictionaries. Between two characters PtsIsUnspaced, as the demo's
+	segmenter (D.1); and wherever either side is PtsIsCjk and neither is
+	Hangul, at strictness, as linebreak.js's (R.2): in Korean (ko), not
+	between two ideographs, which are inside breaks there (PtsInsideBreakAt).
+	language: a BCP 47 tag or empty. strictness: CSS's line-break,
+	"strict", "normal" or "loose".
 	@return UTF-16 indices, in order; empty if ICU couldn't. */
-std::vector<int> PtsWordBreaks(const std::u16string& text, const std::string& language = std::string());
+std::vector<int> PtsWordBreaks(const std::u16string& text, const std::string& language = std::string(),
+							   const std::string& strictness = "strict");
+
+/** Whether a line may break inside a word between a and b only as a
+	fallback (engine.js's inside breaks): between two Hangul syllables, a
+	syllable and an ideograph (Hanja) either way; and, in Korean, between
+	two ideographs. As linebreak.js marks them. b starts a syllable or is
+	an ideograph. */
+bool PtsInsideBreakAt(char32_t a, char32_t b, bool korean);
 
 /** The code point at a UTF-16 index, and how many units it takes. */
 char32_t PtsCodePointAt(const std::u16string& text, size_t index, int* units = nullptr);

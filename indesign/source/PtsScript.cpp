@@ -245,6 +245,8 @@ globalThis.pts = {
 		case PtsExpansion::kWord: return "word";
 		case PtsExpansion::kCluster: return "cluster";
 		case PtsExpansion::kHeadline: return "headline";
+		case PtsExpansion::kMixed: return "mixed";
+		case PtsExpansion::kCjk: return "cjk";
 		case PtsExpansion::kSpace: break;
 		}
 		return "space";
@@ -263,6 +265,8 @@ globalThis.pts = {
 		if (name == "word") return PtsExpansion::kWord;
 		if (name == "cluster") return PtsExpansion::kCluster;
 		if (name == "headline") return PtsExpansion::kHeadline;
+		if (name == "mixed") return PtsExpansion::kMixed;
+		if (name == "cjk") return PtsExpansion::kCjk;
 		return fallback;
 	}
 

@@ -69,6 +69,17 @@ struct PtsWordGap
 	bool distribute = false;
 };
 
+/** Chinese and Japanese spacing (JLReq 3.2.6, 3.8): with autospace, a
+	quarter em of the kanji or kana between it and a Latin letter or digit
+	beside it, shrinking to an eighth and stretching to a half; max, how far
+	the gap between two kanji or kana may stretch, in ems of the letter after
+	it. engine.js's style.cjk, DEFAULT_CJK, the spacing part. */
+struct PtsCjk
+{
+	bool autospace = true;
+	double max = 0.25;
+};
+
 /** A paragraph's Justification settings, which make a line's expansions. */
 struct PtsJustification
 {
@@ -77,6 +88,7 @@ struct PtsJustification
 	PtsGlyphScaling glyphScaling;
 	PtsKashida kashida;
 	PtsWordGap wordGap;
+	PtsCjk cjk;
 	/** Its tab stops; null for none, a tab then set at its own width. */
 	std::shared_ptr<const PtsTabs> tabs;
 };
@@ -567,7 +579,8 @@ bool PtsHasParagraphState(const PtsModifierStack& stack);
 	if no other fits. Ends inside a word (isInside: between Hangul
 	syllables) are taken only when no word fits, or when that line stretches
 	past the tolerance and the longest allowed one inside the next word
-	costs less: engine.js's bestLine.
+	costs less: engine.js's bestLine. With pushIn, a line that fits by
+	shrinking is kept over the one before.
 	@param count IN how many ends there are.
 	@param naturalWidth IN the natural width of the line up to end n, to
 		guess where to start looking.
@@ -575,11 +588,12 @@ bool PtsHasParagraphState(const PtsModifierStack& stack);
 	@param evaluate IN the tentative line up to end n.
 	@param isInside IN whether end n is inside a word; none are if null.
 	@param tolerance IN TeX's \tolerance, for the line's glue.
+	@param pushIn IN Push In First (PtsParagraph::pushIn).
 	@return the chosen end's index, or -1 if none fits.
 */
 int PtsBestLine(int count, const std::function<double(int)>& naturalWidth, double width,
 				const std::function<const PtsEvaluation&(int)>& evaluate,
-				const std::function<bool(int)>& isInside = nullptr, double tolerance = 200);
+				const std::function<bool(int)>& isInside = nullptr, double tolerance = 200, bool pushIn = false);
 
 /** Sets the width of each tab on the line (PtsSolverItem::isTab) from its
 	tab stops (line.tabs), at natural spacing from the span's start, and pins
@@ -670,6 +684,10 @@ struct PtsParagraph
 	double hyphenationZone = 0.0;
 	/** TeX's \tolerance. */
 	double tolerance = 200;
+	/** Push in first (JLReq 3.8.2, InDesign's Push In First): the longest
+		allowed line that fits by shrinking is the only one tried, nothing
+		pushed out to the next line. engine.js's cjk.adjust "push-in-first". */
+	bool pushIn = false;
 	/** The first line's index and line state: not the paragraph's first
 		line if composing starts later in it. */
 	PtsLineStart start;

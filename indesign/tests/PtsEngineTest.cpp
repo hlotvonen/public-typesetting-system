@@ -1943,6 +1943,140 @@ int main()
 						 0.0, evaluation), "before it: measured");
 	});
 
+	Test("CJK gaps: between kanji and kana, stretching to cjk.max; Japanese–Western spacing, a quarter em of the kanji (R.3)", []
+	{
+		// "aaAa": two kanji, a Latin letter, a kanji; size 10, the Latin 8.
+		std::vector<PtsSolverItem> items = Items("aaAa");
+		for (PtsSolverItem& item : items)
+		{
+			item.size = 10.0;
+		}
+		items[2].size = 8.0;
+		items[0].gap = PtsSolverItem::kCjkGap; // at the line's start: none
+		items[1].gap = PtsSolverItem::kCjkGap;
+		items[2].gap = PtsSolverItem::kMixedBefore;
+		items[3].gap = PtsSolverItem::kMixedAfter;
+		const auto gapsOf = [&items](const PtsJustification& justification)
+		{
+			std::vector<PtsExpansion> gaps;
+			for (const PtsExpansion& e : PtsMakeLine(items, Span(0, 100), justification).expansions)
+			{
+				if (e.kind == PtsExpansion::kCjk || e.kind == PtsExpansion::kMixed)
+				{
+					gaps.push_back(e);
+				}
+			}
+			return gaps;
+		};
+		const std::vector<PtsExpansion> gaps = gapsOf(PtsJustification());
+		Ok(gaps.size() == 3, "three gaps");
+		Ok(gaps[0].kind == PtsExpansion::kCjk && gaps[0].after == 0, "kanji–kanji");
+		Near(gaps[0].natural, 0.0, "nothing at first");
+		Near(gaps[0].limits.stretch, 2.5, "to a quarter em");
+		Near(gaps[0].limits.shrink, 0.0, "never shrinks");
+		Ok(gaps[1].kind == PtsExpansion::kMixed && gaps[2].kind == PtsExpansion::kMixed, "kanji–Latin, Latin–kanji");
+		for (const PtsExpansion& mixed : {gaps[1], gaps[2]})
+		{
+			Near(mixed.natural, 2.5, "a quarter em of the kanji");
+			Near(mixed.limits.shrink, 1.25, "to an eighth");
+			Near(mixed.limits.stretch, 2.5, "to a half");
+		}
+		Ok(gaps[1].priority < gaps[0].priority, "mixed before cjk");
+		Near(PtsMakeLine(items, Span(0, 100), PtsJustification()).naturalWidth, 45.0, "the mixed spaces in its width");
+		PtsJustification off;
+		off.cjk.autospace = false;
+		off.cjk.max = 0.5;
+		const std::vector<PtsExpansion> without = gapsOf(off);
+		Ok(without.size() == 1 && without[0].kind == PtsExpansion::kCjk, "without autospace, no mixed spaces");
+		Near(without[0].limits.stretch, 5.0, "cjk.max");
+	});
+
+	Test("CJK gaps: Justify stretches word spaces, then mixed spaces, then the gaps; past their max, the gaps", []
+	{
+		// "aa aAaa": kanji, a space, kanji, Latin, kanji; all 10 wide at size 10.
+		std::vector<PtsSolverItem> items = Items("aa aAaa");
+		for (PtsSolverItem& item : items)
+		{
+			item.size = 10.0;
+		}
+		items[1].gap = items[6].gap = PtsSolverItem::kCjkGap;
+		items[4].gap = PtsSolverItem::kMixedBefore;
+		items[5].gap = PtsSolverItem::kMixedAfter;
+		const auto widths = [&items](double width)
+		{
+			const PtsSpan span = Span(0, width);
+			const PtsEvaluation e = PtsEvaluateLine(Stack({"justify"}), PtsMakeLine(items, span, PtsJustification()), Context(span));
+			Near(e.solution.xs.back() + 10, width, "fills the line at " + std::to_string(width));
+			std::map<PtsExpansion::Kind, std::vector<double>> out;
+			for (size_t k = 0; k < e.line.expansions.size(); k++)
+			{
+				out[e.line.expansions[k].kind].push_back(e.solution.widths[k]);
+			}
+			return out;
+		};
+		// Natural 60 + 5 + 2.5 + 2.5 = 70. At 74: the space to its max (6.65),
+		// the mixed spaces 1.175 more each, the gaps nothing.
+		std::map<PtsExpansion::Kind, std::vector<double>> at = widths(74);
+		NearAll(at[PtsExpansion::kSpace], {6.65});
+		NearAll(at[PtsExpansion::kMixed], {3.675, 3.675});
+		NearAll(at[PtsExpansion::kCjk], {0.0, 0.0});
+		// At 80: the mixed spaces at their max (5), the gaps the rest.
+		at = widths(80);
+		NearAll(at[PtsExpansion::kMixed], {5.0, 5.0});
+		NearAll(at[PtsExpansion::kCjk], {(80.0 - 76.65) / 2, (80.0 - 76.65) / 2});
+		// At 68: the space shrinks first (to 4), then the mixed spaces.
+		at = widths(68);
+		NearAll(at[PtsExpansion::kSpace], {4.0});
+		NearAll(at[PtsExpansion::kMixed], {2.0, 2.0});
+	});
+
+	Test("push in first: a line that fits by shrinking is kept, in both composers (R.3)", []
+	{
+		// The single-line composer: the longest line fits by shrinking, the
+		// shorter one costs less.
+		std::vector<PtsEvaluation> lines = {Tentative(true, 10), Tentative(true, 50)};
+		lines[0].line.span = lines[1].line.span = Span(0, 100);
+		lines[0].line.naturalWidth = 90;
+		lines[1].line.naturalWidth = 104;
+		const auto best = [&lines](bool pushIn)
+		{
+			return PtsBestLine(2, [&lines](int n) { return lines[n].line.naturalWidth; }, 100,
+							   [&lines](int n) -> const PtsEvaluation& { return lines[n]; }, nullptr, 200, pushIn);
+		};
+		Ok(best(false) == 0, "by cost, the shorter");
+		Ok(best(true) == 1, "pushing in, the longer");
+		lines[1].line.naturalWidth = 99;
+		Ok(best(true) == 0, "one that doesn't shrink isn't kept");
+		// The paragraph composer: ten words of 20 and one of 10 fit in 252
+		// only shrunk 8 of 10; without the short word, stretched 7 of 14.85.
+		const std::string text = "aa aa aa aa aa aa aa aa aa aa a aaaa";
+		PtsParagraph paragraph = Paragraph(text, {"justify"}, 252);
+		Ok(PtsBreakParagraph(paragraph)[0].end == 30, "by cost, the word pushed out");
+		paragraph.pushIn = true;
+		Ok(PtsBreakParagraph(paragraph)[0].end == 32, "pushing in, it stays");
+	});
+
+	Test("the fast path: lines with CJK gaps cost what they do built", []
+	{
+		int failed = 0;
+		for (uint32_t seed = 1; seed <= 30; seed++)
+		{
+			PtsFastCheck::Setting setting = PtsFastCheck::RandomSetting(seed);
+			for (size_t k = 1; k < setting.items.size(); k++)
+			{
+				if (!setting.items[k].isSpace && !setting.items[k - 1].isSpace)
+				{
+					setting.items[k].gap = k % 5 == 0 ? PtsSolverItem::kMixedBefore : k % 7 == 0 ? PtsSolverItem::kMixedAfter
+						: PtsSolverItem::kCjkGap;
+				}
+			}
+			setting.justification.cjk.max = seed % 2 == 0 ? 0.25 : 0.5;
+			PtsFastCheck::Check(Stack({"justify"}), setting, "cjk gaps");
+			failed += PtsFastCheck::SameBreaks(Stack({"justify"}), setting, "cjk gaps") ? 0 : 1;
+		}
+		Ok(failed == 0, "the same breaks");
+	});
+
 	return Finish();
 }
 

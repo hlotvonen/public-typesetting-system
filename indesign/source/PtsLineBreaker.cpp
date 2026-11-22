@@ -34,6 +34,7 @@
 #include "PtsParagraphSettings.h"
 #include "PtsReplay.h"
 #include "PtsText.h"
+#include "PtsUnicode.h"
 
 namespace
 {
@@ -403,34 +404,21 @@ namespace
 		return from;
 	}
 
-	/** Whether a character is Hangul, and whether it starts a syllable: a
-		syllable's own character, a standalone letter or a leading consonant
-		jamo, not a vowel or a trailing consonant joining one. */
-	bool IsHangul(uint32 c)
-	{
-		return (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0x1100 && c <= 0x11FF) || (c >= 0x3130 && c <= 0x318F) ||
-			   (c >= 0xA960 && c <= 0xA97F) || (c >= 0xD7B0 && c <= 0xD7FF);
-	}
-
-	bool StartsHangulSyllable(uint32 c)
-	{
-		return (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0x1100 && c <= 0x115F) || (c >= 0x3130 && c <= 0x318F) ||
-			   (c >= 0xA960 && c <= 0xA97F);
-	}
-
 	/** Where the text's items may end a line inside a word, after from and
-		before to: between two Hangul syllables, which Korean allows, as
-		engine.js's inside breaks; not inside a ligature. The composers take
-		them only when a word doesn't fit or every line without them
-		stretches past the tolerance (PtsParagraph::isInside).
+		before to: between two Hangul syllables, which Korean allows, a
+		syllable and an ideograph (Hanja), and in Korean two ideographs
+		(PtsInsideBreakAt), as engine.js's inside breaks; not inside a
+		ligature. The composers take them only when a word doesn't fit or
+		every line without them stretches past the tolerance (PtsParagraph::isInside).
 		@return item indices, in order. */
-	std::vector<int32> InsideEnds(const PtsText& text, int32 from, int32 to)
+	std::vector<int32> InsideEnds(const PtsText& text, int32 from, int32 to, const PtsParagraphSettings& settings)
 	{
+		const std::string& language = settings.language;
+		const bool korean = language.compare(0, 2, "ko") == 0 && (language.size() == 2 || language[2] == '_' || language[2] == '-');
 		std::vector<int32> ends;
 		for (int32 k = from + 1; k < to; k++)
 		{
-			if (IsHangul(text.GetItem(k - 1).character) && StartsHangulSyllable(text.GetItem(k).character) &&
-				!text.GetItem(k).component)
+			if (!text.GetItem(k).component && PtsInsideBreakAt(text.GetItem(k - 1).character, text.GetItem(k).character, korean))
 			{
 				ends.push_back(k);
 			}
@@ -514,8 +502,8 @@ namespace
 				ends.push_back(end);
 			}
 		}
-		// Between Hangul syllables, up to a line end too.
-		const std::vector<int32> inside = InsideEnds(text, from, endsLine ? ends.back() : count);
+		// Between Hangul syllables, and beside Hanja, up to a line end too.
+		const std::vector<int32> inside = InsideEnds(text, from, endsLine ? ends.back() : count, settings);
 		ends.insert(ends.end(), inside.begin(), inside.end());
 		std::sort(ends.begin(), ends.end());
 		ends.erase(std::unique(ends.begin(), ends.end()), ends.end());
@@ -592,7 +580,8 @@ namespace
 		};
 		const int best = PtsBestLine(static_cast<int>(ends.size()),
 									 [&visibleWidth](int n) { return ::ToDouble(visibleWidth[n]); },
-									 ::ToDouble(width), evaluate, [&isInside](int n) { return static_cast<bool>(isInside[n]); });
+									 ::ToDouble(width), evaluate, [&isInside](int n) { return static_cast<bool>(isInside[n]); },
+									 200, settings.pushIn);
 		if (best < 0)
 		{
 			return from;
@@ -1151,7 +1140,7 @@ bool16 PtsLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 	// Between Hangul syllables: inside ones (PtsParagraph::isInside), unless
 	// also a hyphenation point.
 	std::vector<bool> isInside(count + 1, false);
-	for (int32 end : InsideEnds(text, 0, count))
+	for (int32 end : InsideEnds(text, 0, count, start.settings))
 	{
 		isInside[end] = !std::binary_search(hyphenEnds.begin(), hyphenEnds.end(), end);
 		candidates.push_back(end);
@@ -1194,6 +1183,7 @@ bool16 PtsLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 	paragraph.isInside = [&isInside](int end) { return static_cast<bool>(isInside[end]); };
 	paragraph.hyphenLimit = settings.hyphenation.limit;
 	paragraph.hyphenationZone = settings.hyphenation.zone;
+	paragraph.pushIn = settings.pushIn;
 	// Toward Fewer Hyphens, looser lines are tried, so one may stand in for a
 	// hyphen (engine.js's hyphenFactor).
 	if (settings.hyphenation.enabled)
