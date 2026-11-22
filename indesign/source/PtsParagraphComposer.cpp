@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,8 @@
 #include "IComposeScanner.h"
 #include "ICompositionUtils.h"
 #include "IDrawingStyle.h"
+#include "IHyphenationStyle.h"
+#include "IWaxIterator.h"
 #include "IItemStrand.h"
 #include "IK2ServiceProvider.h"
 #include "IK2ServiceRegistry.h"
@@ -46,7 +49,10 @@
 #include "PtsLineBreaker.h"
 #include "PtsLineFitter.h"
 #include "PtsLog.h"
+#include "PtsParagraphSettings.h"
+#include "PtsReplay.h"
 #include "PtsText.h"
+#include "PtsUnicode.h"
 
 namespace
 {
@@ -81,6 +87,15 @@ namespace
 		tiles, whether it says it has an owned item, and its runs, glyphs and
 		adornments. For footnotes in PTS (plan-parity.md 2.1). */
 	const char* kFootnoteProbeFlag = "PTS-footnote-probe";
+
+	/** While ~/Library/Logs/PTS-break-probe exists, each paragraph logs its
+		lines once composed, whichever composer set them (with
+		PTS-adobe-probe, Adobe's): each line's text, whether it ends in a
+		hyphen, its natural width (its characters' widths, kerned and
+		tracked, at desired spacing, trailing spaces left out) and its
+		tile's width; and the paragraph's hyphenation settings. To compare
+		where PTS and Adobe's composers break the same paragraph. */
+	const char* kBreakProbeFlag = "PTS-break-probe";
 
 
 	/** Logs a wax line's position, tiles and text spans. */
@@ -250,6 +265,204 @@ namespace
 
 namespace
 {
+	/** Appends a character as UTF-8. */
+	void AppendUtf8(std::string& out, uint32 c)
+	{
+		if (c < 0x80)
+		{
+			out += static_cast<char>(c);
+		}
+		else if (c < 0x800)
+		{
+			out += static_cast<char>(0xC0 | (c >> 6));
+			out += static_cast<char>(0x80 | (c & 0x3F));
+		}
+		else if (c < 0x10000)
+		{
+			out += static_cast<char>(0xE0 | (c >> 12));
+			out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+			out += static_cast<char>(0x80 | (c & 0x3F));
+		}
+		else
+		{
+			out += static_cast<char>(0xF0 | (c >> 18));
+			out += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
+			out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+			out += static_cast<char>(0x80 | (c & 0x3F));
+		}
+	}
+
+	/** The characters from start to end. */
+	std::vector<uint32> CharactersOf(IComposeScanner* composeScanner, TextIndex start, TextIndex end)
+	{
+		std::vector<uint32> characters;
+		TextIndex index = start;
+		while (index < end)
+		{
+			int32 length = 0;
+			TextIterator iter = composeScanner->QueryDataAt(index, nil, &length);
+			if (iter.IsNull() || length <= 0)
+			{
+				break;
+			}
+			length = std::min(length, static_cast<int32>(end - index));
+			for (int32 i = 0; i < length; i++)
+			{
+				characters.push_back(UTF32TextChar(iter[i]).GetValue());
+			}
+			index += length;
+		}
+		return characters;
+	}
+
+	/** PTS-break-probe: a paragraph's lines, as set (kBreakProbeFlag). */
+	void LogBreaks(IComposeScanner* composeScanner, const PtsTextServices& services, TextIndex paragraphStart,
+				   TextIndex paragraphEnd, const char* by)
+	{
+		const std::vector<uint32> text = CharactersOf(composeScanner, paragraphStart, paragraphEnd + 1);
+		const auto at = [&text, paragraphStart](TextIndex index) -> uint32
+		{
+			const TextIndex k = index - paragraphStart;
+			return k >= 0 && k < static_cast<TextIndex>(text.size()) ? text[k] : 0;
+		};
+		std::string out;
+		Append(out, "Break probe, %s: paragraph [%d, %d)", by, paragraphStart, paragraphEnd);
+		IDrawingStyle* style = composeScanner->GetCompleteStyleAt(paragraphStart);
+		InterfacePtr<IHyphenationStyle> hyphenation(style, UseDefaultIID());
+		if (hyphenation != nil)
+		{
+			Append(out, ", hyphenation method %d, words %d+, %d before, %d after, limit %d, zone %.2f, factor %.4f, capitalized %d, last word %d",
+				   static_cast<int>(hyphenation->GetHyphenationMethod()), hyphenation->ShortestWord(), hyphenation->MinCharsBefore(),
+				   hyphenation->MinCharsAfter(), hyphenation->GetLadderLimit(), ::ToDouble(hyphenation->HyphenationZone()),
+				   hyphenation->GetHyphenationPenaltyFactor(), hyphenation->HyphenateCapitalized(),
+				   !hyphenation->PreventLastWordHyphen());
+		}
+		InterfacePtr<ICompositionStyle> composition(style, UseDefaultIID());
+		if (composition != nil)
+		{
+			Append(out, ", indents %.2f %.2f first %.2f", ::ToDouble(composition->IndentLeftBody()),
+				   ::ToDouble(composition->IndentRightBody()), ::ToDouble(composition->IndentLeftFirst()));
+		}
+		out += "\n";
+		std::unique_ptr<const IWaxIterator> iterator(PtsNewWaxIterator(composeScanner));
+		int lines = 0;
+		TextIndex reached = paragraphStart;
+		std::vector<int32> ends;
+		std::vector<double> columns; // each line's width, which differs where the paragraph goes on in another frame
+		for (const IWaxLine* waxLine = iterator != nullptr ? iterator->GetFirstWaxLine(paragraphStart) : nil;
+			 waxLine != nil && waxLine->TextOrigin() < paragraphEnd; waxLine = iterator->GetNextWaxLine())
+		{
+			const TextIndex origin = waxLine->TextOrigin();
+			const int32 span = waxLine->GetTextSpan();
+			reached = origin + span;
+			ends.push_back(static_cast<int32>(reached - paragraphStart));
+			PMReal width = 0.0;
+			for (int32 i = 0; i < waxLine->GetNumberOfTiles(); i++)
+			{
+				width += waxLine->GetTargetWidth(i);
+			}
+			columns.push_back(::ToDouble(width));
+			// Natural width, as PTS measures the text.
+			PtsText line;
+			PMReal natural = 0.0;
+			if (line.Read(composeScanner, services, origin, origin + span, -1.0))
+			{
+				PMReal sum = 0.0;
+				for (int32 k = 0; k < line.Count(); k++)
+				{
+					sum += line.GetItem(k).width;
+					if (!PtsIsTrailingSpace(line.GetItem(k).character))
+					{
+						natural = sum;
+					}
+				}
+			}
+			const uint32 last = at(origin + span - 1);
+			const uint32 next = at(origin + span);
+			const bool hyphen = PtsIsLetter(static_cast<char32_t>(last)) && PtsIsLetter(static_cast<char32_t>(next));
+			Append(out, "  %d: %.2f of %.2f, \"", ++lines, ::ToDouble(natural), ::ToDouble(width));
+			for (TextIndex index = origin; index < origin + span; index++)
+			{
+				const uint32 c = at(index);
+				if (c != kTextChar_CR)
+				{
+					AppendUtf8(out, c == kTextChar_SoftCR ? 0x21B5 : c);
+				}
+			}
+			out += hyphen ? "-\"\n" : "\"\n";
+		}
+		if (reached < paragraphEnd)
+		{
+			// The single-line composer, a line at a time: logged once it's all there.
+			if (PtsLogVerbose())
+			{
+				PtsLog("Break probe, %s: paragraph [%d, %d): its lines reach %d so far\n", by, paragraphStart, paragraphEnd, reached);
+			}
+			return;
+		}
+		PtsLog("%s", out.c_str());
+
+		// The paragraph as data, to set it again outside InDesign
+		// (tests/break-probe.mjs): its text, each character's width as PTS
+		// measures it, the hyphenation points (the index after each) with the
+		// hyphen's width there, the column's width, the font size, where
+		// the lines end and each line's width.
+		PtsParagraphSettings settings;
+		PtsText all;
+		if (!PtsGetParagraphSettings(composeScanner, services, paragraphStart, paragraphStart, paragraphEnd, PtsFrame(), settings) ||
+			!all.Read(composeScanner, services, paragraphStart, paragraphEnd, -1.0, &settings))
+		{
+			PtsLog("Break probe data: none, the paragraph couldn't be read\n");
+			return;
+		}
+		std::string data;
+		Append(data, "Break probe data: {\"by\":\"%s\",\"start\":%d,\"column\":%.3f,\"text\":\"", by, paragraphStart,
+			   ::ToDouble(iterator != nullptr && iterator->GetFirstWaxLine(paragraphStart) != nil ?
+						  iterator->GetFirstWaxLine(paragraphStart)->GetTargetWidth(0) : PMReal(0.0)));
+		for (TextIndex index = paragraphStart; index < paragraphEnd; index++)
+		{
+			const uint32 c = at(index);
+			if (c == '"' || c == '\\')
+			{
+				data += '\\';
+				data += static_cast<char>(c);
+			}
+			else if (c < 0x20)
+			{
+				Append(data, "\\u%04x", c);
+			}
+			else
+			{
+				AppendUtf8(data, c);
+			}
+		}
+		data += "\",\"widths\":[";
+		for (int32 k = 0; k < all.Count(); k++)
+		{
+			Append(data, k == 0 ? "%.3f" : ",%.3f", ::ToDouble(all.GetItem(k).width));
+		}
+		data += "],\"hyphens\":[";
+		for (size_t n = 0; n < settings.hyphens.size(); n++)
+		{
+			PtsLeadGlyph hyphen;
+			PtsHyphenAt(all, settings.hyphens[n], settings, &hyphen);
+			Append(data, n == 0 ? "[%d,%.3f]" : ",[%d,%.3f]", settings.hyphens[n], hyphen.width);
+		}
+		Append(data, "],\"size\":%.3f,\"zone\":%.3f,\"limit\":%d,\"penalty\":%.3f,\"lines\":[", settings.style.fontSize,
+			   settings.hyphenation.zone, settings.hyphenation.limit, settings.hyphenation.penalty);
+		for (size_t n = 0; n < ends.size(); n++)
+		{
+			Append(data, n == 0 ? "%d" : ",%d", ends[n]);
+		}
+		data += "],\"columns\":[";
+		for (size_t n = 0; n < columns.size(); n++)
+		{
+			Append(data, n == 0 ? "%.3f" : ",%.3f", columns[n]);
+		}
+		data += "]}\n";
+		PtsLog("%s", data.c_str());
+	}
+
 	/** Appends where InDesign puts the cursor for each offset in a wax run
 		or line (IWaxHitTest::GetLocationOf), x only: test S2. */
 	void AppendCaretXs(const IPMUnknown* wax, int32 count, std::string& out)
@@ -483,6 +696,9 @@ bool16 PtsComposer::Recompose(IParagraphComposer::RecomposeHelper* helper)
 	bool16 result = kFalse;
 	std::vector<TextIndex> footnotes; // PTS-footnote-probe's
 	ParcelKey footnoteKey;
+	TextIndex breakStart = 0; // PTS-break-probe's
+	TextIndex breakEnd = 0;
+	const char* by = "";
 	do
 	{
 		if (helper == nil)
@@ -492,6 +708,9 @@ bool16 PtsComposer::Recompose(IParagraphComposer::RecomposeHelper* helper)
 		}
 
 		const bool16 probe = PtsLogFlag(kAdobeProbeFlag);
+		breakStart = helper->GetParagraphStart();
+		breakEnd = breakStart + helper->GetParagraphSpan();
+		by = probe ? "Adobe" : fParagraph ? "PTS paragraph" : "PTS single-line";
 		bool16 worldReady = kFalse;
 		const bool16 canCompose = PtsCanCompose(helper->GetComposeScanner(), helper->GetParagraphStart(), helper->GetParagraphStart() + helper->GetParagraphSpan(),
 												helper->GetIsVertical(), &worldReady);
@@ -523,6 +742,10 @@ bool16 PtsComposer::Recompose(IParagraphComposer::RecomposeHelper* helper)
 			AppendFootnotes(helper->GetComposeScanner(), footnotes, out);
 			PtsLog("%s\n", out.c_str());
 		}
+		if (!canCompose && !probe)
+		{
+			by = worldReady ? "World-Ready" : "Adobe";
+		}
 		if (!probe && canCompose)
 		{
 			PtsLineBreaker lineBreaker;
@@ -544,6 +767,7 @@ bool16 PtsComposer::Recompose(IParagraphComposer::RecomposeHelper* helper)
 				}
 			}
 			PtsLog("Recompose at %d failed: Adobe Paragraph Composer\n", start);
+			by = "Adobe, PTS having failed";
 		}
 
 		InterfacePtr<IParagraphComposer> adobeComposer(this->QueryAdobeParagraphComposer(worldReady));
@@ -569,6 +793,11 @@ bool16 PtsComposer::Recompose(IParagraphComposer::RecomposeHelper* helper)
 		}
 
 	} while (false);
+	// The paragraph's lines once it's all composed (PTS-break-probe).
+	if (result && helper != nil && breakEnd > breakStart && PtsLogFlag(kBreakProbeFlag))
+	{
+		LogBreaks(helper->GetComposeScanner(), PtsServicesOf(helper), breakStart, breakEnd, by);
+	}
 	if (!footnotes.empty())
 	{
 		PtsLog("Footnote probe, Recompose done: result %d, now at %d, y %.2f, first parcel's growable bottom %.2f\n", result,

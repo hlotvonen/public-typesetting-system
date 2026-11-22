@@ -92,17 +92,22 @@ export function wordlessWeight(e) {
   return e.natural > EPSILON ? e.natural : Math.max(e.unit ?? 0, 0);
 }
 
-// Ragged lines cost the badness of an invisible stretch at their unpinned
-// ends (TeX's ragged-right \rightskip) that can take this share of the span
-// at badness 100. A modifier may set line.ragZone, points of room the line
-// may leave at that cost: room past it costs more, steeply, 100 at one zone's
-// width past it, so lines end in the zone wherever they can. It may also set
-// line.ragTarget, the room the line should leave: the cost is then for the
-// distance from it, either way, so a line fuller than its target costs as one
-// that ends as far short of it; and with a zone wider than the target, 100 at
-// the room between them, so a line misses its target only where that buys
-// something. A target of 0 is no target.
-export const RAG_ZONE = 0.25;
+// Ragged lines cost by the room they leave, as Adobe's Paragraph Composer
+// sets them: their demerits, (10 + cost)², grow as the square of the room,
+// 100 · (1 + (room / RAG_ROOM)²), so a line leaving RAG_ROOM points costs as
+// much again as a full line, and one leaving 20 points as much more as a
+// hyphen at the usual penalty, 50. Fitted to InDesign's breaks
+// (tests/break-probe.mjs; 97 paragraphs, 10.5 to 19 pt, columns 174 to 530
+// pt): in points, whatever the size or measure, as theirs are. A modifier
+// may set line.ragZone, points of room the line may leave at that cost: room
+// past it costs more, steeply, 100 at one zone's width past it, so lines end
+// in the zone wherever they can. It may also set line.ragTarget, the room the
+// line should leave: the cost is then for the distance from it, either way,
+// so a line fuller than its target costs as one that ends as far short of
+// it; and with a zone wider than the target, 100 at the room between them,
+// so a line misses its target only where that buys something. A target of 0
+// is no target.
+export const RAG_ROOM = 4;
 
 // groups: the pins from each pins() call, in stack order. Required pins all
 // apply; each group's preferred pins are kept or dropped together. A line no
@@ -190,17 +195,17 @@ export function capOf(group) {
   return limitOf(group) > cost ? cost : Infinity;
 }
 
-// The cost of `unused` room in a ragged line: up to 10000 as TeX's, but
-// what a zone or target adds isn't capped, so the paragraph composer can
-// still tell a line just past its zone from one far past it. Past a zone of
-// 0, 10000 and the usual cost of the room past it. extra: emergency
-// stretch, more room the usual cost allows.
+// The cost of `unused` room in a ragged line (RAG_ROOM), uncapped, so the
+// paragraph composer can still tell a line just past its zone from one far
+// past it. Past a zone of 0, 10000 and the usual cost of the room past it.
+// extra: emergency stretch, points more room the usual cost allows.
 export function raggedCost(unused, width, zone, target, extra = 0) {
-  const usual = (room) => 100 * (room / (RAG_ZONE * width + extra)) ** 3;
+  const reach = RAG_ROOM + extra;
+  const usual = (room) => 10 * Math.sqrt(1 + (Math.max(room, 0) / reach) ** 2) - 10;
   const targeted = Number.isFinite(target) && target > 0;
-  let cost = targeted
-    ? 100 * (Math.abs(unused - target) / (zone > target ? zone - target : RAG_ZONE * width)) ** 3
-    : Math.min(usual(unused), 10000);
+  let cost = !targeted ? usual(unused)
+    : zone > target ? 100 * (Math.abs(unused - target) / (zone - target)) ** 3
+    : usual(Math.abs(unused - target));
   const past = Number.isFinite(zone) ? unused - Math.max(zone, 0) : 0;
   if (past > EPSILON) cost += zone > EPSILON ? 100 * (past / zone) ** 3 : 10000 + usual(past);
   return cost;

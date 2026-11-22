@@ -35,9 +35,13 @@ namespace
 	/** The paragraph composer's demerits, TeX's: \linepenalty and \adjdemerits. */
 	const double kLinePenalty = 10;
 	const double kAdjacentDemerits = 10000;
-	/** And TeX's \doublehyphendemerits and \finalhyphendemerits. */
-	const double kDoubleHyphenDemerits = 10000;
-	const double kFinalHyphenDemerits = 5000;
+	/** And TeX's \doublehyphendemerits and \finalhyphendemerits, lower than
+		TeX's, as Adobe's Paragraph Composer's are (engine.js's
+		DEFAULT_DEMERITS): a hyphen after a hyphen costs half as much again
+		as the first, at the usual penalty, and one before the last line
+		nothing more. */
+	const double kDoubleHyphenDemerits = 1250;
+	const double kFinalHyphenDemerits = 0;
 	/** How many shorter lines the paragraph composer tries after the longest one. */
 	const int kShorterLines = 6;
 	/** The paragraph composer drops a node whose demerits are this much worse
@@ -286,6 +290,8 @@ namespace
 		/** Where an Indent to Here on it puts the next line's start (PtsIndentAfter). */
 		bool indented = false;
 		double indent = 0.0;
+		/** A hyphen the hyphenation zone rules out: its penalty counts twice. */
+		bool zoned = false;
 	};
 
 	/** A tentative line, with where an Indent to Here on it puts the next line's start. */
@@ -345,8 +351,8 @@ namespace
 
 	/** The tentative lines the paragraph composer considers from one break:
 		the longest that fits and up to kShorterLines shorter ones, those with
-		a cost within tolerance at an allowed break. Forbidden breaks don't
-		count toward them, so a modifier that forbids every break near the
+		a cost within tolerance at an allowed break. Forbidden breaks, and
+		hyphens the hyphenation zone rules out, don't count toward them, so a modifier that forbids every break near the
 		span's width (a limit on characters) gets the allowed ones before.
 		If none is within tolerance, all of them, as in TeX's final pass; if
 		every break is forbidden, the longest. If none fits, the slot left
@@ -416,6 +422,24 @@ namespace
 		// breaks inside the word after it are only taken when that word
 		// doesn't fit or every line stretches past the tolerance.
 		const auto inside = [&](int n) { return paragraph.isInside && paragraph.isInside(ends[n]); };
+		// The hyphenation zone: a word isn't hyphenated at ends[n] if the line
+		// ending before it fits and is short by less than the zone, ragged
+		// (PtsInHyphenationZone), as in the single-line composer; here it
+		// isn't ruled out, but its penalty counts twice, as Adobe's Paragraph
+		// Composer weighs it (engine.js's linesFrom).
+		const auto zoned = [&](int n)
+		{
+			if (!(paragraph.hyphenationZone > 0.0) || !paragraph.isHyphen || !paragraph.isHyphen(ends[n]))
+			{
+				return false;
+			}
+			int k = n - 1;
+			while (k >= 0 && (paragraph.isHyphen(ends[k]) || inside(k)))
+			{
+				k--;
+			}
+			return k >= 0 && fits(k) && PtsInHyphenationZone(evaluate(k), paragraph.hyphenationZone);
+		};
 		int longest = fittingAt;
 		while (longest >= 0 && inside(longest))
 		{
@@ -484,6 +508,7 @@ namespace
 				continue;
 			}
 			fitting.push_back(line(n));
+			fitting.back().zoned = zoned(n);
 			loose = loose && solution.cost.glue > paragraph.tolerance;
 			if (fitting.back().cost <= paragraph.tolerance)
 			{
@@ -1894,7 +1919,7 @@ std::vector<PtsBreak> PtsBreakParagraph(const PtsParagraph& paragraph)
 					continue;
 				}
 				double demerits = (kLinePenalty + line.cost) * (kLinePenalty + line.cost) +
-								  (line.penalty < 0 ? -1 : 1) * line.penalty * line.penalty;
+								  (line.penalty < 0 ? -1 : 1) * line.penalty * line.penalty * (line.zoned ? 2 : 1);
 				if (line.hyphen && node.at.hyphens > 0)
 				{
 					demerits += kDoubleHyphenDemerits;

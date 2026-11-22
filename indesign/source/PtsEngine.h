@@ -576,8 +576,9 @@ int PtsBestLine(int count, const std::function<double(int)>& naturalWidth, doubl
 	does nothing. */
 void PtsSetTabs(PtsSolverLine& line);
 
-/** InDesign's Hyphenation Zone, which only its single-line composer has,
-	in ragged text: whether a line set as line, the one ending before a word,
+/** InDesign's Hyphenation Zone, in ragged text, which both its composers
+	keep, though its documentation gives it to the single-line one only
+	(indesign-quirks.md): whether a line set as line, the one ending before a word,
 	is short by less than zone, so the word isn't hyphenated. It is ragged if
 	its spacing took less than half the room it was short by at natural
 	spacing: a justified line takes it all, and has no zone.
@@ -644,6 +645,8 @@ struct PtsParagraph
 	std::function<bool(int end)> isInside;
 	/** Hyphenated lines in a row at most; 0 for no limit. */
 	int hyphenLimit = 0;
+	/** The Hyphenation Zone, in points (PtsInHyphenationZone); 0 for none. */
+	double hyphenationZone = 0.0;
 	/** TeX's \tolerance. */
 	double tolerance = 200;
 	/** The first line's index and line state: not the paragraph's first

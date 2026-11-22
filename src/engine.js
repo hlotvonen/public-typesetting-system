@@ -169,26 +169,34 @@ const LANGUAGE_SETTINGS = ["lineBreak", "cjk", "wordGap"];
 // Spacing–Fewer Hyphens slider makes of it (weight, 0 to 10, as InDesign's
 // hyphenWeight: hyphenFactor). lastWord false keeps a paragraph's last word
 // whole, as InDesign's Hyphenate Last Word unticked. zone, InDesign's
-// Hyphenation Zone, in points: with the single-line composer, a word isn't
-// hyphenated if the line without it is ragged by less (0: off).
+// Hyphenation Zone, in points: a word isn't hyphenated if the line without
+// it is ragged by less (0: off); in the paragraph composer, its hyphen's
+// penalty counts twice instead (inZone).
 export const DEFAULT_HYPHENATION = {
   enabled: false, minWord: 5, minBefore: 2, minAfter: 2, limit: 3, penalty: 50, weight: 5, capitalized: true, lastWord: true, zone: 0,
 };
 
 // What the Better Spacing–Fewer Hyphens slider's weight, 0 to 10, does to a
-// hyphen's penalty: a tenth of it at Better Spacing, as it is in the middle,
-// ten times it at Fewer Hyphens, a step of the slider the same factor
-// (10^0.2, about 1.6) anywhere. The demo's own: what InDesign makes of its
-// slider isn't known (plan-typesetting.md 5.4).
+// hyphen's penalty: nothing at Better Spacing, as it is in the middle, a
+// hundred times it at Fewer Hyphens. InDesign gives the slider as a factor,
+// the weight over 5 squared (0 to 4, GetHyphenationPenaltyFactor); this is
+// that factor to the power log 100 / log 4, so the plug-in, given InDesign's,
+// makes the same of it. Past the middle the paragraph composer's tolerance
+// grows by it too, so it may take a looser line for a hyphen: a line past
+// the tolerance is never tried, and costs climb fast enough past it that no
+// penalty alone outweighs them (plan-typesetting.md 5.4).
 export function hyphenFactor(weight = DEFAULT_HYPHENATION.weight) {
   const w = Number.isFinite(weight) ? Math.min(Math.max(weight, 0), 10) : DEFAULT_HYPHENATION.weight;
-  return 10 ** ((w - 5) / 5);
+  return ((w / 5) ** 2) ** (Math.log(100) / Math.log(4));
 }
 
 // The paragraph composer's demerits, TeX's: \linepenalty, \adjdemerits,
 // \doublehyphendemerits and \finalhyphendemerits, unless the paragraph's
-// composerSettings give others.
-export const DEFAULT_DEMERITS = { line: 10, adjacent: 10000, doubleHyphen: 10000, finalHyphen: 5000 };
+// composerSettings give others. The hyphens' are lower than TeX's, as
+// Adobe's Paragraph Composer's are (tests/break-probe.mjs): a hyphen after a
+// hyphen costs half as much again as the first, at the usual penalty, and
+// one before the last line nothing more.
+export const DEFAULT_DEMERITS = { line: 10, adjacent: 10000, doubleHyphen: 1250, finalHyphen: 0 };
 // TeX's other settings of its paragraph builder: \looseness (lines more or
 // fewer than the best paragraph's) and \emergencystretch (points more
 // stretch each line has, for its cost, when no paragraph is set within
@@ -1481,19 +1489,10 @@ function composeSingleLines({ items, style, lineFrom, finish, start }) {
 }
 
 function bestLine(setup, tolerance) {
-  const { ends, guess, evaluate, zone } = setup;
+  const { ends, guess, evaluate } = setup;
   const longest = longestFitting(ends, (n) => evaluate(ends[n]).fits, guess);
   if (longest < 0) return lineWithNoEndFitting(setup);
-  // The hyphenation zone: a word isn't hyphenated if the longest line before
-  // it that fits leaves less room than the zone, but some (ragged).
-  const zoned = (n) => {
-    if (!(zone > 0) || ends[n].kind !== "hyphen") return false;
-    let k = n - 1;
-    while (k >= 0 && ends[k].kind === "hyphen") k--;
-    if (k < 0) return false;
-    const before = evaluate(ends[k]);
-    return before.fits && before.unused > EPSILON && before.unused < zone;
-  };
+  const zoned = (n) => inZone(setup, n);
   // The longest allowed break, and the allowed one before it. A forbidden
   // break is still taken if no other fits.
   const allowedBelow = (n) => {
@@ -1512,6 +1511,21 @@ function bestLine(setup, tolerance) {
   // Stretched too far: the next word may be broken, if that's allowed and better.
   const broken = longestInside(setup, longest);
   return broken?.allowed && total(broken) < total(line) ? broken : line;
+}
+
+// The hyphenation zone (style.hyphenation.zone): a word isn't hyphenated at
+// ends[n] if the longest line before it that fits leaves less room than the
+// zone, but some (ragged). Both composers, as InDesign's: its documentation
+// says only the single-line composer has it, but its paragraph composer
+// keeps it too, as a cost: there the hyphen's penalty counts twice
+// (linesFrom; indesign-quirks.md).
+function inZone({ ends, evaluate, zone }, n) {
+  if (!(zone > 0) || ends[n].kind !== "hyphen") return false;
+  let k = n - 1;
+  while (k >= 0 && ends[k].kind === "hyphen") k--;
+  if (k < 0) return false;
+  const before = evaluate(ends[k]);
+  return before.fits && before.unused > EPSILON && before.unused < zone;
 }
 
 // The longest line that fits ending inside the word after ends[k] (k -1: the
@@ -1560,6 +1574,8 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
   const { items, candidates, insideBreaks, lastResort, style, lineFrom, finish, start: cursor, stats } = composer;
   const { looseness, demerits: weights } = style.composerSettings;
   const margin = pruneMargin(weights);
+  // Toward Fewer Hyphens, looser lines are tried (hyphenFactor).
+  const tolerance = style.tolerance * (style.hyphenation.enabled ? Math.max(hyphenFactor(style.hyphenation.weight), 1) : 1);
   // With looseness, paragraphs of every line count are kept to the end:
   // nodes differ by their line number, and are pruned among those with the
   // same.
@@ -1581,7 +1597,7 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
       : `${at}|${node.lineIndex}|${blocked}|${cursorKey(node.cursor)}|${keyOfState(node.lineState)}`;
     if (!shared.has(key)) {
       const setup = lineFrom(node, node.cursor);
-      shared.set(key, linesFrom(setup, style.tolerance));
+      shared.set(key, linesFrom(setup, tolerance));
     }
     return shared.get(key);
   };
@@ -1616,7 +1632,7 @@ function composeParagraph(composer, alike = composer.rowsAlike) {
         const hyphen = entry.candidate.kind === "hyphen";
         const { fitness } = entry;
         let demerits = (weights.line + entry.cost) ** 2
-          + Math.sign(entry.penalty) * entry.penalty ** 2;
+          + Math.sign(entry.penalty) * entry.penalty ** 2 * (entry.zoned ? 2 : 1);
         if (hyphen && node.hyphens > 0) demerits += weights.doubleHyphen;
         if (entry.candidate.end === items.length && node.hyphens > 0) demerits += weights.finalHyphen;
         if (Math.abs(fitness - node.fitness) > 1) demerits += weights.adjacent;
@@ -1692,7 +1708,10 @@ function placedAgain({ lineFrom, finish, start }, chosen) {
 // longest that fits and up to SHORTER_LINES shorter ones, those with a cost
 // within tolerance (TeX's \tolerance) at an allowed break. Forbidden breaks
 // don't count toward them, so a modifier that forbids every break near the
-// span's width (a limit on characters) gets the allowed ones before. If none
+// span's width (a limit on characters) gets the allowed ones before. A hyphen
+// the hyphenation zone rules out (inZone) isn't ruled out here, but marked
+// zoned: its penalty counts twice in its demerits, as Adobe's Paragraph
+// Composer weighs it (tests/break-probe.mjs). If none
 // is within tolerance, all of them, as in TeX's final pass; if every break is
 // forbidden, the longest; if none fits, lineWithNoEndFitting's. A line that
 // dropped pins (semi-justify's ragged lines) isn't one if a longer allowed
@@ -1716,8 +1735,9 @@ function linesFrom(setup, tolerance) {
     if (setup.pushIn && allowed === 1 && entry.shrunk) return [entry];
     const { cost } = entry;
     if (entry.dropped && fitting.some((longer) => longer.cost <= cost)) continue;
-    fitting.push(entry);
-    if (cost <= tolerance) accepted.push(entry);
+    const line = inZone(setup, n) ? { ...entry, zoned: true } : entry;
+    fitting.push(line);
+    if (cost <= tolerance) accepted.push(line);
     else if (accepted.length > 0) break; // shorter lines only get looser
   }
   if (accepted.length > 0) return accepted;
@@ -2348,7 +2368,8 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
     if (index + 1 >= items.length) return;
     if (item.kind === "line-end") {
       candidates.push({ end: index + 1, kind: "line-end", char: charAt(index + 1), penalty: 0, pre: [] });
-    } else if (!lineBreaks && item.isSpace && items[index + 1].kind !== "line-end") {
+    } else if (!lineBreaks && item.isSpace && !items[index + 1].isSpace && items[index + 1].kind !== "line-end") {
+      // After a run of spaces, not inside it, as UAX #14 and the plug-in break.
       candidates.push({ end: index + 1, kind: "space", char: charAt(index + 1), penalty: 0, pre: [] });
     }
   });
@@ -2432,6 +2453,10 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
   // The slider doesn't forbid a hyphen, nor allow a forbidden one.
   const hyphenPenalty = settings.penalty >= FORBIDDEN ? settings.penalty
     : Math.min(settings.penalty * hyphenFactor(settings.weight), FORBIDDEN - 1);
+  // A break after a hyphen typed in the text costs as one the hyphenator
+  // gives (TeX's \exhyphenpenalty, Adobe's Paragraph Composer's too:
+  // tests/break-probe.mjs), but is never forbidden; after a dash, nothing.
+  const dashPenalty = (dash) => (dash === "-" || dash === "\u2010" ? Math.min(hyphenPenalty, FORBIDDEN - 1) : 0);
 
   let inside;
   if (lineBreaks) {
@@ -2456,7 +2481,7 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
       if (kind === "hyphen" && !/\S/u.test(text[at - 2] ?? "")) continue;
       candidates.push(kind === "hyphen"
         ? { end: j, kind, char: at, penalty: hyphenPenalty, pre: [hyphenIn(runAt(at))] }
-        : { end: j, kind, char: at, penalty: 0, pre: [] });
+        : { end: j, kind, char: at, penalty: kind === "dash" ? dashPenalty(text[at - 1]) : 0, pre: [] });
     }
   } else {
     inside = breaksInsideWords(text, items);
@@ -2471,7 +2496,7 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
     for (const match of text.matchAll(/(?<=[\p{L}\p{N}])[-‐–—](?=[\p{L}\p{N}])/gu)) {
       const k = match.index + 1;
       const j = itemAt.get(k);
-      if (j !== undefined) candidates.push({ end: j, kind: "dash", char: k, penalty: 0, pre: [] });
+      if (j !== undefined) candidates.push({ end: j, kind: "dash", char: k, penalty: dashPenalty(match[0]), pre: [] });
     }
     // After a soft hyphen inside a word, as UAX #14 breaks, with a hyphen.
     for (const match of text.matchAll(/(?<=\S)\u00AD(?=\S)/gu)) {

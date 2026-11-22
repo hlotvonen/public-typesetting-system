@@ -36,6 +36,14 @@ The SDK doesn't say what a paragraph composer must do for a footnote reference (
 - **Found** (Nov 21, 2026) with the footnote probe (`PTS-footnote-probe`, README) on Adobe's lines, then by PTS setting footnote paragraphs the same way behind a switch: the footnotes came out right, and the cursor moved across the references as usual.
 - **PTS:** the number from `ICompositionUtils::GetCalculatedTextString`, in a run of its own (`PtsText`, `PtsLineFitter`), and the mark on each line holding one (`PtsLineBreaker`). The run's drawing style gives a superscript's size and shift, so nothing reads the Position attribute.
 
+### The Hyphenation Zone works in the paragraph composer too
+
+The SDK says the zone is "not used by the paragraph composer" and "controls hyphenation in the single line composer in ragged text" (`IHyphenationStyle::HyphenationZone`), and InDesign's help says the same. The Adobe Paragraph Composer keeps it anyway, as a cost rather than a rule: in ragged text, a hyphen where the line ending before the word would be short by less than the zone costs more, about twice a hyphen's penalty, so it's still taken where the alternative is worse.
+
+- **Found** (Nov 21, 2026) by trying the zone on a ragged paragraph set by each Adobe composer: the paragraph composer's hyphens changed with it.
+- **Measured** (Nov 22, 2026, plan-parity.md probe B1): with a 36 pt zone, Adobe's paragraph composer hyphenated words where the line before them would have been 22.5 pt short. Counting such a hyphen's penalty twice fits its breaks best; ruling it out fits far fewer.
+- **PTS:** both its composers keep the zone, the paragraph composer as that cost (`TentativeLine::zoned`, engine.js's `linesFrom`), as the single-line one always did (`PtsInHyphenationZone`, PtsEngine.cpp's `LinesFrom`; engine.js's `inZone`). What counts as ragged is PTS's guess: a line whose spacing took less than half the room it was short by.
+
 ### Nested styles only while asked for
 
 The compose scanner applies nested styles (Drop Caps and Nested Styles, the Drop Cap's character style) only between `IComposeScanner::StartComposingNestedStyles` and `StopComposingNestedStyles`, which are undocumented. The drop caps on the branch `drop-caps` call them around composing and rebuilding; main doesn't, so nested styles don't apply to PTS's paragraphs.

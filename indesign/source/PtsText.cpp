@@ -1448,6 +1448,13 @@ PtsEvaluation PtsEvaluateTile(const PtsText& text, int32 from, int32 end, const 
 	else if (!isLastLine && PtsDashAt(text, end))
 	{
 		candidate.kind = PtsBreakCandidate::kDash;
+		// After a hyphen typed in the text, as a hyphenation point's (TeX's
+		// \exhyphenpenalty, Adobe's Paragraph Composer's too), but never
+		// forbidden; after a dash, nothing. As engine.js's dashPenalty.
+		if (last == '-' || last == 0x2010)
+		{
+			candidate.penalty = std::min(settings.hyphenation.penalty, kPtsForbidden - 1.0);
+		}
 	}
 	else if (!isLastLine && PtsTabBreakAt(text, end))
 	{

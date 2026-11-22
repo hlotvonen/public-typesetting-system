@@ -14,7 +14,8 @@
 // Demerits (\linepenalty, \adjdemerits, \doublehyphendemerits,
 // \finalhyphendemerits): what a line costs besides its badness, a loose line
 // beside a tight one, two hyphens in a row, and a hyphen on the next to last
-// line. Paragraph composer only.
+// line. Paragraph composer only. The hyphens' default lower than TeX's
+// 10000 and 5000, as Adobe's Paragraph Composer's are.
 export default {
   id: "composer-settings",
   name: "Composer settings",
@@ -24,8 +25,8 @@ export default {
     emergencyStretch: { type: "number", default: 0, min: 0, max: 72, step: 1, label: "Emergency stretch (pt)" },
     linePenalty: { type: "number", default: 10, min: 0, max: 100, step: 1, label: "Line penalty" },
     adjacent: { type: "number", default: 10000, min: 0, max: 100000, step: 1000, label: "Adjacent demerits" },
-    doubleHyphen: { type: "number", default: 10000, min: 0, max: 100000, step: 1000, label: "Double hyphen demerits" },
-    finalHyphen: { type: "number", default: 5000, min: 0, max: 100000, step: 1000, label: "Final hyphen demerits" },
+    doubleHyphen: { type: "number", default: 1250, min: 0, max: 100000, step: 250, label: "Double hyphen demerits" },
+    finalHyphen: { type: "number", default: 0, min: 0, max: 100000, step: 1000, label: "Final hyphen demerits" },
   },
 
   composerSettings(ctx, params) {

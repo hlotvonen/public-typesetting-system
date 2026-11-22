@@ -109,9 +109,11 @@ namespace
 		return e;
 	}
 
-	double RaggedCost(double unused, double width)
+	/** Demerits growing as the square of the room, as solver.test.mjs's:
+		(10 + cost)^2 = 100 (1 + (room / kPtsRagRoom)^2). */
+	double RaggedCost(double unused, double /*width*/)
 	{
-		return std::min(100.0 * std::pow(unused / (kPtsRagZone * width), 3.0), 10000.0);
+		return 10.0 * std::sqrt(1.0 + std::pow(unused / kPtsRagRoom, 2.0)) - 10.0;
 	}
 }
 
@@ -275,11 +277,11 @@ int main()
 		NearAll(s.xs, {30, 40, 50, 60});
 	});
 
-	Test("cost: a ragged line costs the badness of its unused width, except the last line", []
+	Test("cost: a ragged line costs by the room it leaves, except the last line", []
 	{
 		// Natural 90 in 100: 10 unused.
 		Near(PtsSolve(Line("abc def gh"), {}).cost.total, RaggedCost(10, 100));
-		// Natural 45 in 100: 55 unused, over twice the rag zone.
+		// Natural 45 in 100: 55 unused, in points, not a share of the measure.
 		Near(PtsSolve(Line("ab cd"), {}).cost.total, RaggedCost(55, 100));
 		Near(PtsSolve(Line("ab cd"), {}, true).cost.total, 0);
 	});

@@ -644,6 +644,42 @@ int main()
 		Ok(!PtsInHyphenationZone(line({"justify"}, 46), 20), "justified: the spaces took the room");
 	});
 
+	Test("hyphenation zone: the paragraph composer weighs it, as InDesign's does", []
+	{
+		// As engine.test.mjs: "aaaa" leaves 60 of 100; "aaaa bbbbb-" fills it.
+		// A hyphen the zone rules out counts its penalty twice: at 120,
+		// "aaaa" costs more than one hyphen's penalty, less than two.
+		const auto first = [](double zone, double penalty = 120)
+		{
+			PtsParagraph paragraph = Paragraph("aaaa bbbbbbbbbb", {}, 100);
+			const std::function<std::vector<int>(int)> ends = paragraph.ends;
+			paragraph.ends = [ends](int from)
+			{
+				std::vector<int> all = ends(from);
+				if (from < 10)
+				{
+					all.insert(std::lower_bound(all.begin(), all.end(), 10), 10);
+				}
+				return all;
+			};
+			paragraph.isHyphen = [](int end) { return end == 10; };
+			const auto evaluate = paragraph.evaluate;
+			paragraph.evaluate = [evaluate, penalty](int from, int end, int slot, const PtsSpan& span, const PtsLineStart& at)
+			{
+				PtsEvaluation evaluation = evaluate(from, end, slot, span, at);
+				evaluation.penalty = end == 10 ? penalty : evaluation.penalty;
+				return evaluation;
+			};
+			paragraph.hyphenationZone = zone;
+			const std::vector<PtsBreak> breaks = PtsBreakParagraph(paragraph);
+			return breaks.empty() ? -1 : breaks[0].end;
+		};
+		Ok(first(70) == 5, "zone 70: aaaa / bbbbbbbbbb");
+		Ok(first(0) == 10, "no zone: aaaa bbbbb- / bbbbb");
+		Ok(first(50) == 10, "zone 50: aaaa bbbbb- / bbbbb");
+		Ok(first(70, 50) == 10, "zone 70, penalty 50: aaaa bbbbb- / bbbbb");
+	});
+
 	Test("a line's word spaces have their word spacing's limits, unused", []
 	{
 		const PtsSolverLine line = PtsMakeLine(Items("ab  cd ef "), Span(0, 100), PtsWordSpacing());

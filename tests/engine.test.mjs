@@ -170,16 +170,21 @@ test("soft justify with center on a word space: each end held if it fits, on its
   assert.ok(line.cost < 1e6, `cost ${line.cost}`);
 });
 
-test("hyphenation zone: with the single-line composer, no hyphen where the line without it is ragged by less", () => {
+test("hyphenation zone: no hyphen where the line without it is ragged by less; the paragraph composer weighs it", () => {
   // "aaaa" leaves 60 of 100; "aaaa bbbbb-" fills it.
   const text = "aaaa bbbbbbbbbb";
   const hyphenate = () => [10];
-  const set = (zone, composer = "single-line", modifiers = []) =>
-    setLines(text, { composer, modifiers, hyphenate, hyphenation: { enabled: true, zone } }).map((l) => lineText(text, l));
+  const set = (zone, composer = "single-line", penalty = 50) =>
+    setLines(text, { composer, hyphenate, hyphenation: { enabled: true, zone, penalty } }).map((l) => lineText(text, l));
   assert.deepEqual(set(0), ["aaaa bbbbb-", "bbbbb"]);
   assert.deepEqual(set(50), ["aaaa bbbbb-", "bbbbb"]);
   assert.deepEqual(set(70), ["aaaa", "bbbbbbbbbb"]);
-  // The paragraph composer ignores it, as InDesign's does.
+  // The paragraph composer has it too, as InDesign's does, whatever its
+  // documentation says, but as a cost: a hyphen the zone rules out counts
+  // its penalty twice. At 120, "aaaa", 60 short, costs more than one
+  // hyphen's penalty, less than two.
+  assert.deepEqual(set(50, "paragraph", 120), ["aaaa bbbbb-", "bbbbb"]);
+  assert.deepEqual(set(70, "paragraph", 120), ["aaaa", "bbbbbbbbbb"]);
   assert.deepEqual(set(70, "paragraph"), ["aaaa bbbbb-", "bbbbb"]);
   // "aa bb cc" leaves 30; a justified line leaves none, so the zone doesn't
   // apply.
@@ -188,6 +193,15 @@ test("hyphenation zone: with the single-line composer, no hyphen where the line 
   assert.deepEqual(lines({ hyphenation: { enabled: true, zone: 35 } }), ["aa bb cc", "dddddddddd"]);
   assert.deepEqual(lines({ hyphenation: { enabled: true, zone: 25 } }), ["aa bb cc dd-", "dddddddd"]);
   assert.deepEqual(lines({ modifiers: ["justify"], hyphenation: { enabled: true, zone: 35 } }), ["aa bb cc dd-", "dddddddd"]);
+});
+
+test("a line breaks after a run of spaces, not inside it, in either composer", () => {
+  // "aaaaaaa  bbbbb": the two spaces stay on the first line, whose end they hang past.
+  const text = "aaaaaaa  bbbbb";
+  for (const composer of ["single-line", "paragraph"]) {
+    const lines = setLines(text, { composer });
+    assert.deepEqual(lines.map((line) => line.items[0].char), [0, 9], composer);
+  }
 });
 
 test("a soft hyphen breaks with a hyphen, hyphenation on or off, and is the only break in its word", () => {
@@ -1206,7 +1220,7 @@ for (const composer of ["single-line", "paragraph"]) {
     const words = lines.map((line) => text.slice(line.items[0].char, line.items.at(-1).char + 1).trim());
     // "ee FF" fits the second row as asked for, but not once it's asked for
     // with its own height; the paragraph composer evens out the rag.
-    assert.deepEqual(words, composer === "paragraph" ? ["aa bb cc", "dd ee", "FF"] : ["aa bb cc dd", "ee", "FF"]);
+    assert.deepEqual(words, composer === "paragraph" ? ["aa bb", "cc dd ee", "FF"] : ["aa bb cc dd", "ee", "FF"]);
     assert.deepEqual(lines.map((line) => line.baseline), [8, 20, 44]);
     assert.deepEqual(lines.map((line) => line.span.x1), [100, 100, 50]);
   });
@@ -1489,8 +1503,8 @@ test("tabs: right to left, a tabbed line is the left-to-right one mirrored", () 
 test("the Better Spacing–Fewer Hyphens slider scales the hyphen's penalty", async () => {
   const { hyphenFactor } = await import("../src/engine.js");
   near(hyphenFactor(5), 1);
-  near(hyphenFactor(0), 0.1);
-  near(hyphenFactor(10), 10);
+  near(hyphenFactor(0), 0);
+  near(hyphenFactor(10), 100);
   near(hyphenFactor(undefined), 1);
   const text = "aaaa bbbbbbbbbb";
   const hyphenate = () => [10];
@@ -1501,9 +1515,9 @@ test("the Better Spacing–Fewer Hyphens slider scales the hyphen's penalty", as
     compose({ paragraphs }, createFrame(0, 0, 100, 1000), { shape: shapeWith(), hyphenate, modifiers: { spy } });
     return seen[0];
   });
-  near(penalties[0], 5);
+  near(penalties[0], 0);
   near(penalties[1], 50);
-  near(penalties[2], 500);
+  near(penalties[2], 5000);
 });
 
 // Optical Margin Alignment (style.opticalMargin): letters 10 wide at size

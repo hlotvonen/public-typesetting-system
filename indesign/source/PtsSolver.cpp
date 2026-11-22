@@ -846,13 +846,13 @@ namespace
 		return LimitOf(group) > cost ? cost : std::numeric_limits<double>::infinity();
 	}
 
-	double RaggedCost(double unused, double width, double zone, double target)
+	double RaggedCost(double unused, double zone, double target)
 	{
-		const auto usual = [&](double room) { return 100.0 * std::pow(room / (kPtsRagZone * width), 3.0); };
+		const auto usual = [](double room) { return 10.0 * std::sqrt(1.0 + std::pow(std::max(room, 0.0) / kPtsRagRoom, 2.0)) - 10.0; };
 		const bool targeted = std::isfinite(target) && target > 0.0;
-		double cost = targeted
-			? 100.0 * std::pow(std::fabs(unused - target) / (zone > target ? zone - target : kPtsRagZone * width), 3.0)
-			: std::min(usual(unused), 10000.0);
+		double cost = !targeted ? usual(unused)
+			: zone > target ? 100.0 * std::pow(std::fabs(unused - target) / (zone - target), 3.0)
+			: usual(std::fabs(unused - target));
 		const double past = std::isfinite(zone) ? unused - std::max(zone, 0.0) : 0.0;
 		if (past > kEpsilon)
 		{
@@ -1013,7 +1013,7 @@ PtsSolution PtsSolve(const PtsSolverLine& line, const std::vector<PtsPinGroup>& 
 		glue += Badness(s);
 	}
 	glue = std::min(glue, cap);
-	const double ragged = (isLastLine && !line.ragLastLine) || width <= 0.0 ? 0.0 : RaggedCost(layout.unused, width, line.ragZone, line.ragTarget);
+	const double ragged = (isLastLine && !line.ragLastLine) || width <= 0.0 ? 0.0 : RaggedCost(layout.unused, line.ragZone, line.ragTarget);
 	solution.cost.total = glue + ragged + droppedCost;
 	solution.cost.glue = glue;
 	solution.cost.ragged = ragged;
@@ -1381,7 +1381,7 @@ PtsSolution PtsSolveSums(const PtsSums& total, double natural, const std::vector
 		}
 	}
 	glue = std::min(glue, cap);
-	const double ragged = (isLastLine && !line.ragLastLine) || width <= 0.0 ? 0.0 : RaggedCost(unused, width, line.ragZone, line.ragTarget);
+	const double ragged = (isLastLine && !line.ragLastLine) || width <= 0.0 ? 0.0 : RaggedCost(unused, line.ragZone, line.ragTarget);
 	solution.cost.total = glue + ragged + droppedCost;
 	solution.cost.glue = glue;
 	solution.cost.ragged = ragged;

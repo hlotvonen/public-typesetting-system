@@ -155,7 +155,7 @@ Its `ctx` has only `text`, `style`, `measure` and `isLastLine`: a space is glued
 `rag` returns any of:
 
 - `zone`: points of room a ragged line may leave unused at the usual cost. Room past it costs more, steeply: `100 · (past / zone)³`, so 100 at one zone's width past it, without limit, so a line far past its zone costs far more than one just past it. Soft justify returns its tolerance zone; a `rag` after another may read `line.ragZone` and widen it, as Rag shaper and Rag pattern, which have no zone setting of their own, do with Soft justify's.
-- `target`: points of room a ragged line should leave. The cost is then for the line's distance from it, either way, so a line too full costs as one too short: 100 at the room between the target and the zone, if that's wider, else at the usual quarter of the span. 0 is no target. Room past the zone still costs its steep extra. Rag shaper sets it by its form and ramp, Rag pattern from its pattern.
+- `target`: points of room a ragged line should leave. The cost is then for the line's distance from it, either way, so a line too full costs as one too short: 100 at the room between the target and the zone, if that's wider, else the usual cost of the distance. 0 is no target. Room past the zone still costs its steep extra. Rag shaper sets it by its form and ramp, Rag pattern from its pattern.
 - `lastLine: true`: the last line's room costs as the others' do. Otherwise the last line's room costs nothing, as it's expected to be short.
 
 ### A line built, for `lineEnd`, `placeLine`, `paragraphEnd` and `fitsLine`

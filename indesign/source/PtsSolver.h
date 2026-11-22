@@ -45,14 +45,17 @@ const char32_t kPtsFlushSpace = 0x2001;
 	further, the pins are dropped (solver.js's DROPPED_PENALTY). */
 const double kPtsDroppedPenalty = 1e6;
 
-/** Ragged lines cost the badness of an invisible stretch at their unpinned
-	ends that can take this share of the span at badness 100. A modifier may
-	set PtsSolverLine::ragZone, points of room the line may leave at that
-	cost: room past it costs more, steeply, 100 at one zone's width past it.
-	It may also set PtsSolverLine::ragTarget, the room the line should leave:
-	the cost is then for the distance from it, either way: 100 at the room
-	between it and a wider zone. */
-const double kPtsRagZone = 0.25;
+/** Ragged lines cost by the room they leave, as Adobe's Paragraph Composer
+	sets them: their demerits, (10 + cost)^2, grow as the square of the room,
+	100 (1 + (room / kPtsRagRoom)^2), so a line leaving 20 points costs as
+	much more as a hyphen at the usual penalty, 50 (solver.js's RAG_ROOM;
+	fitted to InDesign's breaks with tests/break-probe.mjs): in points,
+	whatever the size or measure, as theirs are. A modifier may set PtsSolverLine::ragZone, points of
+	room the line may leave at that cost: room past it costs more, steeply,
+	100 at one zone's width past it. It may also set PtsSolverLine::ragTarget,
+	the room the line should leave: the cost is then for the distance from it,
+	either way: 100 at the room between it and a wider zone. */
+const double kPtsRagRoom = 4.0;
 
 /** An item of a line, as the solver needs it. */
 struct PtsSolverItem

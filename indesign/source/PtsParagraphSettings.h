@@ -76,12 +76,15 @@ struct PtsHyphenation
 	bool capitalized = true;
 	/** Not in the paragraph's last word. */
 	bool notLastWord = false;
-	/** A hyphen break's penalty: the demo's 50 times the Better Spacing–Fewer
-		Hyphens slider's factor (GetHyphenationPenaltyFactor), 1 in the middle. */
+	/** What the Better Spacing–Fewer Hyphens slider makes of a hyphen: its
+		factor (GetHyphenationPenaltyFactor, 0 to 4, 1 in the middle) to the
+		power log 100 / log 4, 0 to 100, as engine.js's hyphenFactor. */
+	double factor = 1.0;
+	/** A hyphen break's penalty: the demo's 50 times factor. */
 	double penalty = 50.0;
-	/** The Hyphenation Zone, in points: the single-line composer doesn't
-		hyphenate a word in ragged text if the line before it is short by
-		less (PtsInHyphenationZone). 0 for none. */
+	/** The Hyphenation Zone, in points: neither composer hyphenates a word
+		in ragged text if the line before it is short by less
+		(PtsInHyphenationZone). 0 for none. */
 	double zone = 0.0;
 };
 

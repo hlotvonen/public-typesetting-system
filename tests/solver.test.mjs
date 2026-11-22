@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DROPPED_PENALTY, RAG_ZONE, findExpansions, solve } from "../src/solver.js";
+import { DROPPED_PENALTY, RAG_ROOM, findExpansions, solve } from "../src/solver.js";
 
 // A line from a pattern: each letter is 10 wide, each space 5.
 function line(pattern, x0 = 0, x1 = 100) {
@@ -171,12 +171,13 @@ test("a pin on a zero-width expansion lands between its letters", () => {
   nearAll(s.xs, [30, 40, 50, 60]);
 });
 
-const raggedCost = (unused, width) => Math.min(100 * (unused / (RAG_ZONE * width)) ** 3, 10000);
+// Demerits growing as the square of the room: (10 + cost)² = 100 (1 + (room / RAG_ROOM)²).
+const raggedCost = (unused) => 10 * Math.sqrt(1 + (unused / RAG_ROOM) ** 2) - 10;
 
-test("cost: a ragged line costs the badness of its unused width, except the last line", () => {
+test("cost: a ragged line costs by the room it leaves, except the last line", () => {
   // Natural 90 in 100: 10 unused.
   near(solve(line("abc def gh"), []).cost.total, raggedCost(10, 100));
-  // Natural 45 in 100: 55 unused, over twice the rag zone.
+  // Natural 45 in 100: 55 unused, in points, not a share of the measure.
   near(solve(line("ab cd"), []).cost.total, raggedCost(55, 100));
   near(solve(line("ab cd"), [], { isLastLine: true }).cost.total, 0);
 });

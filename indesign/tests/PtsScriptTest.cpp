@@ -902,7 +902,9 @@ int main(int argc, char** argv)
 		const PtsEvaluation stretched = Set(stack, u"aaa bbb", false, 100, loose);
 		Near(stretched.line.ragZone, 20, "glue's line.ragZone, read back");
 		Near(stretched.solution.xs[6] + 10, 80, "to the zone's edge");
-		Near(stretched.solution.cost.ragged, 100 * std::pow(20.0 / 25, 3), "20 unused, within the zone: the usual cost");
+		// The usual ragged cost (PtsSolver.h).
+		const auto usual = [](double room) { return 10.0 * std::sqrt(1.0 + std::pow(room / kPtsRagRoom, 2.0)) - 10.0; };
+		Near(stretched.solution.cost.ragged, usual(20), "20 unused, within the zone: the usual cost");
 		// "aaaa bbbb" (85) ends in the zone: left as it is.
 		const PtsEvaluation inZone = Set(stack, u"aaaa bbbb", false, 100, loose);
 		Ok(inZone.solution.kept.empty(), "no pins");
@@ -912,7 +914,7 @@ int main(int argc, char** argv)
 		const double end = 65 + 5 * 0.33;
 		Near(limited.solution.xs[6] + 10, end, "as far as word spacing goes");
 		const double unused = 100 - end;
-		Near(limited.solution.cost.ragged, 100 * std::pow(unused / 25, 3) + 100 * std::pow((unused - 20) / 20, 3), "past the zone");
+		Near(limited.solution.cost.ragged, usual(unused) + 100 * std::pow((unused - 20) / 20, 3), "past the zone");
 		// The last line isn't stretched.
 		Ok(Set(stack, u"aaa bbb", true, 100, loose).solution.kept.empty(), "last line");
 	});

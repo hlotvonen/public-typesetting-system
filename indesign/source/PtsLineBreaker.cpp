@@ -1191,6 +1191,13 @@ bool16 PtsLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 	paragraph.isHyphen = [&text, &settings](int end) { return PtsHyphenAt(text, end, settings) == kTrue; };
 	paragraph.isInside = [&isInside](int end) { return static_cast<bool>(isInside[end]); };
 	paragraph.hyphenLimit = settings.hyphenation.limit;
+	paragraph.hyphenationZone = settings.hyphenation.zone;
+	// Toward Fewer Hyphens, looser lines are tried, so one may stand in for a
+	// hyphen (engine.js's hyphenFactor).
+	if (settings.hyphenation.enabled)
+	{
+		paragraph.tolerance *= std::max(settings.hyphenation.factor, 1.0);
+	}
 	paragraph.sharesAcrossLines = PtsSharesAcrossLines(settings.stack);
 	paragraph.span = [&](int from, int slot, const PtsLineStart& at)
 	{

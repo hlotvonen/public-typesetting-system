@@ -1222,7 +1222,8 @@ bool16 PtsGetParagraphStack(IComposeScanner* composeScanner, TextIndex index, Te
 		hyphenation.capitalized = hyphenationStyle->HyphenateCapitalized();
 		hyphenation.notLastWord = hyphenationStyle->PreventLastWordHyphen();
 		const double factor = hyphenationStyle->GetHyphenationPenaltyFactor();
-		hyphenation.penalty = std::isfinite(factor) ? std::min(std::max(50.0 * factor, 0.0), kPtsForbidden - 1.0) : 50.0;
+		hyphenation.factor = std::isfinite(factor) ? std::pow(std::min(std::max(factor, 0.0), 4.0), std::log(100.0) / std::log(4.0)) : 1.0;
+		hyphenation.penalty = std::min(50.0 * hyphenation.factor, kPtsForbidden - 1.0);
 		hyphenation.zone = std::max(::ToDouble(hyphenationStyle->HyphenationZone()), 0.0);
 		// Each slider position once, so what it gives can be read off.
 		static std::mutex mutex;
