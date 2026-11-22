@@ -1176,6 +1176,29 @@ int main()
 		}
 	});
 
+	Test("no letter spacing between two letters under a headline (Devanagari), only beside others", []
+	{
+		// "HHa HH": H a Devanagari letter; letter spacing only between H and a.
+		const std::string pattern = "HHa HH";
+		std::vector<PtsSolverItem> items = Items(pattern);
+		for (size_t k = 0; k < items.size(); k++)
+		{
+			items[k].headline = pattern[k] == 'H';
+		}
+		PtsJustification justification;
+		justification.letterSpacing.max = 0.5;
+		const PtsSolverLine line = PtsMakeLine(items, Span(0, 200), justification);
+		std::vector<int> letters;
+		for (const PtsExpansion& expansion : line.expansions)
+		{
+			if (expansion.kind == PtsExpansion::kLetter)
+			{
+				letters.push_back(expansion.after);
+			}
+		}
+		Ok(letters == std::vector<int>({1}), "only after the second H, before a");
+	});
+
 	Test("bidi: line levels with L1 at the end, and the order items read on the page", []
 	{
 		// "ab CDE fg  ": CDE right to left in a left-to-right paragraph; two trailing spaces.

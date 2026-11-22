@@ -47,6 +47,23 @@ std::string PtsScriptOf(char32_t character);
 	between them: no letter spacing, no hyphen. */
 bool PtsIsJoiningScript(const std::string& script);
 
+/** @return true for a mark (general category M): nonspacing, spacing or enclosing. */
+bool PtsIsMark(char32_t character);
+
+/** @return true for a script whose letters hang from a headline that joins
+	them into words (Devanagari, Bengali, Gurmukhi), so nothing may come
+	between them. scripts.js's hasHeadline. */
+bool PtsHasHeadline(const std::string& script);
+
+/** Whether the letter at text[at] belongs to the syllable before it, joined
+	to it by an unseen virama, perhaps with a zero width joiner (स्|व): one
+	cluster, never split, as Unicode's grapheme clusters keep it (UAX #29,
+	GB9c), though HarfBuzz gives each its own. The viramas of Devanagari,
+	Bengali, Gurmukhi, Gujarati, Oriya, Telugu, Kannada and Malayalam, and
+	Myanmar's and Khmer's stackers; not Tamil's or Sinhala's, which show.
+	scripts.js's continuesSyllable. */
+bool PtsContinuesSyllable(const std::u16string& text, int at);
+
 /** A run of text in one script: start and end are UTF-16 indices. */
 struct PtsScriptRun
 {
@@ -87,6 +104,24 @@ bool PtsResolveLevels(const std::u16string& text, PtsDirection direction, PtsBid
 	line's end: white space, segment separators and isolate and embedding
 	controls. bidi.js's trailing(). */
 bool PtsIsBidiTrailing(char32_t character);
+
+/** @return true for a character PTS sets with HarfBuzz though it reads
+	left to right: the Indic scripts, Thai, Lao, Myanmar and Khmer, and the
+	combining marks (plan-scripts.md, Q.1). Hebrew and Arabic are known by
+	their direction. */
+bool PtsIsComplex(char32_t character);
+
+/** @return true for a character of a script written without spaces
+	between its words: Thai, Lao, Khmer, Myanmar, their marks too.
+	scripts.js's isUnspacedScript, by the character. */
+bool PtsIsUnspaced(char32_t character);
+
+/** Where a line may break between two words of a script written without
+	spaces: ICU's line breaks, which find such words with its dictionaries,
+	between two characters PtsIsUnspaced, as the demo's segmenter (D.1).
+	language: a BCP 47 tag or empty.
+	@return UTF-16 indices, in order; empty if ICU couldn't. */
+std::vector<int> PtsWordBreaks(const std::u16string& text, const std::string& language = std::string());
 
 /** The code point at a UTF-16 index, and how many units it takes. */
 char32_t PtsCodePointAt(const std::u16string& text, size_t index, int* units = nullptr);

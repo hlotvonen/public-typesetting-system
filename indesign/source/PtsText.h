@@ -144,6 +144,12 @@ struct PtsItem
 	PMReal shift = 0.0;
 	/** A letter of a joining script (Arabic): nothing goes between two (PtsSolverItem::joining). */
 	bool16 joining = kFalse;
+	/** A character of a script with a headline (Devanagari, Bengali, Gurmukhi):
+		no letter spacing between two (PtsSolverItem::headline). */
+	bool16 headline = kFalse;
+	/** It starts a syllable the headline runs into from the one before it
+		(ShapeWithHarfBuzz): a headline join goes before it (kHeadlineGap). */
+	bool16 headlineJoin = kFalse;
 	/** If HarfBuzz shaped it, its cluster's glyphs, left to right: glyph is
 		the first, width their advances'. A mark is a cluster of its own, with
 		offsets; a letter may be more than one glyph. Empty otherwise. */
@@ -226,6 +232,13 @@ private:
 		@return kFalse if HarfBuzz couldn't: they are then left to Shape.
 	*/
 	bool16 ShapeWithHarfBuzz(IComposeScanner* composeScanner, int32 first, int32 end, const std::string& script, bool rtl);
+	/** Marks each item from first to end, shaped by HarfBuzz, that starts a
+		syllable of Devanagari, Bengali or Gurmukhi the headline runs into from
+		the one before: the syllable's last glyph with a width has the headline
+		at its right edge, the item's first at its left, by the font's outlines
+		(PtsFontHeadline). Not after ध, open on the left. engine.js's
+		headlineJoins. */
+	void MarkHeadlineJoins(int32 first, int32 end);
 
 	/** Kerns the last glyph before first with the first glyph from it, when
 		they are in different runs that may kern with each other.
@@ -326,6 +339,13 @@ bool16 PtsDashAt(const PtsText& text, int32 end);
 	line, so it has no width (PtsSetTabs).
 */
 bool16 PtsTabBreakAt(const PtsText& text, int32 end);
+
+/** Whether a line whose last item is end - 1 may end there, between two
+	words of a script written without spaces (PtsParagraphSettings::
+	wordBreaks), the next item not part of a cluster. Its break kind is
+	"char", as engine.js's; no hyphen, no cost of its own.
+*/
+bool16 PtsWordBreakAt(const PtsText& text, int32 end, const PtsParagraphSettings& settings);
 
 /** Whether a line may not end with item end - 1: it and item end are both
 	No Break text (InDesign's attribute, or a modifier's), and it isn't a

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds and runs the plug-in's tests that need no InDesign: the solver's,
 # the Unicode data's (scripts, bidi, Arabic; from macOS's ICU), the
+# headline's (outlines drawn in the test), the
 # shaper's (with InDesign's HarfBuzz, from its WRServices, if InDesign is
 # installed), the engine's and the scripts' (the demo's modifier files in
 # QuickJS). Uses the same language standard as the plug-in (gnu++17).
@@ -22,6 +23,7 @@ build() {
 
 build PtsSolverTest "$source/PtsSolver.cpp"
 build PtsUnicodeTest "$source/PtsUnicode.cpp" "$source/PtsArabic.cpp" -licucore
+build PtsHeadlineTest "$source/PtsHeadline.cpp"
 # InDesign's frameworks, which WRServices needs beside it.
 indesign="/Applications/Adobe InDesign 2026/Adobe InDesign 2026.app/Contents/Frameworks"
 build PtsShaperTest "$source/PtsShaper.cpp" -I"$here/../sdk/external/Harfbuzz/include" -Wl,-rpath,"$indesign"
@@ -38,7 +40,7 @@ build PtsScriptTest "$source/PtsSolver.cpp" "$source/PtsEngine.cpp" "$source/Pts
 status=0
 export PTS_HARFBUZZ="${PTS_HARFBUZZ:-$indesign/WRServices.framework/WRServices}"
 export PTS_FONTS="$here/../../fonts"
-for test in PtsSolverTest PtsUnicodeTest PtsShaperTest $logtest PtsEngineTest "PtsScriptTest $here/../../modifiers"; do
+for test in PtsSolverTest PtsUnicodeTest PtsHeadlineTest PtsShaperTest $logtest PtsEngineTest "PtsScriptTest $here/../../modifiers"; do
 	echo "== $test"
 	$out/$test || status=1
 done

@@ -38,10 +38,10 @@ namespace
 	/** The demo's hooks the engine doesn't call yet (plan.md): a modifier
 		with one is left out. It calls glue, rag, align, pins, breakPenalty,
 		lineEnd, lineSpan, lineStart, firstBaseline, placeLine, paragraphEnd,
-		styleRuns and direction. Not languageSettings: the plug-in has none of
-		the script settings it sets; nor composerSettings, until its paragraph
-		composer takes looseness, emergency stretch and demerits. */
-	const char* const kHooksToCome[] = {"paragraphStart", "fitsLine", "languageSettings", "composerSettings"};
+		styleRuns, direction and languageSettings (its wordGap only). Not
+		composerSettings, until its paragraph composer takes looseness,
+		emergency stretch and demerits. */
+	const char* const kHooksToCome[] = {"paragraphStart", "fitsLine", "composerSettings"};
 
 	/** The host module, beside index.js so its import resolves there. It keeps
 		the modifiers by id and calls their hooks with the modifier as this. */
@@ -51,10 +51,10 @@ import modifiers from "./index.js";
 
 // Left out here: InDesign can't set two paragraphs' lines on one row, and
 // the plug-in's lines break without Unicode's line breaking rules, so have
-// neither Japanese kinsoku nor gaps between Thai words; and its paragraph
-// composer doesn't take TeX's settings yet; a GREP style does what
-// OpenType patterns does; and its runs don't take axis values.
-const WEB_ONLY = ["run-in-paragraphs", "headline", "japanese", "thai-word-gaps", "composer-settings", "opentype-patterns", "narrow-parentheses"];
+// no Japanese kinsoku; and its paragraph composer doesn't take TeX's
+// settings yet; a GREP style does what OpenType patterns does; and its runs
+// don't take axis values.
+const WEB_ONLY = ["run-in-paragraphs", "japanese", "composer-settings", "opentype-patterns", "narrow-parentheses"];
 const byId = new Map(modifiers.filter((modifier) => !WEB_ONLY.includes(modifier.id)).map((modifier) => [modifier.id, modifier]));
 
 // Users' modifier files, after the built-in ones: each a module whose
@@ -242,6 +242,9 @@ globalThis.pts = {
 		case PtsExpansion::kKashida: return "kashida";
 		case PtsExpansion::kFixed: return "fixed";
 		case PtsExpansion::kFlush: return "flush";
+		case PtsExpansion::kWord: return "word";
+		case PtsExpansion::kCluster: return "cluster";
+		case PtsExpansion::kHeadline: return "headline";
 		case PtsExpansion::kSpace: break;
 		}
 		return "space";
@@ -257,6 +260,9 @@ globalThis.pts = {
 		if (name == "kashida") return PtsExpansion::kKashida;
 		if (name == "fixed") return PtsExpansion::kFixed;
 		if (name == "flush") return PtsExpansion::kFlush;
+		if (name == "word") return PtsExpansion::kWord;
+		if (name == "cluster") return PtsExpansion::kCluster;
+		if (name == "headline") return PtsExpansion::kHeadline;
 		return fallback;
 	}
 
@@ -441,6 +447,7 @@ globalThis.pts = {
 		case PtsBreakCandidate::kInside: return "inside";
 		case PtsBreakCandidate::kHyphen: return "hyphen";
 		case PtsBreakCandidate::kDash: return "dash";
+		case PtsBreakCandidate::kChar: return "char";
 		case PtsBreakCandidate::kTab: return "tab";
 		case PtsBreakCandidate::kSpace: break;
 		}
@@ -1336,7 +1343,7 @@ namespace
 			  fParagraphEnd(hooks.count("paragraphEnd") > 0), fLineSpan(hooks.count("lineSpan") > 0),
 			  fPlaceLine(hooks.count("placeLine") > 0), fFirstBaseline(hooks.count("firstBaseline") > 0),
 			  fLineStart(hooks.count("lineStart") > 0), fStyleRuns(hooks.count("styleRuns") > 0),
-			  fDirection(hooks.count("direction") > 0)
+			  fDirection(hooks.count("direction") > 0), fLanguageSettings(hooks.count("languageSettings") > 0)
 		{
 		}
 
@@ -1604,6 +1611,33 @@ namespace
 			return false;
 		}
 
+		bool LanguageSettings(double& wordGapMax, int& wordGapDistribute, const PtsLineContext& ctx) const override
+		{
+			if (!fLanguageSettings)
+			{
+				return false;
+			}
+			std::lock_guard<std::mutex> lock(fState->mutex);
+			fState->Enter();
+			JSContext* context = fState->context;
+			Value result(context, fState->Call(fObject, fID, "languageSettings", std::vector<JSValueConst>(), ctx, fParams));
+			if (!JS_IsObject(result.Get()))
+			{
+				return false;
+			}
+			// Only wordGap: the plug-in has no Unicode line breaking settings
+			// (lineBreak) nor CJK spacing (cjk) yet.
+			Value wordGap(context, GetProperty(context, result.Get(), "wordGap"));
+			if (!JS_IsObject(wordGap.Get()))
+			{
+				return false;
+			}
+			wordGapMax = FiniteOf(context, wordGap.Get(), "max");
+			Value distribute(context, GetProperty(context, wordGap.Get(), "distribute"));
+			wordGapDistribute = JS_IsBool(distribute.Get()) ? (JS_ToBool(context, distribute.Get()) > 0 ? 1 : 0) : -1;
+			return true;
+		}
+
 		bool LineStart(PtsLead& lead, const PtsLineContext& ctx) const override
 		{
 			if (!fLineStart)
@@ -1753,6 +1787,7 @@ namespace
 		const bool fLineStart;
 		const bool fStyleRuns;
 		const bool fDirection;
+		const bool fLanguageSettings;
 	};
 }
 

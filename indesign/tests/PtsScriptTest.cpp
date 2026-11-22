@@ -130,16 +130,16 @@ int main(int argc, char** argv)
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 34 && ids[0] == "align-left" && ids[1] == "align-right" && ids[2] == "align-center" && ids[3] == "justify" && ids[4] == "semi-justify" &&
+		Ok(ids.size() == 36 && ids[0] == "align-left" && ids[1] == "align-right" && ids[2] == "align-center" && ids[3] == "justify" && ids[4] == "semi-justify" &&
 		   ids[5] == "soft-justify" && ids[6] == "rag-shaper" && ids[7] == "rag-pattern" && ids[8] == "balance-ragged-lines" && ids[11] == "french-spacing" &&
 		   ids[12] == "spacing-patterns" && ids[15] == "short-last-line-to-end" && ids[16] == "center-verse" && ids[17] == "kashida" &&
-		   ids[18] == "paragraph-direction" && ids[23] == "hanging-indent" && ids[24] == "paragraph-shape" && ids[26] == "bind-patterns" &&
-		   ids[27] == "avoid-runts" && ids[29] == "max-chars" && ids[30] == "korean-breaks" && ids[32] == "size-justify" && ids[33] == "shift-paragraph-ends" &&
+		   ids[18] == "headline" && ids[19] == "paragraph-direction" && ids[24] == "hanging-indent" && ids[25] == "paragraph-shape" &&
+		   ids[27] == "bind-patterns" && ids[28] == "avoid-runts" && ids[30] == "max-chars" && ids[31] == "korean-breaks" && ids[32] == "thai-word-gaps" &&
+		   ids[34] == "size-justify" && ids[35] == "shift-paragraph-ends" &&
 		   std::find(ids.begin(), ids.end(), "run-in-paragraphs") == ids.end() && std::find(ids.begin(), ids.end(), "japanese") == ids.end() &&
-		   std::find(ids.begin(), ids.end(), "thai-word-gaps") == ids.end() && std::find(ids.begin(), ids.end(), "headline") == ids.end() &&
 		   std::find(ids.begin(), ids.end(), "composer-settings") == ids.end() && std::find(ids.begin(), ids.end(), "opentype-patterns") == ids.end() &&
 		   std::find(ids.begin(), ids.end(), "narrow-parentheses") == ids.end(),
-		   "ids, without the web's run-in, headline, Japanese, Thai word gaps, composer settings, OpenType patterns and narrow parentheses");
+		   "ids, without the web's run-in, Japanese, composer settings, OpenType patterns and narrow parentheses");
 	});
 
 	Test("justify, semi justify and center set lines as the C++ ones do", []
@@ -196,6 +196,120 @@ int main(int argc, char** argv)
 					 id + " at " + std::to_string(width));
 			}
 		}
+	});
+
+	Test("Word gaps (Thai) sets their max and Distributed (languageSettings); Justify stretches word spaces, then the gaps", []
+	{
+		const std::shared_ptr<PtsScriptHost> host = Host();
+		if (host == nullptr) return;
+		// "aabb ccdd": two Thai words a side, letters 10 wide at size 10, a
+		// space of 5 (stretching to 6.65); word gaps before b and d, cluster
+		// gaps between the letters of each word.
+		const std::u16string text = u"aabb ccdd";
+		std::vector<PtsSolverItem> items = Items(text);
+		for (size_t k = 0; k < items.size(); k++)
+		{
+			items[k].size = 10.0;
+		}
+		items[2].gap = items[7].gap = PtsSolverItem::kWordGap;
+		items[1].gap = items[3].gap = items[6].gap = items[8].gap = PtsSolverItem::kClusterGap;
+		PtsLineContext ctx;
+		ctx.text = &text;
+		const PtsModifierStack thai = Scripted(host, {"thai-word-gaps"}, "{\"max\":0.5,\"distribute\":true}");
+		const PtsWordGap given = PtsWordGapOf(thai, ctx, PtsWordGap());
+		Near(given.max, 0.5, "max");
+		Ok(given.distribute, "distributed");
+		const PtsWordGap plain = PtsWordGapOf(PtsModifierStack(), ctx, PtsWordGap());
+		Ok(plain.max == 0.25 && !plain.distribute, "the default without it");
+		// In 90, 5 more than natural: the space takes 1.65, the gaps the rest.
+		const auto gaps = [&](const PtsWordGap& wordGap, PtsExpansion::Kind kind)
+		{
+			PtsJustification justification;
+			justification.wordGap = wordGap;
+			PtsSpan span;
+			span.x1 = 90;
+			PtsLineContext lineCtx = ctx;
+			lineCtx.span = span;
+			const PtsEvaluation e = PtsEvaluateLine(Scripted(host, {"justify"}), PtsMakeLine(items, span, justification), lineCtx);
+			Near(e.solution.xs.back() + 10, 90, "fills the line");
+			std::vector<double> out;
+			for (size_t k = 0; k < e.line.expansions.size(); k++)
+			{
+				if (e.line.expansions[k].kind == kind)
+				{
+					out.push_back(e.solution.widths[k]);
+				}
+				if (e.line.expansions[k].kind == PtsExpansion::kSpace)
+				{
+					Near(e.solution.widths[k], 6.65, "the word space at its max");
+				}
+			}
+			return out;
+		};
+		NearAll(gaps(plain, PtsExpansion::kWord), {1.675, 1.675});
+		Ok(gaps(plain, PtsExpansion::kCluster).empty(), "no cluster gaps unless distributed");
+		NearAll(gaps(given, PtsExpansion::kWord), {3.35 / 6, 3.35 / 6});
+		NearAll(gaps(given, PtsExpansion::kCluster), {3.35 / 6, 3.35 / 6, 3.35 / 6, 3.35 / 6});
+	});
+
+	Test("Headline stretches the joins up to Max, before word spaces or after them; without it they stay", []
+	{
+		const std::shared_ptr<PtsScriptHost> host = Host();
+		if (host == nullptr) return;
+		// "aaaa bbbb": letters 10 wide at size 10, a space of 5 (stretching to
+		// 6.65), a headline join between each two letters of a word.
+		const std::u16string text = u"aaaa bbbb";
+		std::vector<PtsSolverItem> items = Items(text);
+		for (size_t k = 0; k < items.size(); k++)
+		{
+			items[k].size = 10.0;
+			items[k].headline = !items[k].isSpace;
+		}
+		for (int k : {1, 2, 3, 6, 7, 8})
+		{
+			items[k].gap = PtsSolverItem::kHeadlineGap;
+		}
+		PtsLineContext ctx;
+		ctx.text = &text;
+		// In 95, 10 more than natural.
+		const auto set = [&](const std::string& params, bool withHeadline, std::vector<double>& joins, double& space)
+		{
+			PtsModifierStack stack = Scripted(host, {"justify"});
+			if (withHeadline)
+			{
+				const PtsModifierStack headline = Scripted(host, {"headline"}, params);
+				stack.insert(stack.end(), headline.begin(), headline.end());
+			}
+			PtsSpan span;
+			span.x1 = 95;
+			PtsLineContext lineCtx = ctx;
+			lineCtx.span = span;
+			const PtsEvaluation e = PtsEvaluateLine(stack, PtsMakeLine(items, span, PtsJustification()), lineCtx);
+			Near(e.solution.xs.back() + 10, 95, "fills the line");
+			joins.clear();
+			for (size_t k = 0; k < e.line.expansions.size(); k++)
+			{
+				if (e.line.expansions[k].kind == PtsExpansion::kHeadline)
+				{
+					joins.push_back(e.solution.widths[k]);
+				}
+				if (e.line.expansions[k].kind == PtsExpansion::kSpace)
+				{
+					space = e.solution.widths[k];
+				}
+			}
+		};
+		std::vector<double> joins;
+		double space = 0.0;
+		set("{\"max\":0.25}", true, joins, space);
+		Ok(joins.size() == 6, "six joins");
+		NearAll(joins, std::vector<double>(6, 10.0 / 6));
+		Near(space, 5.0, "the word space at its natural width");
+		set("{\"max\":0.25,\"order\":\"after\"}", true, joins, space);
+		Near(space, 6.65, "the word space at its max first");
+		NearAll(joins, std::vector<double>(6, 8.35 / 6));
+		set("", false, joins, space);
+		NearAll(joins, std::vector<double>(6, 0.0));
 	});
 
 	Test("Kashida turns kashida on, up to that many ems; justify's Last line too justifies the last line", []
@@ -637,14 +751,14 @@ int main(int argc, char** argv)
 		}
 		std::string json;
 		Ok(!host->Describe("nothing", json), "unknown");
-		Ok(infos.size() == 34 && infos[0].name == "Align left" && infos[0].params.empty(), "left");
+		Ok(infos.size() == 36 && infos[0].name == "Align left" && infos[0].params.empty(), "left");
 		Ok(infos[2].name == "Align center" && infos[2].params.empty(), "center");
 		const PtsModifierInfo& soft = infos[5];
 		Ok(soft.id == "soft-justify" && soft.params[0].key == "zone" && soft.params[0].unit == "length", "a length: " + soft.params[0].unit);
-		const PtsModifierInfo& cascade = infos[31];
+		const PtsModifierInfo& cascade = infos[33];
 		Ok(cascade.id == "cascading-word-sizes" && cascade.params[0].unit == "size", "a type size");
-		Ok(infos[21].params[2].unit.empty(), "a plain number");
-		const PtsModifierInfo& mesostic = infos[21];
+		Ok(infos[22].params[2].unit.empty(), "a plain number");
+		const PtsModifierInfo& mesostic = infos[22];
 		Ok(mesostic.id == "mesostic" && mesostic.params.size() == 3, "mesostic's params");
 		Ok(mesostic.params[0].type == "text" && mesostic.params[0].defaultValue.string == "Call me Ishmael", "text");
 		Ok(mesostic.params[1].type == "select" && mesostic.params[1].options.size() == 2 &&
@@ -769,7 +883,7 @@ int main(int argc, char** argv)
 		Ok(host != nullptr, "load: " + error);
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 37 && ids[34] == "mine" && ids[35] == "zed" && ids[36] == "zone", "the built-in ones, then the user's, by file name");
+		Ok(ids.size() == 39 && ids[36] == "mine" && ids[37] == "zed" && ids[38] == "zone", "the built-in ones, then the user's, by file name");
 		const auto logged = [](const std::string& file, const std::string& why)
 		{
 			for (const std::string& message : messages)

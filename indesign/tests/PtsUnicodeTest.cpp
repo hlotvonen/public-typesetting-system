@@ -6,6 +6,8 @@
 //
 //========================================================================================
 
+#include <algorithm>
+
 #include "PtsArabic.h"
 #include "PtsTest.h"
 #include "PtsUnicode.h"
@@ -176,6 +178,34 @@ int main()
 		Ok(words.size() == 2 && words[0].start == 0 && words[0].end == 4 && words[1].start == 5 && words[1].end == 9, "words");
 		Ok(words[0].joins.size() == 3 && words[0].joins[0].charIndex == 3 && words[0].joins[1].charIndex == 2 && words[0].joins[2].charIndex == 1,
 		   "best first, the last of equals first");
+	});
+
+	Test("word breaks: between the words of Thai, Lao, Khmer and Burmese, as the demo's segmenter", []
+	{
+		// As linebreak.test.mjs: ภาษา|ไทย|ง่าย|มาก |ภาษา|ไทย, the break after the space not one.
+		const std::u16string thai = u"ภาษาไทยง่ายมาก ภาษาไทย";
+		const std::vector<int> breaks = PtsWordBreaks(thai, "th");
+		Ok(breaks == std::vector<int>({4, 7, 11, 19}), "Thai words");
+		for (const std::u16string& text : {std::u16string(u"ພາສາລາວງ່າຍ"), std::u16string(u"ខ្ញុំស្រលាញ់ភាសា"), std::u16string(u"မြန်မာဘာသာစကား")})
+		{
+			const std::vector<int> found = PtsWordBreaks(text);
+			Ok(!found.empty(), "some breaks");
+			Ok(std::all_of(found.begin(), found.end(), [&text](int at) { return !PtsIsTransparent(text[at]) && text[at] != 0x17D2 && text[at] != 0x1039; }),
+			   "never before a mark");
+		}
+		Ok(PtsWordBreaks(u"Call me Ishmael. ภาษา").empty(), "none in spaced text, nor where a space is");
+		Ok(PtsIsUnspaced(U'\u0E01') && PtsIsUnspaced(U'\u0E34') && !PtsIsUnspaced(U'a') && !PtsIsUnspaced(U'\u0915'), "unspaced scripts");
+	});
+
+	Test("syllables: a letter after an unseen virama continues the one before; not after Tamil's", []
+	{
+		const std::u16string text = u"\u0938\u094D\u0935\u0924"; // स्वत
+		Ok(PtsContinuesSyllable(text, 2), "व after स्");
+		Ok(!PtsContinuesSyllable(text, 3) && !PtsContinuesSyllable(text, 1) && !PtsContinuesSyllable(text, 0), "not त, not the virama, not the first");
+		Ok(PtsContinuesSyllable(u"\u0915\u094D\u200D\u0937", 3), "with a zero width joiner");
+		Ok(!PtsContinuesSyllable(u"\u0B95\u0BCD\u0B95", 2), "Tamil's pulli shows");
+		Ok(PtsContinuesSyllable(u"\u1780\u17D2\u1780", 2) && PtsContinuesSyllable(u"\u1000\u1039\u1000", 2), "Khmer's and Myanmar's stackers");
+		Ok(PtsHasHeadline("Deva") && PtsHasHeadline("Beng") && PtsHasHeadline("Guru") && !PtsHasHeadline("Gujr"), "headline scripts");
 	});
 
 	return Finish();

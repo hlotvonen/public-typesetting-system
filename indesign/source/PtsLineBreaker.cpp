@@ -457,7 +457,8 @@ namespace
 
 	/** Chooses where a tile's line ends, as the engine's single-line composer
 		does (PtsBestLine): it may end after a run of spaces, after a dash
-		between two words (PtsDashAt) or a tab (PtsTabBreakAt), at a line
+		between two words (PtsDashAt) or a tab (PtsTabBreakAt), between two
+		words of a script without spaces (PtsWordBreakAt), at a line
 		end, at a hyphenation point, unless the lines before reach the
 		hyphen limit, or at the paragraph's end, and the solver says whether
 		it fits, with the paragraph's modifiers. In ragged text, a word isn't
@@ -493,7 +494,7 @@ namespace
 				break;
 			}
 			if ((PtsIsBreakingSpace(character) && (k + 1 == count || !PtsIsBreakingSpace(text.GetItem(k + 1).character))) ||
-				PtsDashAt(text, k + 1) || PtsTabBreakAt(text, k + 1))
+				PtsDashAt(text, k + 1) || PtsTabBreakAt(text, k + 1) || PtsWordBreakAt(text, k + 1, settings))
 			{
 				ends.push_back(k + 1);
 			}
@@ -1118,7 +1119,8 @@ bool16 PtsLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 	}
 
 	// Where lines may end: after a run of spaces, after a dash between two
-	// words or after a tab, at a line end, at a hyphenation point and at the
+	// words or after a tab, between two words of Thai and the other scripts
+	// without spaces, at a line end, at a hyphenation point and at the
 	// paragraph's end. A line ends at the first line end after its start.
 	std::vector<int> candidates;
 	std::vector<bool> isLineEnd(count + 1, false);
@@ -1135,7 +1137,7 @@ bool16 PtsLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 			candidates.push_back(k + 1);
 		}
 		else if ((PtsIsBreakingSpace(character) && (k + 1 == count || !PtsIsBreakingSpace(text.GetItem(k + 1).character))) ||
-				 PtsDashAt(text, k + 1) || PtsTabBreakAt(text, k + 1))
+				 PtsDashAt(text, k + 1) || PtsTabBreakAt(text, k + 1) || PtsWordBreakAt(text, k + 1, start.settings))
 		{
 			candidates.push_back(k + 1);
 		}

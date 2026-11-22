@@ -6,6 +6,7 @@
 
 #include "PtsUnicode.h"
 
+#include <algorithm>
 #include <map>
 #include <set>
 
@@ -23,6 +24,11 @@ extern "C"
 	const uint8_t* ubidi_getLevels(UBiDi* bidi, UErrorCode* error);
 	uint8_t ubidi_getParaLevel(const UBiDi* bidi);
 	const char* uscript_getShortName(int32_t script);
+	// From ubrk.h.
+	typedef struct UBreakIterator UBreakIterator;
+	UBreakIterator* ubrk_open(int type, const char* locale, const UChar* text, int32_t length, UErrorCode* status);
+	void ubrk_close(UBreakIterator* iterator);
+	int32_t ubrk_next(UBreakIterator* iterator);
 }
 
 namespace
@@ -283,6 +289,101 @@ bool PtsIsBidiTrailing(char32_t character)
 	default:
 		return false;
 	}
+}
+
+bool PtsIsMark(char32_t character)
+{
+	const int8_t type = u_charType(static_cast<UChar32>(character));
+	return type == U_NON_SPACING_MARK || type == U_COMBINING_SPACING_MARK || type == U_ENCLOSING_MARK;
+}
+
+bool PtsHasHeadline(const std::string& script)
+{
+	return script == "Deva" || script == "Beng" || script == "Guru";
+}
+
+bool PtsContinuesSyllable(const std::u16string& text, int at)
+{
+	if (at <= 0 || at >= static_cast<int>(text.size()) || !PtsIsLetter(PtsCodePointAt(text, at)))
+	{
+		return false;
+	}
+	const auto isVirama = [](char16_t c)
+	{
+		return c == 0x094D || c == 0x09CD || c == 0x0A4D || c == 0x0ACD || c == 0x0B4D || c == 0x0C4D || c == 0x0CCD ||
+			   c == 0x0D4D || c == 0x1039 || c == 0x17D2;
+	};
+	int before = at - 1;
+	if (text[before] == 0x200D && before > 0)
+	{
+		before--; // a zero width joiner after the virama
+	}
+	return isVirama(text[before]);
+}
+
+bool PtsIsComplex(char32_t character)
+{
+	return (character >= 0x0300 && character <= 0x036F) ||	// combining marks
+		(character >= 0x0900 && character <= 0x0DFF) ||		// Devanagari to Sinhala
+		(character >= 0x0E00 && character <= 0x0EFF) ||		// Thai, Lao
+		(character >= 0x1000 && character <= 0x109F) ||		// Myanmar
+		(character >= 0x1780 && character <= 0x17FF) ||		// Khmer
+		(character >= 0x19E0 && character <= 0x19FF) ||		// Khmer symbols
+		(character >= 0x1AB0 && character <= 0x1AFF) ||		// combining marks extended
+		(character >= 0x1DC0 && character <= 0x1DFF) ||		// combining marks supplement
+		(character >= 0x20D0 && character <= 0x20FF) ||		// combining marks for symbols
+		(character >= 0xA8E0 && character <= 0xA8FF) ||		// Devanagari Extended
+		(character >= 0xA9E0 && character <= 0xA9FF) ||		// Myanmar Extended-B
+		(character >= 0xAA60 && character <= 0xAA7F) ||		// Myanmar Extended-A
+		(character >= 0xFE20 && character <= 0xFE2F);		// combining half marks
+}
+
+bool PtsIsUnspaced(char32_t character)
+{
+	if (character < 0x0E00)
+	{
+		return false; // the scripts before Thai, quickly
+	}
+	const std::string script = PtsScriptOf(character);
+	return script == "Thai" || script == "Laoo" || script == "Khmr" || script == "Mymr";
+}
+
+std::vector<int> PtsWordBreaks(const std::u16string& text, const std::string& language)
+{
+	std::vector<int> breaks;
+	if (std::none_of(text.begin(), text.end(), [](char16_t c) { return PtsIsUnspaced(c); }))
+	{
+		return breaks;
+	}
+	const int kLineBreaks = 2; // UBRK_LINE
+	UErrorCode status = U_ZERO_ERROR;
+	UBreakIterator* iterator = ubrk_open(kLineBreaks, language.c_str(), reinterpret_cast<const UChar*>(text.data()),
+										 static_cast<int32_t>(text.size()), &status);
+	if (iterator == nullptr || U_FAILURE(status))
+	{
+		if (iterator != nullptr)
+		{
+			ubrk_close(iterator);
+		}
+		return breaks;
+	}
+	const auto isMark = [](char32_t c)
+	{
+		const int8_t type = u_charType(static_cast<UChar32>(c));
+		return type == U_NON_SPACING_MARK || type == U_COMBINING_SPACING_MARK || type == U_ENCLOSING_MARK;
+	};
+	for (int32_t at = ubrk_next(iterator); at > 0 && at < static_cast<int32_t>(text.size()); at = ubrk_next(iterator))
+	{
+		// Between two letters of those scripts, never before a mark.
+		const char32_t before = text[at - 1];
+		const char32_t after = PtsCodePointAt(text, at);
+		if (PtsIsUnspaced(before) && PtsIsUnspaced(after) && !isMark(after))
+		{
+			breaks.push_back(at);
+		}
+	}
+	ubrk_close(iterator);
+	return breaks;
 }
 
 // End, PtsUnicode.cpp.

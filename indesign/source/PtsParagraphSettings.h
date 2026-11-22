@@ -143,8 +143,14 @@ struct PtsParagraphSettings
 		if it is right to left or has right-to-left text; levels empty if
 		not. Its lines read on the page in their order (PtsVisualOrder). */
 	PtsParagraphLevels levels;
-	/** Its script runs (PtsScriptRuns), with levels; empty without. */
+	/** Its script runs (PtsScriptRuns), with levels; empty without. Levels
+		and script runs are read for text HarfBuzz shapes too (PtsIsComplex),
+		all at the paragraph's level if it's in one direction. */
 	std::vector<PtsScriptRun> scripts;
+	/** Where a line may break between two words of a script written without
+		spaces (PtsWordBreaks), by text index from paragraphStart, in order:
+		break candidates of kind "char" (PtsWordBreakAt). */
+	std::vector<int> wordBreaks;
 	/** kTrue if its levels aren't all its own: text in both directions, which
 		lines are then solved in visual order (PtsLineContext::levels). */
 	bool16 bidi = kFalse;
@@ -160,6 +166,10 @@ struct PtsParagraphSettings
 	IEdgeAlignDict* edgeAlign = nullptr;
 	/** Kashida, from its Justification method and Kashida Width. */
 	PtsKashida kashida;
+	/** Gaps between words of Thai and the other scripts written without
+		spaces: the default's, unless a modifier's LanguageSettings gives
+		others (PtsWordGapOf). */
+	PtsWordGap wordGap;
 	/** Each word's joins a kashida may go at, best first (PtsKashidaWords),
 		in order, by text index from paragraphStart, even with kashida off, as
 		a modifier may turn it on (the Kashida modifier). Letters with Insert
@@ -179,6 +189,7 @@ struct PtsParagraphSettings
 		justification.letterSpacing = letterSpacing;
 		justification.glyphScaling = glyphScaling;
 		justification.kashida = kashida;
+		justification.wordGap = wordGap;
 		justification.tabs = tabs;
 		return justification;
 	}

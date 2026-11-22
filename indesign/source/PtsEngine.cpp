@@ -27,7 +27,13 @@ namespace
 		scaling. As engine.js's PRIORITY. */
 	const int kPriorityFlush = -2;
 	const int kPriorityKashida = -1;
+	/** Devanagari's headline, stretched as kashida is. engine.js's PRIORITY.headline. */
+	const int kPriorityHeadline = -1;
 	const int kPrioritySpace = 0;
+	/** Gaps between words, and clusters, of a script written without spaces
+		(Thai): after word spaces, before letter spacing. engine.js's
+		PRIORITY.word and PRIORITY.cluster. */
+	const double kPriorityWord = 0.5;
 	const int kPriorityLetter = 1;
 	const int kPriorityWidth = 2;
 	const int kPriorityScale = 3;
@@ -121,7 +127,8 @@ namespace
 	/** Between two letters, each in the unit of the letter before it: its
 		font's space width. Not after a space, nor before one or an item of
 		no width (a ligature's later characters), nor beside an anchored
-		object, nor between the lead and its own space. engine.js's letterSpaces. */
+		object, nor between the lead and its own space, nor between two
+		joining letters or two under a headline. engine.js's letterSpaces. */
 	std::vector<PtsExpansion> LetterSpaces(const std::vector<PtsSolverItem>& items, const PtsLetterSpacing& letterSpacing,
 										   int leadLength)
 	{
@@ -130,7 +137,8 @@ namespace
 		{
 			const PtsSolverItem& a = items[k];
 			const PtsSolverItem& b = items[k + 1];
-			if (a.isSpace || b.isSpace || a.isBox || b.isBox || b.width == 0.0 || k == leadLength - 1 || (a.joining && b.joining))
+			if (a.isSpace || b.isSpace || a.isBox || b.isBox || b.width == 0.0 || k == leadLength - 1 || (a.joining && b.joining) ||
+				(a.headline && b.headline))
 			{
 				continue;
 			}
@@ -207,6 +215,61 @@ namespace
 			e.ligatureWidth = e.ligature ? items[k].ligatureWidth : 0.0;
 			e.fallback = items[k].kashidaFallback;
 			e.limits.stretch = kashida.enabled && !e.ligature ? kashida.max * items[k].size : 0.0;
+			expansions.push_back(e);
+		}
+		return expansions;
+	}
+
+	/** A gap before each item with one (PtsSolverItem::gap) that's on the
+		line, not at its start: between two words of Thai or another script
+		written without spaces, and with wordGap.distribute between two of
+		its clusters too. Nothing at first, stretching up to wordGap.max ems
+		of the letter after it. engine.js's gaps, its "word" and "cluster". */
+	std::vector<PtsExpansion> WordGaps(const std::vector<PtsSolverItem>& items, const PtsWordGap& wordGap, int leadLength)
+	{
+		std::vector<PtsExpansion> expansions;
+		for (int k = leadLength + 1; k < static_cast<int>(items.size()); k++)
+		{
+			const PtsSolverItem::Gap gap = items[k].gap;
+			if (gap == PtsSolverItem::kNoGap || gap == PtsSolverItem::kHeadlineGap ||
+				(gap == PtsSolverItem::kClusterGap && !wordGap.distribute))
+			{
+				continue;
+			}
+			PtsExpansion e;
+			e.after = k - 1;
+			e.count = 0;
+			e.kind = gap == PtsSolverItem::kWordGap ? PtsExpansion::kWord : PtsExpansion::kCluster;
+			e.priority = kPriorityWord;
+			e.em = items[k].size;
+			e.limits.set = true;
+			e.limits.stretch = wordGap.max * items[k].size;
+			expansions.push_back(e);
+		}
+		return expansions;
+	}
+
+	/** A headline join before each item with one (PtsSolverItem::kHeadlineGap)
+		that's on the line, not at its start: nothing, and no limit, before
+		word spaces; only a modifier stretches it (Headline), and the plug-in
+		draws the headline across it (PtsFontHeadline.cpp). engine.js's gaps,
+		its "headline". */
+	std::vector<PtsExpansion> HeadlineJoins(const std::vector<PtsSolverItem>& items, int leadLength)
+	{
+		std::vector<PtsExpansion> expansions;
+		for (int k = leadLength + 1; k < static_cast<int>(items.size()); k++)
+		{
+			if (items[k].gap != PtsSolverItem::kHeadlineGap)
+			{
+				continue;
+			}
+			PtsExpansion e;
+			e.after = k - 1;
+			e.count = 0;
+			e.kind = PtsExpansion::kHeadline;
+			e.priority = kPriorityHeadline;
+			e.em = items[k].size;
+			e.limits.set = true;
 			expansions.push_back(e);
 		}
 		return expansions;
@@ -1015,6 +1078,12 @@ PtsSolverLine PtsMakeLine(const std::vector<PtsSolverItem>& items, const PtsSpan
 		const std::vector<PtsExpansion> kashidas = Kashidas(line.items, justification.kashida, line.lead);
 		line.expansions.insert(line.expansions.end(), kashidas.begin(), kashidas.end());
 	}
+	{
+		const std::vector<PtsExpansion> gaps = WordGaps(line.items, justification.wordGap, line.lead);
+		line.expansions.insert(line.expansions.end(), gaps.begin(), gaps.end());
+		const std::vector<PtsExpansion> joins = HeadlineJoins(line.items, line.lead);
+		line.expansions.insert(line.expansions.end(), joins.begin(), joins.end());
+	}
 	line.span = span;
 	if (justification.tabs != nullptr &&
 		std::any_of(line.items.begin(), line.items.end(), [](const PtsSolverItem& item) { return item.isTab; }))
@@ -1050,6 +1119,39 @@ bool PtsDirectionOf(const PtsModifierStack& stack, const PtsLineContext& ctx, Pt
 		}
 	}
 	return false;
+}
+
+PtsWordGap PtsWordGapOf(const PtsModifierStack& stack, const PtsLineContext& ctx, const PtsWordGap& wordGap)
+{
+	double max = std::numeric_limits<double>::quiet_NaN();
+	int distribute = -1;
+	for (const std::shared_ptr<const PtsModifier>& modifier : stack)
+	{
+		double givenMax = std::numeric_limits<double>::quiet_NaN();
+		int givenDistribute = -1;
+		if (!modifier->LanguageSettings(givenMax, givenDistribute, ctx))
+		{
+			continue;
+		}
+		if (std::isnan(max) && std::isfinite(givenMax))
+		{
+			max = std::max(givenMax, 0.0);
+		}
+		if (distribute < 0 && givenDistribute >= 0)
+		{
+			distribute = givenDistribute;
+		}
+	}
+	PtsWordGap out = wordGap;
+	if (!std::isnan(max))
+	{
+		out.max = max;
+	}
+	if (distribute >= 0)
+	{
+		out.distribute = distribute > 0;
+	}
+	return out;
 }
 
 bool PtsLeadOf(const PtsModifierStack& stack, const PtsLineContext& ctx, PtsLead& lead)

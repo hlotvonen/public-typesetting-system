@@ -45,6 +45,7 @@
 
 // Project includes:
 #include "PtsFast.h"
+#include "PtsFontHeadline.h"
 #include "PtsLog.h"
 #include "PtsShaper.h"
 #include "PtsText.h"
@@ -208,7 +209,8 @@ namespace
 	}
 
 	/** Characters PTS sets with HarfBuzz (PtsText::ShapeWithHarfBuzz):
-		Hebrew and Arabic, their presentation forms, and the directional
+		Hebrew and Arabic, their presentation forms, the scripts PtsIsComplex
+		names (Indic, Thai and others, combining marks), and the directional
 		controls, which the bidi levels take care of. */
 	bool16 IsShapedCharacter(uint32 character)
 	{
@@ -219,6 +221,7 @@ namespace
 			(character >= 0xFB1D && character <= 0xFB4F) ||		// Hebrew presentation forms
 			(character >= 0xFB50 && character <= 0xFDFF) ||		// Arabic presentation forms A
 			(character >= 0xFE70 && character <= 0xFEFF) ||		// Arabic presentation forms B
+			PtsIsComplex(character) ||							// Indic, Thai and others, combining marks
 			IsDirectionalControl(character);
 	}
 
@@ -550,6 +553,7 @@ bool16 PtsText::Read(IComposeScanner* composeScanner, const PtsTextServices& ser
 			item.run = runIndex;
 			item.component = kFalse;
 			item.joining = character >= 0x0600 && PtsIsLetter(character) && PtsIsJoiningScript(PtsScriptOf(character));
+			item.headline = character >= 0x0900 && character <= 0x0A7F && PtsHasHeadline(PtsScriptOf(character));
 			if (character == kTextChar_ObjectReplacementCharacter)
 			{
 				// An anchored object. The text before it and after it are shaped
@@ -779,8 +783,15 @@ void PtsText::ShapeRun(IComposeScanner* composeScanner, const PtsTextServices& s
 		{
 			end++;
 		}
-		const bool16 latin = script == "Latn" || script == "Zyyy";
-		if (latin || !this->ShapeWithHarfBuzz(composeScanner, from, end, script, level % 2 == 1))
+		// Latin with a combining mark goes to HarfBuzz too, which places the
+		// mark on its letter (plan-scripts.md, A.4 and Q.1).
+		bool16 marked = kFalse;
+		for (int32 i = from; i < end && !marked; i++)
+		{
+			marked = PtsIsComplex(fItems[i].character);
+		}
+		const bool16 latin = (script == "Latn" || script == "Zyyy") && !marked;
+		if (latin || !this->ShapeWithHarfBuzz(composeScanner, from, end, script == "Zyyy" ? std::string("Latn") : script, level % 2 == 1))
 		{
 			this->Shape(composeScanner, services, from, end);
 		}
@@ -876,6 +887,35 @@ bool16 PtsText::ShapeWithHarfBuzz(IComposeScanner* composeScanner, int32 first, 
 			item.width += glyph.advance;
 		}
 	}
+	// A letter an unseen virama joins to the syllable before it (स्|व) is
+	// part of that syllable: its glyphs go on the syllable's first item, so
+	// no break, letter spacing or tracking parts the conjunct, as engine.js's
+	// joinSyllables (plan-scripts.md, Q.2).
+	for (int32 i = first + 1; i < end; i++)
+	{
+		PtsItem& item = fItems[i];
+		const int at = static_cast<int>(fStart + i - fSettings->paragraphStart);
+		if (item.component || item.glyphs.empty() || !PtsContinuesSyllable(fSettings->text, at))
+		{
+			continue;
+		}
+		int32 head = i - 1;
+		while (head > first && fItems[head].component)
+		{
+			head--;
+		}
+		if (fItems[head].component || fItems[head].glyphs.empty() || fItems[head].IsInline())
+		{
+			continue;
+		}
+		fItems[head].glyphs.insert(fItems[head].glyphs.end(), item.glyphs.begin(), item.glyphs.end());
+		fItems[head].width += item.width;
+		item.glyphs.clear();
+		item.glyph = run.GetSpaceGlyph();
+		item.width = 0.0;
+		item.component = kTrue;
+	}
+	this->MarkHeadlineJoins(first, end);
 	// Tracking, as Shape, but never between two joining letters.
 	const PMReal tracking = GetTracking(composeScanner, runStart, runEnd);
 	if (tracking != 0.0)
@@ -891,6 +931,58 @@ bool16 PtsText::ShapeWithHarfBuzz(IComposeScanner* composeScanner, int32 first, 
 		}
 	}
 	return kTrue;
+}
+
+/*
+*/
+void PtsText::MarkHeadlineJoins(int32 first, int32 end)
+{
+	if (std::none_of(fItems.begin() + first, fItems.begin() + end, [](const PtsItem& item) { return item.headline; }))
+	{
+		return;
+	}
+	const PtsRun& run = *fRuns[fItems[first].run];
+	InterfacePtr<IPMFont> font(run.GetDrawingStyle()->QueryFont());
+	IFontInstance* instance = run.GetFontInstance();
+	if (font == nil || instance == nil)
+	{
+		return;
+	}
+	const Fixed* axes = font->IsVariableFont() ? font->AccessDesignVector() : nil;
+	const int32 axisCount = axes != nil ? font->GetNumDesignAxes() : 0;
+	for (int32 i = first + 1; i < end; i++)
+	{
+		PtsItem& b = fItems[i];
+		if (!b.headline || !fItems[i - 1].headline || b.component || b.glyphs.empty() || !(b.glyphs[0].advance > 0.0))
+		{
+			continue;
+		}
+		// The syllable's last glyph with a width: the one the headline leaves
+		// it by, its first item's (ShapeWithHarfBuzz put a conjunct's there).
+		int32 head = i - 1;
+		while (head > first && fItems[head].component)
+		{
+			head--;
+		}
+		const PtsItem& a = fItems[head];
+		const PtsGlyph* before = nullptr;
+		for (const PtsGlyph& glyph : a.glyphs)
+		{
+			if (glyph.advance > 0.0)
+			{
+				before = &glyph;
+			}
+		}
+		if (before == nullptr || !a.headline)
+		{
+			continue;
+		}
+		const std::string script = PtsScriptOf(b.character);
+		const std::string scriptBefore = PtsScriptOf(a.character);
+		b.headlineJoin =
+			PtsFontGlyphHeadline(font, axes, axisCount, instance, scriptBefore, before->glyph).edges.right &&
+			PtsFontGlyphHeadline(font, axes, axisCount, instance, script, b.glyphs[0].glyph).edges.left;
+	}
 }
 
 /*
@@ -1133,6 +1225,27 @@ namespace
 			item.unit = ::ToDouble(text.GetRun(text.GetItem(i).run).GetSpaceWidth());
 			item.size = ::ToDouble(text.GetRun(text.GetItem(i).run).GetPointSize());
 			item.joining = text.GetItem(i).joining;
+			item.headline = text.GetItem(i).headline;
+			// A gap before it between two words of Thai and the scripts like
+			// it, or between two of their clusters (engine.js's gapItems); or
+			// a headline join (MarkHeadlineJoins).
+			if (PtsWordBreakAt(text, i, settings))
+			{
+				item.gap = PtsSolverItem::kWordGap;
+			}
+			else if (i > from && text.GetItem(i).headlineJoin)
+			{
+				item.gap = PtsSolverItem::kHeadlineGap;
+			}
+			else if (i > from && !settings.wordBreaks.empty())
+			{
+				const PtsItem& a = text.GetItem(i - 1);
+				const PtsItem& b = text.GetItem(i);
+				if (!b.component && PtsIsUnspaced(a.character) && PtsIsUnspaced(b.character) && !PtsIsMark(b.character))
+				{
+					item.gap = PtsSolverItem::kClusterGap;
+				}
+			}
 			const PtsItem& textItem = text.GetItem(i);
 			item.kashida = textItem.kashida;
 			item.kashidaFallback = textItem.kashidaFallback;
@@ -1201,6 +1314,18 @@ bool16 PtsDashAt(const PtsText& text, int32 end)
 	const PtsItem& next = text.GetItem(end);
 	return !next.component && !text.GetItem(end - 1).component && PtsIsLetterOrNumber(text.GetItem(end - 2).character) &&
 		   PtsIsLetterOrNumber(next.character);
+}
+
+/*
+*/
+bool16 PtsWordBreakAt(const PtsText& text, int32 end, const PtsParagraphSettings& settings)
+{
+	if (end < 1 || end >= text.Count() || settings.wordBreaks.empty())
+	{
+		return kFalse;
+	}
+	const int at = static_cast<int>(text.GetStart() + end - settings.paragraphStart);
+	return std::binary_search(settings.wordBreaks.begin(), settings.wordBreaks.end(), at) && !text.GetItem(end).component;
 }
 
 /*
@@ -1459,6 +1584,10 @@ PtsEvaluation PtsEvaluateTile(const PtsText& text, int32 from, int32 end, const 
 	else if (!isLastLine && PtsTabBreakAt(text, end))
 	{
 		candidate.kind = PtsBreakCandidate::kTab;
+	}
+	else if (!isLastLine && PtsWordBreakAt(text, end, settings))
+	{
+		candidate.kind = PtsBreakCandidate::kChar;
 	}
 	else
 	{

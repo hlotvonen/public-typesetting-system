@@ -59,6 +59,16 @@ struct PtsKashida
 	double max = 1.0;
 };
 
+/** How far a gap between words of a script written without spaces (Thai)
+	may stretch, in ems of the letter after it, and whether the gaps between
+	its clusters stretch too (Thai Distributed). engine.js's style.wordGap,
+	DEFAULT_WORD_GAP. */
+struct PtsWordGap
+{
+	double max = 0.25;
+	bool distribute = false;
+};
+
 /** A paragraph's Justification settings, which make a line's expansions. */
 struct PtsJustification
 {
@@ -66,6 +76,7 @@ struct PtsJustification
 	PtsLetterSpacing letterSpacing;
 	PtsGlyphScaling glyphScaling;
 	PtsKashida kashida;
+	PtsWordGap wordGap;
 	/** Its tab stops; null for none, a tab then set at its own width. */
 	std::shared_ptr<const PtsTabs> tabs;
 };
@@ -80,7 +91,7 @@ struct PtsBreakCandidate
 		(InDesign's; the demo has none), inside a word because nothing else
 		fits, at a hyphenation point, the line taking a hyphen, after a dash
 		between two words, or after a tab. */
-	enum Kind { kSpace, kEnd, kLineEnd, kInside, kHyphen, kDash, kTab };
+	enum Kind { kSpace, kEnd, kLineEnd, kInside, kHyphen, kDash, kTab, kChar };
 
 	Kind kind = kSpace;
 	/** The item after the line's last. */
@@ -332,6 +343,12 @@ public:
 		@return true if the modifier says one. */
 	virtual bool Direction(PtsParagraphDirection& direction, const PtsLineContext& ctx) const { return false; }
 
+	/** Settings for the paragraph's language (engine.js's languageSettings):
+		those of wordGap it gives, max as NaN and distribute as -1 where it
+		gives none. ctx has no line.
+		@return true if it gives any. */
+	virtual bool LanguageSettings(double& wordGapMax, int& wordGapDistribute, const PtsLineContext& ctx) const { return false; }
+
 	/** Moves the paragraph's first baseline, before its first line, e.g.
 		onto the previous paragraph's last line.
 		@param baseline IN-OUT the baseline, as the modifiers before left it.
@@ -422,6 +439,10 @@ double PtsFirstBaseline(const PtsModifierStack& stack, double proposed, const Pt
 /** @return true if a modifier says the paragraph's direction: the
 	earliest that does, in direction. */
 bool PtsDirectionOf(const PtsModifierStack& stack, const PtsLineContext& ctx, PtsParagraphDirection& direction);
+
+/** The paragraph's word gaps, from wordGap: each setting the earliest
+	modifier's LanguageSettings that gives it, else wordGap's own. */
+PtsWordGap PtsWordGapOf(const PtsModifierStack& stack, const PtsLineContext& ctx, const PtsWordGap& wordGap);
 
 /** @return the lead the earliest modifier with LineStart defines, if any. */
 bool PtsLeadOf(const PtsModifierStack& stack, const PtsLineContext& ctx, PtsLead& lead);

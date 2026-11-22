@@ -53,6 +53,7 @@
 #include "PtsParagraphSettings.h"
 #include "PtsReplay.h"
 #include "PtsScript.h"
+#include "PtsShaper.h"
 #include "PtsText.h"
 #include "PtsUnicode.h"
 
@@ -518,6 +519,8 @@ namespace
 		}
 		const std::u16string& text = settings.text.empty() ? read : settings.text;
 		const bool16 mixed = std::any_of(text.begin(), text.end(), [](char16_t c) { return MayBeRightToLeft(c); });
+		// Text HarfBuzz shapes, though left to right (plan-scripts.md, Q.1).
+		const bool16 complex = PtsCanShape() && std::any_of(text.begin(), text.end(), [](char16_t c) { return PtsIsComplex(c); });
 
 		// InDesign's Paragraph Direction (Middle East editions), unless a
 		// modifier's Direction says otherwise. Auto is the first strong
@@ -532,7 +535,7 @@ namespace
 				: directed == kPtsParagraphAuto && mixed ? kPtsAutoDirection : kPtsLeftToRight;
 		}
 		PtsBidiLevels levels;
-		if (asked != kPtsLeftToRight || mixed)
+		if (asked != kPtsLeftToRight || mixed || complex)
 		{
 			PtsResolveLevels(text, asked, levels);
 		}
@@ -542,7 +545,7 @@ namespace
 			std::swap(settings.style.indents.left, settings.style.indents.right);
 		}
 
-		if (settings.style.rtl || mixed)
+		if (settings.style.rtl || mixed || complex)
 		{
 			settings.levels.levels = levels.levels;
 			settings.levels.level = levels.level;
@@ -562,6 +565,11 @@ namespace
 			settings.bidi = std::any_of(levels.levels.begin(), levels.levels.end(),
 										[&levels](uint8_t level) { return level != levels.level; });
 			settings.scripts = PtsScriptRuns(text);
+			settings.wordBreaks = PtsWordBreaks(text);
+			if (!settings.wordBreaks.empty())
+			{
+				settings.wordGap = PtsWordGapOf(settings.stack, PtsContextOf(settings, PtsLineStart(), PtsSpan()), PtsWordGap());
+			}
 			if (settings.text.empty())
 			{
 				settings.text = read; // the context its runs are shaped in

@@ -25,5 +25,6 @@ REGISTER_PMINTERFACE(PtsRowsTreeAdapter,			kPtsRowsTreeAdapterImpl)
 REGISTER_PMINTERFACE(PtsRowsTreeWidgetMgr,			kPtsRowsTreeWidgetMgrImpl)
 REGISTER_PMINTERFACE(PtsRowControlObserver,		kPtsRowControlObserverImpl)
 REGISTER_PMINTERFACE(PtsRowsRefresher,				kPtsRowsRefresherImpl)
+REGISTER_PMINTERFACE(PtsHeadlineAdornment,			kPtsHeadlineAdornmentImpl)
 
 // End, PtsFactoryList.h.

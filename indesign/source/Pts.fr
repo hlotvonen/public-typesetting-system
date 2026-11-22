@@ -125,6 +125,19 @@ resource ClassDescriptionTable(kSDKDefClassDescriptionTableResourceID)
 		}
 	},
 
+	/** Draws Devanagari's headline across the joins a line stretched: an
+		adornment PtsLineFitter puts on their runs.
+		@see PtsHeadlineAdornment
+	*/
+	Class
+	{
+		kPtsHeadlineAdornmentBoss,
+		kInvalidClass,
+		{
+			IID_ITEXTADORNMENT, kPtsHeadlineAdornmentImpl,
+		}
+	},
+
 	/** Gives a new document the modifiers attribute's default.
 		@see PtsDocResponder
 	*/

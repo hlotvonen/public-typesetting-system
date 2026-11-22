@@ -45,6 +45,7 @@ DECLARE_PMID(kClassIDSpace, kPtsSizeEditBoxWidgetBoss, kPtsPrefix + 12)
 DECLARE_PMID(kClassIDSpace, kPtsRowsTreeWidgetBoss, kPtsPrefix + 13)
 DECLARE_PMID(kClassIDSpace, kPtsRowCheckWidgetBoss, kPtsPrefix + 14)
 DECLARE_PMID(kClassIDSpace, kPtsRowButtonWidgetBoss, kPtsPrefix + 15)
+DECLARE_PMID(kClassIDSpace, kPtsHeadlineAdornmentBoss, kPtsPrefix + 16)
 
 // InterfaceIDs:
 DECLARE_PMID(kInterfaceIDSpace, IID_IPTSSTYLEDIALOGOBSERVER, kPtsPrefix + 0)
@@ -76,6 +77,7 @@ DECLARE_PMID(kImplementationIDSpace, kPtsRowsTreeAdapterImpl,				kPtsPrefix + 17
 DECLARE_PMID(kImplementationIDSpace, kPtsRowsTreeWidgetMgrImpl,			kPtsPrefix + 18)
 DECLARE_PMID(kImplementationIDSpace, kPtsRowControlObserverImpl,			kPtsPrefix + 19)
 DECLARE_PMID(kImplementationIDSpace, kPtsRowsRefresherImpl,				kPtsPrefix + 20)
+DECLARE_PMID(kImplementationIDSpace, kPtsHeadlineAdornmentImpl,			kPtsPrefix + 21)
 
 // Messages: an arrow key in a param's field, sent to its observers with a
 // PtsNudge (PtsStackView.h); a click on a row's control, sent to the rows'

@@ -77,6 +77,18 @@ struct PtsSolverItem
 	/** A letter in a joining script (Arabic): no letter spacing between two
 		of them (PtsMakeLine). The solver doesn't read it. */
 	bool joining = false;
+	/** A letter of a script whose letters hang from a headline (Devanagari,
+		Bengali, Gurmukhi): no letter spacing between two of them, which would
+		cut the headline (PtsMakeLine). The solver doesn't read it. */
+	bool headline = false;
+	/** The gap before it, in a script written without spaces (Thai): kWordGap
+		where a line may break between two words (PtsWordBreakAt), kClusterGap
+		between two clusters inside a word; an expansion with wordGap's limit
+		(PtsMakeLine). kHeadlineGap between two syllables of Devanagari,
+		Bengali or Gurmukhi the headline joins (PtsItem::headlineJoin): an
+		expansion that only a modifier stretches. The solver doesn't read it. */
+	enum Gap { kNoGap, kWordGap, kClusterGap, kHeadlineGap };
+	Gap gap = kNoGap;
 	/** A kashida may go before it: it starts a letter at its word's kashida
 		point (PtsKashidaPoints), a join a tatweel may go in, not inside a
 		ligature. The solver doesn't read it. */
@@ -131,8 +143,9 @@ struct PtsExpansion
 		took for one between sentences; fixed space after a line's lead; a
 		lengthened Arabic join; a space a modifier fixed, as French punctuation
 		spacing does before ; ! ?; a run of spaces with a flush space, taking
-		all the stretch. The solver doesn't read it. */
-	enum Kind { kSpace, kLetter, kGlyph, kSentence, kIndent, kKashida, kFixed, kFlush };
+		all the stretch; a gap between two words, or clusters, of Thai; a
+		headline join, Devanagari's. The solver doesn't read it. */
+	enum Kind { kSpace, kLetter, kGlyph, kSentence, kIndent, kKashida, kFixed, kFlush, kWord, kCluster, kHeadline };
 
 	int after = 0;
 	int count = 0;

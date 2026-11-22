@@ -17,6 +17,8 @@
 		A1E3000000000000000000F6 /* PtsArabic.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F5 /* PtsArabic.cpp */; };
 		A1E3000000000000000000FA /* PtsShaper.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F9 /* PtsShaper.cpp */; };
 		A1E3000000000000000000FE /* PtsWaxLog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000FD /* PtsWaxLog.cpp */; };
+		A1E30000000000000000010E /* PtsFontHeadline.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000010D /* PtsFontHeadline.cpp */; };
+		A1E30000000000000000010A /* PtsHeadline.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000109 /* PtsHeadline.cpp */; };
 		A1E300000000000000000102 /* PtsFast.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000101 /* PtsFast.cpp */; };
 		A1E300000000000000000041 /* PtsStackView.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000040 /* PtsStackView.cpp */; };
 		A1E300000000000000000106 /* PtsRowsTree.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000105 /* PtsRowsTree.cpp */; };
@@ -44,6 +46,8 @@
 		A1E3000000000000000000F7 /* PtsArabic.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F5 /* PtsArabic.cpp */; };
 		A1E3000000000000000000FB /* PtsShaper.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000F9 /* PtsShaper.cpp */; };
 		A1E3000000000000000000FF /* PtsWaxLog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E3000000000000000000FD /* PtsWaxLog.cpp */; };
+		A1E30000000000000000010F /* PtsFontHeadline.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E30000000000000000010D /* PtsFontHeadline.cpp */; };
+		A1E30000000000000000010B /* PtsHeadline.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000109 /* PtsHeadline.cpp */; };
 		A1E300000000000000000103 /* PtsFast.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000101 /* PtsFast.cpp */; };
 		A1E300000000000000000042 /* PtsStackView.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000040 /* PtsStackView.cpp */; };
 		A1E300000000000000000107 /* PtsRowsTree.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1E300000000000000000105 /* PtsRowsTree.cpp */; };
@@ -128,6 +132,10 @@
 		A1E3000000000000000000F9 /* PtsShaper.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsShaper.cpp; path = ../../source/PtsShaper.cpp; sourceTree = SOURCE_ROOT; };
 		A1E3000000000000000000FC /* PtsWaxLog.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsWaxLog.h; path = ../../source/PtsWaxLog.h; sourceTree = SOURCE_ROOT; };
 		A1E3000000000000000000FD /* PtsWaxLog.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsWaxLog.cpp; path = ../../source/PtsWaxLog.cpp; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000010C /* PtsFontHeadline.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsFontHeadline.h; path = ../../source/PtsFontHeadline.h; sourceTree = SOURCE_ROOT; };
+		A1E30000000000000000010D /* PtsFontHeadline.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsFontHeadline.cpp; path = ../../source/PtsFontHeadline.cpp; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000108 /* PtsHeadline.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsHeadline.h; path = ../../source/PtsHeadline.h; sourceTree = SOURCE_ROOT; };
+		A1E300000000000000000109 /* PtsHeadline.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsHeadline.cpp; path = ../../source/PtsHeadline.cpp; sourceTree = SOURCE_ROOT; };
 		A1E300000000000000000100 /* PtsFast.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsFast.h; path = ../../source/PtsFast.h; sourceTree = SOURCE_ROOT; };
 		A1E300000000000000000101 /* PtsFast.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PtsFast.cpp; path = ../../source/PtsFast.cpp; sourceTree = SOURCE_ROOT; };
 		A1E30000000000000000003F /* PtsStackView.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = PtsStackView.h; path = ../../source/PtsStackView.h; sourceTree = SOURCE_ROOT; };
@@ -224,6 +232,10 @@
 				A1E3000000000000000000F9 /* PtsShaper.cpp */,
 				A1E3000000000000000000FC /* PtsWaxLog.h */,
 				A1E3000000000000000000FD /* PtsWaxLog.cpp */,
+				A1E30000000000000000010C /* PtsFontHeadline.h */,
+				A1E30000000000000000010D /* PtsFontHeadline.cpp */,
+				A1E300000000000000000108 /* PtsHeadline.h */,
+				A1E300000000000000000109 /* PtsHeadline.cpp */,
 				A1E300000000000000000100 /* PtsFast.h */,
 				A1E300000000000000000101 /* PtsFast.cpp */,
 				A1E30000000000000000003F /* PtsStackView.h */,
@@ -479,6 +491,8 @@
 				A1E3000000000000000000F6 /* PtsArabic.cpp in Sources */,
 				A1E3000000000000000000FA /* PtsShaper.cpp in Sources */,
 				A1E3000000000000000000FE /* PtsWaxLog.cpp in Sources */,
+				A1E30000000000000000010E /* PtsFontHeadline.cpp in Sources */,
+				A1E30000000000000000010A /* PtsHeadline.cpp in Sources */,
 				A1E300000000000000000102 /* PtsFast.cpp in Sources */,
 				A1E300000000000000000041 /* PtsStackView.cpp in Sources */,
 				A1E300000000000000000106 /* PtsRowsTree.cpp in Sources */,
@@ -517,6 +531,8 @@
 				A1E3000000000000000000F7 /* PtsArabic.cpp in Sources */,
 				A1E3000000000000000000FB /* PtsShaper.cpp in Sources */,
 				A1E3000000000000000000FF /* PtsWaxLog.cpp in Sources */,
+				A1E30000000000000000010F /* PtsFontHeadline.cpp in Sources */,
+				A1E30000000000000000010B /* PtsHeadline.cpp in Sources */,
 				A1E300000000000000000103 /* PtsFast.cpp in Sources */,
 				A1E300000000000000000042 /* PtsStackView.cpp in Sources */,
 				A1E300000000000000000107 /* PtsRowsTree.cpp in Sources */,

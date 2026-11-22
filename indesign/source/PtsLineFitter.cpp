@@ -35,6 +35,8 @@
 #include "TextID.h"
 
 // Project includes:
+#include "PtsFontHeadline.h"
+#include "PtsID.h"
 #include "PtsLineFitter.h"
 #include "PtsLog.h"
 #include "PtsParagraphSettings.h"
@@ -620,6 +622,15 @@ namespace
 		/** Not 1: it holds only a kashida's tatweel, drawn narrower, in a run
 			of its own at this horizontal scale (AddKashida). */
 		double tatweelScale = 1.0;
+		/** Beside a headline join the line stretched: its run draws the
+			headline across it (kPtsHeadlineAdornmentBoss). */
+		bool headline = false;
+		/** A character of no width in a script with a headline (a syllable's
+			component, a joiner): its glyph, an invisible space, is set at the
+			end of its extent and takes none of it, so a join's gap after it
+			goes to the glyph before, and the headline's drawing tells it from
+			a word space (AddVisualRuns). */
+		bool hidden = false;
 	};
 
 	/** The tatweels that fill a kashida's gap from x to x + w: as many as it
@@ -865,7 +876,9 @@ namespace
 			}
 			if (textItem.glyphs.empty())
 			{
-				item.glyphs.push_back(PlacedGlyph{textItem.glyph, item.glyphX, 0.0, 0.0, true});
+				item.hidden = textItem.headline && textItem.width == 0.0 && !textItem.IsInline() && item.level % 2 == 0;
+				const double at = item.hidden ? item.x + item.width : item.glyphX;
+				item.glyphs.push_back(PlacedGlyph{textItem.glyph, at, 0.0, 0.0, true});
 				continue;
 			}
 			double at = item.glyphX;
@@ -993,6 +1006,22 @@ namespace
 			if (gap >= 0.05 && tatweelWidth > 0.0) // with none in the font, the gap stays
 			{
 				AddKashida(placed, placedAt, text, i, tatweel, tatweelWidth, from, gap);
+			}
+		}
+		// Headline joins the line stretched: their runs draw the headline
+		// across them, as the demo's bars (insertHeadlines).
+		for (size_t e = 0; e < line.expansions.size() && e < solution.widths.size(); e++)
+		{
+			const int32 b = line.expansions[e].after + 1 - leadCount;
+			if (line.expansions[e].kind == PtsExpansion::kHeadline && solution.widths[e] > 0.01 && b >= 1 && b < count)
+			{
+				for (int32 i : {b - 1, b})
+				{
+					if (placedAt[i] >= 0)
+					{
+						placed[placedAt[i]].headline = true;
+					}
+				}
 			}
 		}
 		// A lead's glyphs go with the first character, a hyphen with the last.
@@ -1321,6 +1350,10 @@ namespace
 			{
 				return kFalse;
 			}
+			if (std::any_of(placed.begin() + from, placed.begin() + end, [](const PlacedItem& item) { return item.headline; }))
+			{
+				waxRun->AddAdornment(kPtsHeadlineAdornmentBoss, kPtsHeadlinePriority, nil);
+			}
 			const int32 firstChar = std::min(placed[from].item, placed[end - 1].item);
 			runs.push_back(MadeRun{textOffset + firstChar, start.x - lineX, waxRun, {}, {}, {}, false, PtsLogRun(), 0, 0});
 			MadeRun& made = runs.back();
@@ -1377,7 +1410,14 @@ namespace
 						}
 					}
 					runGlyphs.push_back(&glyphs[main]);
-					nexts.push_back(v + 1 < end ? placed[v + 1].x : runEnd);
+					// To the next character that isn't hidden, so a hidden one's
+					// glyph takes no width (PlacedItem::hidden).
+					size_t next = v + 1;
+					while (next < end && placed[next].hidden)
+					{
+						next++;
+					}
+					nexts.push_back(next < end ? placed[next].x : runEnd);
 					for (size_t g = 0; g < glyphs.size(); g++)
 					{
 						if (g != main)

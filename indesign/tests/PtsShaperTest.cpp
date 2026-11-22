@@ -1,6 +1,7 @@
 //========================================================================================
 //
-//  Shaper tests: Arabic shaped with InDesign's HarfBuzz, outside InDesign.
+//  Shaper tests: Arabic, Devanagari, Thai and Latin marks shaped with
+//  InDesign's HarfBuzz, outside InDesign.
 //  Run with indesign/tests/run.sh, which points PTS_HARFBUZZ at InDesign's
 //  WRServices; skipped if it isn't there.
 //
@@ -32,6 +33,24 @@ namespace
 		request.end = end;
 		request.rtl = rtl;
 		request.script = "Arab";
+		std::vector<PtsShapedGlyph> glyphs;
+		PtsShape(request, glyphs);
+		return glyphs;
+	}
+
+	/** Left to right, in another of the repo's fonts. */
+	std::vector<PtsShapedGlyph> ShapeIn(const std::string& file, const std::string& script, const std::u16string& text)
+	{
+		const char* fonts = std::getenv("PTS_FONTS");
+		PtsShapeRequest request;
+		request.fontPath = std::string(fonts != nullptr ? fonts : "../../fonts") + "/" + file;
+		request.xSize = 10.0;
+		request.ySize = 10.0;
+		request.text = &text;
+		request.start = 0;
+		request.end = static_cast<int>(text.size());
+		request.rtl = false;
+		request.script = script;
 		std::vector<PtsShapedGlyph> glyphs;
 		PtsShape(request, glyphs);
 		return glyphs;
@@ -130,6 +149,28 @@ int main()
 		// Not at the word's edges.
 		Ok(!typed(Font(), salam, 0, shape) && !typed(Font(), salam, 4, shape), "edges");
 
+	});
+
+	Test("Devanagari: a vowel sign drawn before its consonant shares its cluster", []
+	{
+		// कि: the i sign's glyph first, both in the consonant's cluster.
+		const std::vector<PtsShapedGlyph> glyphs = ShapeIn("NotoSerifDevanagari-wdth-wght.ttf", "Deva", u"\u0915\u093F");
+		Ok(Clusters(glyphs) == std::vector<int>({0, 0}), "one cluster, two glyphs");
+	});
+
+	Test("Thai: marks above are clusters of their own, of no advance", []
+	{
+		// ที่: tho thahan, sara ii, mai ek.
+		const std::vector<PtsShapedGlyph> glyphs = ShapeIn("NotoSerifThai-wdth-wght.ttf", "Thai", u"\u0E17\u0E35\u0E48");
+		Ok(glyphs.size() == 3 && glyphs[0].advance > 0.0, "the consonant");
+		Ok(glyphs.size() == 3 && glyphs[1].advance == 0.0 && glyphs[2].advance == 0.0, "the marks");
+	});
+
+	Test("Latin: a combining acute sits on its letter", []
+	{
+		const std::vector<PtsShapedGlyph> glyphs = ShapeIn("NotoSerif-wdth-wght.ttf", "Latn", u"e\u0301");
+		Ok(!glyphs.empty() && glyphs[0].advance > 0.0, "the letter");
+		Ok(glyphs.size() == 1 || (glyphs.size() == 2 && glyphs[1].advance == 0.0), "the accent at no advance, or composed");
 	});
 
 	return Finish();
