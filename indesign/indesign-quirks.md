@@ -44,6 +44,14 @@ The SDK says the zone is "not used by the paragraph composer" and "controls hyph
 - **Measured** (Nov 22, 2026, plan-parity.md probe B1): with a 36 pt zone, Adobe's paragraph composer hyphenated words where the line before them would have been 22.5 pt short. Counting such a hyphen's penalty twice fits its breaks best; ruling it out fits far fewer.
 - **PTS:** both its composers keep the zone, the paragraph composer as that cost (`TentativeLine::zoned`, engine.js's `linesFrom`), as the single-line one always did (`PtsInHyphenationZone`, PtsEngine.cpp's `LinesFrom`; engine.js's `inZone`). What counts as ragged is PTS's guess: a line whose spacing took less than half the room it was short by.
 
+### Ragged lines a little past the column
+
+Adobe's Paragraph Composer sets an occasional ragged line slightly wider than the column, measured with the widths InDesign's own kerning gives. In 258 logged paragraphs, 41 lines were over: ten by 0.001 pt, the rest by 0.02 to 0.17 pt. It isn't the kern against a following space, because Minion Pro's letters have their plain widths before a space.
+
+- **Found** (Nov 22, 2026, plan-parity.md probe B1): "Entering that gable-ended…" at Minion Pro 10 pt. Adobe's line ending "contemplation, and" is 0.03 pt over the column. PTS can't set that line, so it hyphenates be-witched and the paragraph breaks differently from there on.
+- **Measured:** an exact search under PTS's costs sets 190 of the 258 paragraphs as Adobe does with no allowance, 200 allowing 0.01 pt, 206 allowing 0.05 pt, and fewer with more (197 at 0.1 pt).
+- **PTS:** never passes the column, by choice. An allowance of 0.05 pt would match those breaks if wanted.
+
 ### Nested styles only while asked for
 
 The compose scanner applies nested styles (Drop Caps and Nested Styles, the Drop Cap's character style) only between `IComposeScanner::StartComposingNestedStyles` and `StopComposingNestedStyles`, which are undocumented. The drop caps on the branch `drop-caps` call them around composing and rebuilding; main doesn't, so nested styles don't apply to PTS's paragraphs.

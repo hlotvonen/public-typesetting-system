@@ -177,17 +177,20 @@ export const DEFAULT_HYPHENATION = {
 };
 
 // What the Better Spacing–Fewer Hyphens slider's weight, 0 to 10, does to a
-// hyphen's penalty: nothing at Better Spacing, as it is in the middle, a
-// hundred times it at Fewer Hyphens. InDesign gives the slider as a factor,
-// the weight over 5 squared (0 to 4, GetHyphenationPenaltyFactor); this is
-// that factor to the power log 100 / log 4, so the plug-in, given InDesign's,
-// makes the same of it. Past the middle the paragraph composer's tolerance
-// grows by it too, so it may take a looser line for a hyphen: a line past
-// the tolerance is never tried, and costs climb fast enough past it that no
-// penalty alone outweighs them (plan-typesetting.md 5.4).
+// hyphen's penalty: nothing at Better Spacing, as it is in the middle, twice
+// it at Fewer Hyphens, in steps of a tenth: the weight over 5. Adobe's
+// Paragraph Composer set ragged paragraphs at each of the slider's positions
+// as these penalties set them (plan-parity.md, Probe B1), still hyphenating
+// at Fewer Hyphens. InDesign gives the slider as a factor, the weight over 5
+// squared (0 to 4, GetHyphenationPenaltyFactor); this is its square root, so
+// the plug-in, given InDesign's, makes the same of it. Past the middle the
+// paragraph composer's tolerance grows by it too, so it may take a looser
+// line for a hyphen: a line past the tolerance is never tried, and costs
+// climb fast enough past it that no penalty alone outweighs them
+// (plan-typesetting.md 5.4).
 export function hyphenFactor(weight = DEFAULT_HYPHENATION.weight) {
   const w = Number.isFinite(weight) ? Math.min(Math.max(weight, 0), 10) : DEFAULT_HYPHENATION.weight;
-  return ((w / 5) ** 2) ** (Math.log(100) / Math.log(4));
+  return w / 5;
 }
 
 // The paragraph composer's demerits, TeX's: \linepenalty, \adjdemerits,

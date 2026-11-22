@@ -1504,7 +1504,8 @@ test("the Better Spacing–Fewer Hyphens slider scales the hyphen's penalty", as
   const { hyphenFactor } = await import("../src/engine.js");
   near(hyphenFactor(5), 1);
   near(hyphenFactor(0), 0);
-  near(hyphenFactor(10), 100);
+  near(hyphenFactor(7), 1.4);
+  near(hyphenFactor(10), 2);
   near(hyphenFactor(undefined), 1);
   const text = "aaaa bbbbbbbbbb";
   const hyphenate = () => [10];
@@ -1517,7 +1518,7 @@ test("the Better Spacing–Fewer Hyphens slider scales the hyphen's penalty", as
   });
   near(penalties[0], 0);
   near(penalties[1], 50);
-  near(penalties[2], 5000);
+  near(penalties[2], 100);
 });
 
 // Optical Margin Alignment (style.opticalMargin): letters 10 wide at size

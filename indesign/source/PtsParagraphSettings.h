@@ -77,8 +77,8 @@ struct PtsHyphenation
 	/** Not in the paragraph's last word. */
 	bool notLastWord = false;
 	/** What the Better Spacing–Fewer Hyphens slider makes of a hyphen: its
-		factor (GetHyphenationPenaltyFactor, 0 to 4, 1 in the middle) to the
-		power log 100 / log 4, 0 to 100, as engine.js's hyphenFactor. */
+		factor's square root (GetHyphenationPenaltyFactor, 0 to 4, 1 in the
+		middle), 0 to 2, as engine.js's hyphenFactor. */
 	double factor = 1.0;
 	/** A hyphen break's penalty: the demo's 50 times factor. */
 	double penalty = 50.0;
