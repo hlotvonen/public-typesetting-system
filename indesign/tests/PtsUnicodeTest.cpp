@@ -66,6 +66,13 @@ int main()
 		   !PtsIsLetterOrNumber(U'\u0301'), "not dashes, spaces or marks");
 	});
 
+	Test("All Caps and Lowercase: each letter's own capital or lowercase, one to one", []
+	{
+		Ok(PtsToUpper(U'a') == U'A' && PtsToUpper(U'\u00e9') == U'\u00c9' && PtsToUpper(U'A') == U'A', "capitals");
+		Ok(PtsToUpper(U'\u00df') == U'\u00df' && PtsToUpper(U'1') == U'1', "\u00df and digits stay");
+		Ok(PtsToLower(U'A') == U'a' && PtsToLower(U'\u00c9') == U'\u00e9' && PtsToLower(U'a') == U'a', "lowercase");
+	});
+
 	Test("a character's own script; none for spaces, punctuation, digits and marks", []
 	{
 		Ok(PtsScriptOf(U'a') == "Latn", "a");

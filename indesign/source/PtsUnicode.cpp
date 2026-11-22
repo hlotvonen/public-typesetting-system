@@ -75,6 +75,16 @@ bool PtsIsLetter(char32_t character)
 	return u_isalpha(static_cast<UChar32>(character)); // general category L
 }
 
+char32_t PtsToUpper(char32_t character)
+{
+	return static_cast<char32_t>(u_toupper(static_cast<UChar32>(character)));
+}
+
+char32_t PtsToLower(char32_t character)
+{
+	return static_cast<char32_t>(u_tolower(static_cast<UChar32>(character)));
+}
+
 bool PtsIsLetterOrNumber(char32_t character)
 {
 	return u_isalpha(static_cast<UChar32>(character)) || (U_GET_GC_MASK(static_cast<UChar32>(character)) & U_GC_N_MASK) != 0;

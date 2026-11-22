@@ -29,6 +29,13 @@ bool PtsIsLetter(char32_t character);
 /** @return true for a letter (L) or a number (N). */
 bool PtsIsLetterOrNumber(char32_t character);
 
+/** @return the character's simple uppercase mapping, one to one (ß stays
+	ß), or the character. */
+char32_t PtsToUpper(char32_t character);
+
+/** @return the character's simple lowercase mapping, one to one, or the character. */
+char32_t PtsToLower(char32_t character);
+
 /** A character's script, as an ISO 15924 tag ("Latn", "Arab"); empty for
 	Common and Inherited characters (spaces, punctuation, digits, combining
 	marks), which take the script of the text around them. scripts.js's

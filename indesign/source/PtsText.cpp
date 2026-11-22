@@ -236,6 +236,25 @@ namespace
 			IsDirectionalControl(character);
 	}
 
+	/** The letter drawn for a character of a run: its capital with All Caps,
+		its lowercase with Lowercase (IDrawingStyle::GetCapitalsMode), as
+		InDesign's composers draw them; one to one, so ß stays ß. Small caps
+		come with the run's OpenType features instead (FeaturesOf). */
+	uint32 DrawnCharacter(const PtsRun& run, uint32 character)
+	{
+		IDrawingStyle* style = run.GetDrawingStyle();
+		const IDrawingStyle::CapitalizeMode mode = style != nil ? style->GetCapitalsMode() : IDrawingStyle::kCapNormal;
+		if (mode == IDrawingStyle::kCapAll)
+		{
+			return PtsToUpper(character);
+		}
+		if (mode == IDrawingStyle::kCapLowercase)
+		{
+			return PtsToLower(character);
+		}
+		return character;
+	}
+
 	/** @return kTrue for a footnote or endnote reference's character. */
 	bool16 IsNoteReference(uint32 character)
 	{
@@ -588,7 +607,7 @@ bool16 PtsText::Read(IComposeScanner* composeScanner, const PtsTextServices& ser
 			}
 			else
 			{
-				item.glyph = run.GetFontInstance()->GetGlyphID(UTF32TextChar(character));
+				item.glyph = run.GetFontInstance()->GetGlyphID(UTF32TextChar(DrawnCharacter(run, character)));
 				item.width = run.GetGlyphWidth(item.glyph);
 			}
 			fItems.push_back(item);
