@@ -180,13 +180,13 @@ int main()
 		   "best first, the last of equals first");
 	});
 
-	Test("shaped with HarfBuzz: Indic, Thai and the others, combining marks, Cyrillic's; not Greek, Cyrillic or Armenian letters", []
+	Test("shaped with HarfBuzz: Indic, Thai and the others, combining marks, Cyrillic's, Hangul's jamo; not Greek, Cyrillic, Armenian letters or Hangul syllables", []
 	{
-		for (char32_t character : {U'\u0915', U'\u0E01', U'\u0301', U'\u0483', U'\u2DE0', U'\uA66F'})
+		for (char32_t character : {U'\u0915', U'\u0E01', U'\u0301', U'\u0483', U'\u2DE0', U'\uA66F', U'\u1100', U'\u11A8', U'\uD7B0'})
 		{
 			Ok(PtsIsComplex(character), "complex " + std::to_string(character));
 		}
-		for (char32_t character : {U'a', U'\u03B1', U'\u1F00', U'\u0436', U'\u0561', U'\u10D0', U'\uA640'})
+		for (char32_t character : {U'a', U'\u03B1', U'\u1F00', U'\u0436', U'\u0561', U'\u10D0', U'\uA640', U'\uD55C', U'\u3131'})
 		{
 			Ok(!PtsIsComplex(character), "plain " + std::to_string(character));
 		}

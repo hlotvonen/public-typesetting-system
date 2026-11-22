@@ -328,7 +328,8 @@ namespace
 			return PtsCanShape();
 		}
 		// Alphabets set as Latin is, a glyph each, their marks shaped above
-		// (plan-parity.md, 2.6).
+		// (plan-parity.md, 2.6); Korean's syllables too, its conjoining jamo
+		// shaped above (plan-scripts.md, R.1).
 		return character < 0x0300 ||						// Latin, up to the combining marks
 			(character >= 0x0370 && character <= 0x03FF) ||	// Greek
 			(character >= 0x0400 && character <= 0x052F) ||	// Cyrillic, its supplement
@@ -340,9 +341,12 @@ namespace
 			(character >= 0x1F00 && character <= 0x1FFF) ||	// Greek Extended (polytonic)
 			(character >= 0x2000 && character <= 0x2BFF) ||	// punctuation and symbols
 			(character >= 0x2D00 && character <= 0x2D2F) ||	// Georgian Supplement
+			(character >= 0x3130 && character <= 0x318F) ||	// Hangul compatibility jamo
 			(character >= 0xA640 && character <= 0xA69F) ||	// Cyrillic Extended-B
+			(character >= 0xAC00 && character <= 0xD7A3) ||	// Hangul syllables (plan-scripts.md, R.1)
 			(character >= 0xFB00 && character <= 0xFB06) ||	// Latin ligatures
-			(character >= 0xFB13 && character <= 0xFB17);	// Armenian ligatures
+			(character >= 0xFB13 && character <= 0xFB17) ||	// Armenian ligatures
+			(character >= 0xFFA0 && character <= 0xFFDC);	// halfwidth Hangul
 	}
 }
 

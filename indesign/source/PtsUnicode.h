@@ -107,7 +107,8 @@ bool PtsIsBidiTrailing(char32_t character);
 
 /** @return true for a character PTS sets with HarfBuzz though it reads
 	left to right: the Indic scripts, Thai, Lao, Myanmar and Khmer, and the
-	combining marks, Cyrillic's too (plan-scripts.md, Q.1). Hebrew and Arabic are known by
+	combining marks, Cyrillic's too (plan-scripts.md, Q.1); and Hangul's
+	conjoining jamo, which HarfBuzz composes into syllables (R.1). Hebrew and Arabic are known by
 	their direction. */
 bool PtsIsComplex(char32_t character);
 

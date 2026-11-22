@@ -331,6 +331,9 @@ bool PtsIsComplex(char32_t character)
 		(character >= 0x0900 && character <= 0x0DFF) ||		// Devanagari to Sinhala
 		(character >= 0x0E00 && character <= 0x0EFF) ||		// Thai, Lao
 		(character >= 0x1000 && character <= 0x109F) ||		// Myanmar
+		(character >= 0x1100 && character <= 0x11FF) ||		// Hangul's conjoining jamo
+		(character >= 0xA960 && character <= 0xA97F) ||		// Hangul Jamo Extended-A
+		(character >= 0xD7B0 && character <= 0xD7FF) ||		// Hangul Jamo Extended-B
 		(character >= 0x1780 && character <= 0x17FF) ||		// Khmer
 		(character >= 0x19E0 && character <= 0x19FF) ||		// Khmer symbols
 		(character >= 0x1AB0 && character <= 0x1AFF) ||		// combining marks extended
