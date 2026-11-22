@@ -324,6 +324,10 @@ bool PtsContinuesSyllable(const std::u16string& text, int at)
 bool PtsIsComplex(char32_t character)
 {
 	return (character >= 0x0300 && character <= 0x036F) ||	// combining marks
+		(character >= 0x0483 && character <= 0x0489) ||		// Cyrillic's combining marks
+		(character >= 0x2DE0 && character <= 0x2DFF) ||		// Cyrillic Extended-A, combining letters
+		(character >= 0xA66F && character <= 0xA67D) ||		// Cyrillic Extended-B's combining marks
+		(character >= 0xA69E && character <= 0xA69F) ||
 		(character >= 0x0900 && character <= 0x0DFF) ||		// Devanagari to Sinhala
 		(character >= 0x0E00 && character <= 0x0EFF) ||		// Thai, Lao
 		(character >= 0x1000 && character <= 0x109F) ||		// Myanmar

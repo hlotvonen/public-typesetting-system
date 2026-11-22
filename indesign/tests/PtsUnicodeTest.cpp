@@ -180,6 +180,18 @@ int main()
 		   "best first, the last of equals first");
 	});
 
+	Test("shaped with HarfBuzz: Indic, Thai and the others, combining marks, Cyrillic's; not Greek, Cyrillic or Armenian letters", []
+	{
+		for (char32_t character : {U'\u0915', U'\u0E01', U'\u0301', U'\u0483', U'\u2DE0', U'\uA66F'})
+		{
+			Ok(PtsIsComplex(character), "complex " + std::to_string(character));
+		}
+		for (char32_t character : {U'a', U'\u03B1', U'\u1F00', U'\u0436', U'\u0561', U'\u10D0', U'\uA640'})
+		{
+			Ok(!PtsIsComplex(character), "plain " + std::to_string(character));
+		}
+	});
+
 	Test("word breaks: between the words of Thai, Lao, Khmer and Burmese, as the demo's segmenter", []
 	{
 		// As linebreak.test.mjs: ภาษา|ไทย|ง่าย|มาก |ภาษา|ไทย, the break after the space not one.
