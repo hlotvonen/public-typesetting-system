@@ -371,6 +371,62 @@ bool PtsShapeWithTatweel(const PtsShapeRequest& request, int at, PtsTatweelShape
 	return found->second.first;
 }
 
+bool PtsAkiOf(const PtsShapeRequest& font, char16_t character, const PtsShapedGlyph& shaped, double& before, double& after)
+{
+	before = 0.0;
+	after = 0.0;
+	std::string key = font.fontPath + "|" + font.postScriptName + "|" + font.language + "|" + std::to_string(font.xSize) + "|" +
+		std::to_string(font.ySize) + "|" + std::to_string(static_cast<int>(character));
+	for (float axis : font.axes)
+	{
+		key += "|" + std::to_string(axis);
+	}
+	static std::mutex mutex;
+	static std::map<std::string, std::vector<PtsShapedGlyph>> halted;
+	std::vector<PtsShapedGlyph> half;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		const auto found = halted.find(key);
+		if (found != halted.end())
+		{
+			half = found->second;
+		}
+		else
+		{
+			const std::u16string text(1, character);
+			PtsShapeRequest request;
+			request.fontPath = font.fontPath;
+			request.postScriptName = font.postScriptName;
+			request.axes = font.axes;
+			request.xSize = font.xSize;
+			request.ySize = font.ySize;
+			request.language = font.language;
+			request.text = &text;
+			request.start = 0;
+			request.end = 1;
+			request.features = {"halt"};
+			PtsShape(request, half);
+			if (halted.size() >= 4096)
+			{
+				halted.clear();
+			}
+			halted[key] = half;
+		}
+	}
+	if (half.size() != 1 || half[0].glyph != shaped.glyph || half[0].advance >= shaped.advance - 1e-6)
+	{
+		return false;
+	}
+	before = std::max(shaped.dx - half[0].dx, 0.0);
+	after = std::max(shaped.advance - half[0].advance - before, 0.0);
+	if (!(before > 1e-6 || after > 1e-6))
+	{
+		before = after = 0.0;
+		return false;
+	}
+	return true;
+}
+
 std::vector<std::string> PtsFacePostScriptNames(const std::string& fontPath)
 {
 	std::vector<std::string> names;

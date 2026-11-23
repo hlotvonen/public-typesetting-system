@@ -69,7 +69,7 @@ struct PtsWordGap
 	bool distribute = false;
 };
 
-/** Chinese and Japanese spacing (JLReq 3.2.6, 3.8): with autospace, a
+/** Chinese and Japanese spacing and line edges (JLReq 3.2.6, 3.8): with autospace, a
 	quarter em of the kanji or kana between it and a Latin letter or digit
 	beside it, shrinking to an eighth and stretching to a half; max, how far
 	the gap between two kanji or kana may stretch, in ems of the letter after
@@ -78,6 +78,18 @@ struct PtsCjk
 {
 	bool autospace = true;
 	double max = 0.25;
+	/** Punctuation's aki at a line's edges (JLReq 3.1.5, 3.1.9): an opening
+		bracket starting a line set solid (its aki dropped), half (kept), or
+		kept on the paragraph's first line only; a closing bracket, comma,
+		full stop or middle dot ending one keeping its aki, or dropping all
+		of it when the line won't fit otherwise (JLReq's), or JIS X 4051's
+		(full stops keep theirs, the others are set solid); and with hang, a
+		comma or full stop hanging past the line's end when it won't fit set
+		solid. engine.js's cjk.lineHead, lineEnd and hang. */
+	enum LineHead { kHeadSolid, kHeadHalf, kHeadFirstHalf };
+	LineHead lineHead = kHeadSolid;
+	bool jis = false;
+	bool hang = false;
 };
 
 /** A paragraph's Justification settings, which make a line's expansions. */
@@ -293,6 +305,25 @@ enum PtsParagraphDirection
 	kPtsParagraphAuto
 };
 
+/** What a modifier's languageSettings hook gives (engine.js's
+	LANGUAGE_SETTINGS), each setting unset (NaN, -1, empty) where it gives
+	none: wordGap's max and distribute; lineBreak ("strict", "normal",
+	"loose"); and cjk's autospace, max, lineHead (PtsCjk::LineHead),
+	lineEnd (jis: 1 for "jis", 0 for "jlreq"), hang and adjust (pushIn: 1
+	for "push-in-first", 0 for "cost"). Booleans as -1, 0 or 1. */
+struct PtsLanguageSettings
+{
+	double wordGapMax = std::numeric_limits<double>::quiet_NaN();
+	int wordGapDistribute = -1;
+	std::string lineBreak;
+	int autospace = -1;
+	double cjkMax = std::numeric_limits<double>::quiet_NaN();
+	int lineHead = -1;
+	int jis = -1;
+	int hang = -1;
+	int pushIn = -1;
+};
+
 /** A modifier: hooks that change how lines are set (plan.md), as far as the
 	engine calls them. */
 class PtsModifier
@@ -356,10 +387,9 @@ public:
 	virtual bool Direction(PtsParagraphDirection& direction, const PtsLineContext& ctx) const { return false; }
 
 	/** Settings for the paragraph's language (engine.js's languageSettings):
-		those of wordGap it gives, max as NaN and distribute as -1 where it
-		gives none. ctx has no line.
+		those it gives, the rest left unset. ctx has no line.
 		@return true if it gives any. */
-	virtual bool LanguageSettings(double& wordGapMax, int& wordGapDistribute, const PtsLineContext& ctx) const { return false; }
+	virtual bool LanguageSettings(PtsLanguageSettings& settings, const PtsLineContext& ctx) const { return false; }
 
 	/** Moves the paragraph's first baseline, before its first line, e.g.
 		onto the previous paragraph's last line.
@@ -455,6 +485,11 @@ bool PtsDirectionOf(const PtsModifierStack& stack, const PtsLineContext& ctx, Pt
 /** The paragraph's word gaps, from wordGap: each setting the earliest
 	modifier's LanguageSettings that gives it, else wordGap's own. */
 PtsWordGap PtsWordGapOf(const PtsModifierStack& stack, const PtsLineContext& ctx, const PtsWordGap& wordGap);
+
+/** The paragraph's language settings, each the earliest modifier's
+	LanguageSettings that gives it, setting by setting, as engine.js merges
+	them; unset where none does. */
+PtsLanguageSettings PtsLanguageSettingsOf(const PtsModifierStack& stack, const PtsLineContext& ctx);
 
 /** @return the lead the earliest modifier with LineStart defines, if any. */
 bool PtsLeadOf(const PtsModifierStack& stack, const PtsLineContext& ctx, PtsLead& lead);
@@ -594,6 +629,25 @@ bool PtsHasParagraphState(const PtsModifierStack& stack);
 int PtsBestLine(int count, const std::function<double(int)>& naturalWidth, double width,
 				const std::function<const PtsEvaluation&(int)>& evaluate,
 				const std::function<bool(int)>& isInside = nullptr, double tolerance = 200, bool pushIn = false);
+
+/** Punctuation's aki dropped at a line's edges (plan-scripts.md, R.5;
+	engine.js's makeLine, headTrimOf and endWays), by justification.cjk: an
+	opening bracket starting the line, by lineHead, its item narrower and its
+	ink moved back (PtsSolverItem::inkShift); and punctuation ending it, not
+	before a hyphen, set the widest way that fits with the line's word
+	spaces shrunk as far as they may, as glued (JLReq 3.8.3), else the
+	narrowest: keeping its aki, dropping it (a middle dot both its quarters,
+	its ink moved back), or a comma or full stop hanging (all its width), by
+	lineEnd and hang. The demo makes a twin candidate for each way and
+	allows only that one (endsAsAllowed); here it's chosen as the line is
+	built. Not for a line a modifier's lead starts.
+	@param items IN-OUT the line's items, then its tail.
+	@param hyphenated IN its tail is a hyphen.
+	@param first IN it starts the paragraph.
+	@param span IN the span it's set in.
+	@return true if any item was trimmed. */
+bool PtsTrimLineEdges(std::vector<PtsSolverItem>& items, bool hyphenated, bool first, const PtsSpan& span,
+					  const PtsJustification& justification, const PtsModifierStack& stack, const PtsLineContext& ctx);
 
 /** Sets the width of each tab on the line (PtsSolverItem::isTab) from its
 	tab stops (line.tabs), at natural spacing from the span's start, and pins

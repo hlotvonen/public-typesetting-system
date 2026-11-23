@@ -130,16 +130,16 @@ int main(int argc, char** argv)
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 36 && ids[0] == "align-left" && ids[1] == "align-right" && ids[2] == "align-center" && ids[3] == "justify" && ids[4] == "semi-justify" &&
+		Ok(ids.size() == 37 && ids[0] == "align-left" && ids[1] == "align-right" && ids[2] == "align-center" && ids[3] == "justify" && ids[4] == "semi-justify" &&
 		   ids[5] == "soft-justify" && ids[6] == "rag-shaper" && ids[7] == "rag-pattern" && ids[8] == "balance-ragged-lines" && ids[11] == "french-spacing" &&
 		   ids[12] == "spacing-patterns" && ids[15] == "short-last-line-to-end" && ids[16] == "center-verse" && ids[17] == "kashida" &&
 		   ids[18] == "headline" && ids[19] == "paragraph-direction" && ids[24] == "hanging-indent" && ids[25] == "paragraph-shape" &&
-		   ids[27] == "bind-patterns" && ids[28] == "avoid-runts" && ids[30] == "max-chars" && ids[31] == "korean-breaks" && ids[32] == "thai-word-gaps" &&
-		   ids[34] == "size-justify" && ids[35] == "shift-paragraph-ends" &&
-		   std::find(ids.begin(), ids.end(), "run-in-paragraphs") == ids.end() && std::find(ids.begin(), ids.end(), "japanese") == ids.end() &&
+		   ids[27] == "bind-patterns" && ids[28] == "avoid-runts" && ids[30] == "max-chars" && ids[31] == "korean-breaks" && ids[32] == "japanese" && ids[33] == "thai-word-gaps" &&
+		   ids[35] == "size-justify" && ids[36] == "shift-paragraph-ends" &&
+		   std::find(ids.begin(), ids.end(), "run-in-paragraphs") == ids.end() &&
 		   std::find(ids.begin(), ids.end(), "composer-settings") == ids.end() && std::find(ids.begin(), ids.end(), "opentype-patterns") == ids.end() &&
 		   std::find(ids.begin(), ids.end(), "narrow-parentheses") == ids.end(),
-		   "ids, without the web's run-in, Japanese, composer settings, OpenType patterns and narrow parentheses");
+		   "ids, without the web's run-in, composer settings, OpenType patterns and narrow parentheses");
 	});
 
 	Test("justify, semi justify and center set lines as the C++ ones do", []
@@ -196,6 +196,35 @@ int main(int argc, char** argv)
 					 id + " at " + std::to_string(width));
 			}
 		}
+	});
+
+	Test("Japanese gives kinsoku, spacing, line edges and line adjustment (languageSettings), the earliest per setting (R.6)", []
+	{
+		const std::shared_ptr<PtsScriptHost> host = Host();
+		if (host == nullptr) return;
+		const std::u16string text = u"漢字";
+		PtsLineContext ctx;
+		ctx.text = &text;
+		const PtsLanguageSettings plain = PtsLanguageSettingsOf(Scripted(host, {"japanese"}), ctx);
+		Ok(plain.lineBreak == "strict" && plain.autospace == 1 && plain.lineHead == PtsCjk::kHeadSolid && plain.jis == 0 &&
+		   plain.hang == 0 && plain.pushIn == 1, "its defaults");
+		Near(plain.cjkMax, 0.25, "between characters");
+		Ok(std::isnan(plain.wordGapMax) && plain.wordGapDistribute < 0, "no word gaps");
+		const PtsModifierStack set = Scripted(host, {"japanese"},
+			"{\"strictness\":\"loose\",\"mixedSpacing\":false,\"gapMax\":0.5,\"lineHead\":\"first-half\",\"lineEnd\":\"jis\","
+			"\"hang\":true,\"adjust\":\"cost\"}");
+		const PtsLanguageSettings given = PtsLanguageSettingsOf(set, ctx);
+		Ok(given.lineBreak == "loose" && given.autospace == 0 && given.lineHead == PtsCjk::kHeadFirstHalf && given.jis == 1 &&
+		   given.hang == 1 && given.pushIn == 0, "its params");
+		Near(given.cjkMax, 0.5, "between characters, set");
+		PtsModifierStack both = set;
+		const PtsModifierStack later = Scripted(host, {"japanese"}, "{\"strictness\":\"normal\"}");
+		both.insert(both.end(), later.begin(), later.end());
+		Ok(PtsLanguageSettingsOf(both, ctx).lineBreak == "loose", "the earliest's");
+		PtsModifierStack withThai = Scripted(host, {"thai-word-gaps"}, "{\"max\":0.5}");
+		withThai.insert(withThai.end(), later.begin(), later.end());
+		const PtsLanguageSettings merged = PtsLanguageSettingsOf(withThai, ctx);
+		Ok(merged.lineBreak == "normal" && std::abs(merged.wordGapMax - 0.5) < 1e-9, "setting by setting");
 	});
 
 	Test("Word gaps (Thai) sets their max and Distributed (languageSettings); Justify stretches word spaces, then the gaps", []
@@ -751,11 +780,11 @@ int main(int argc, char** argv)
 		}
 		std::string json;
 		Ok(!host->Describe("nothing", json), "unknown");
-		Ok(infos.size() == 36 && infos[0].name == "Align left" && infos[0].params.empty(), "left");
+		Ok(infos.size() == 37 && infos[0].name == "Align left" && infos[0].params.empty(), "left");
 		Ok(infos[2].name == "Align center" && infos[2].params.empty(), "center");
 		const PtsModifierInfo& soft = infos[5];
 		Ok(soft.id == "soft-justify" && soft.params[0].key == "zone" && soft.params[0].unit == "length", "a length: " + soft.params[0].unit);
-		const PtsModifierInfo& cascade = infos[33];
+		const PtsModifierInfo& cascade = infos[34];
 		Ok(cascade.id == "cascading-word-sizes" && cascade.params[0].unit == "size", "a type size");
 		Ok(infos[22].params[2].unit.empty(), "a plain number");
 		const PtsModifierInfo& mesostic = infos[22];
@@ -883,7 +912,7 @@ int main(int argc, char** argv)
 		Ok(host != nullptr, "load: " + error);
 		if (host == nullptr) return;
 		const std::vector<std::string> ids = host->GetIDs();
-		Ok(ids.size() == 39 && ids[36] == "mine" && ids[37] == "zed" && ids[38] == "zone", "the built-in ones, then the user's, by file name");
+		Ok(ids.size() == 40 && ids[37] == "mine" && ids[38] == "zed" && ids[39] == "zone", "the built-in ones, then the user's, by file name");
 		const auto logged = [](const std::string& file, const std::string& why)
 		{
 			for (const std::string& message : messages)

@@ -173,6 +173,50 @@ int main()
 		Ok(glyphs.size() == 1 || (glyphs.size() == 2 && glyphs[1].advance == 0.0), "the accent at no advance, or composed");
 	});
 
+	Test("aki: the space halt takes out of 「 」 、 。 ・ in Noto Serif JP, beside the ink; none in あ (R.4)", []
+	{
+		const char* fonts = std::getenv("PTS_FONTS");
+		PtsShapeRequest font;
+		font.fontPath = std::string(fonts != nullptr ? fonts : "../../fonts") + "/NotoSerifJP-wght.ttf";
+		font.xSize = 10.0;
+		font.ySize = 10.0;
+		// Each shaped in context, with chws, as a run is: 「あ」、あ。あ・あ
+		const std::u16string text = u"「あ」、あ。あ・あ";
+		std::vector<PtsShapedGlyph> glyphs = ShapeIn("NotoSerifJP-wght.ttf", "Hani", text);
+		Ok(glyphs.size() == text.size(), "a glyph each");
+		const auto aki = [&](int at, double& before, double& after)
+		{
+			return PtsAkiOf(font, text[at], glyphs[at], before, after);
+		};
+		double before = 0.0;
+		double after = 0.0;
+		Ok(aki(0, before, after), "「");
+		Near(before, 5.0, "「 before");
+		Near(after, 0.0, "「 after");
+		Ok(aki(2, before, after), "」");
+		Near(before, 0.0, "」 before");
+		Near(after, 5.0, "」 after");
+		Ok(aki(5, before, after), "。");
+		Near(after, 5.0, "。 after");
+		Ok(aki(7, before, after), "・");
+		Near(before, 2.5, "・ before");
+		Near(after, 2.5, "・ after");
+		Ok(!aki(1, before, after) && before == 0.0 && after == 0.0, "none in あ");
+		// 」、 with chws: the font takes 」's aki out already, so 」 has none
+		// left, as the demo finds (JLReq 3.1.4).
+		std::vector<PtsShapedGlyph> spaced;
+		PtsShapeRequest chws = font;
+		chws.text = &text;
+		chws.start = 0;
+		chws.end = static_cast<int>(text.size());
+		chws.script = "Hani";
+		chws.features = {"chws"};
+		PtsShape(chws, spaced);
+		Ok(spaced.size() == text.size(), "a glyph each, with chws");
+		Ok(!PtsAkiOf(font, text[2], spaced[2], before, after), "」 before 、 with chws: none left");
+		Ok(PtsAkiOf(font, text[3], spaced[3], before, after) && std::abs(after - 5.0) < 1e-6, "、 keeps its own");
+	});
+
 	return Finish();
 }
 

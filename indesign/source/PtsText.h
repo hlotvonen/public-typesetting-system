@@ -150,6 +150,8 @@ struct PtsItem
 	/** It starts a syllable the headline runs into from the one before it
 		(ShapeWithHarfBuzz): a headline join goes before it (kHeadlineGap). */
 	bool16 headlineJoin = kFalse;
+	/** Its aki, if it's punctuation HarfBuzz shaped with some (PtsAkiOf). */
+	PtsAki aki;
 	/** If HarfBuzz shaped it, its cluster's glyphs, left to right: glyph is
 		the first, width their advances'. A mark is a cluster of its own, with
 		offsets; a letter may be more than one glyph. Empty otherwise. */

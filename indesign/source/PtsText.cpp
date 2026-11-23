@@ -228,6 +228,25 @@ namespace
 			IsDirectionalControl(character);
 	}
 
+	/** JLReq's classes of punctuation with aki (3.9), by a character: full
+		stops, commas, middle dots, opening and closing brackets. Others (?
+		and !, cl-04) have none. engine.js's punctuationClass. */
+	PtsAki::Class PunctuationClass(uint32 character)
+	{
+		switch (character)
+		{
+		case 0x3002: case 0xFF0E: case 0xFF61: return PtsAki::kStop;		// 。．｡
+		case 0x3001: case 0xFF0C: case 0xFF64: return PtsAki::kComma;	// 、，､
+		case 0x30FB: case 0xFF1A: case 0xFF1B: case 0xFF65: return PtsAki::kDot; // ・：；･
+		default: break;
+		}
+		if (character > 0xFFFF)
+		{
+			return PtsAki::kNone;
+		}
+		return PtsIsOpening(character) ? PtsAki::kOpen : PtsIsClosing(character) ? PtsAki::kClose : PtsAki::kNone;
+	}
+
 	/** Characters set as an invisible space of no width; an Indent to Here
 		too, whose x the paragraph's lines after its line start at
 		(PtsIndentAfter). */
@@ -850,8 +869,12 @@ bool16 PtsText::ShapeWithHarfBuzz(IComposeScanner* composeScanner, int32 first, 
 	{
 		request.features.push_back("liga=0");
 	}
+	// Consecutive CJK punctuation set solid as the font says (JLReq 3.1.4);
+	// kanji and kana not kerned, on their em grid, as the demo shapes them (R.4).
+	request.features.push_back("chws");
+	const bool solid = script == "Hani" || script == "Hira" || script == "Kana";
 	const ClassID kerningMethod = GetKerningMethod(composeScanner, runStart, runEnd);
-	if (kerningMethod == kPairKerningOffBoss)
+	if (kerningMethod == kPairKerningOffBoss || solid)
 	{
 		request.features.push_back("kern=0");
 	}
@@ -940,6 +963,28 @@ bool16 PtsText::ShapeWithHarfBuzz(IComposeScanner* composeScanner, int32 first, 
 		item.component = kTrue;
 	}
 	this->MarkHeadlineJoins(first, end);
+	// Punctuation's aki, which halt takes out (R.4; engine.js's markAki).
+	for (int32 i = first; i < end; i++)
+	{
+		PtsItem& item = fItems[i];
+		const PtsAki::Class cls = PunctuationClass(item.character);
+		if (cls == PtsAki::kNone || item.component || item.glyphs.size() != 1)
+		{
+			continue;
+		}
+		PtsShapedGlyph shaped;
+		shaped.glyph = item.glyphs[0].glyph;
+		shaped.advance = ::ToDouble(item.glyphs[0].advance);
+		shaped.dx = ::ToDouble(item.glyphs[0].dx);
+		double before = 0.0;
+		double after = 0.0;
+		if (PtsAkiOf(request, static_cast<char16_t>(item.character), shaped, before, after))
+		{
+			item.aki.cls = cls;
+			item.aki.before = before;
+			item.aki.after = after;
+		}
+	}
 	// Tracking, as Shape, but never between two joining letters.
 	const PMReal tracking = GetTracking(composeScanner, runStart, runEnd);
 	if (tracking != 0.0)
@@ -1314,6 +1359,7 @@ namespace
 				item.gap = CjkGapBefore(text, i);
 			}
 			const PtsItem& textItem = text.GetItem(i);
+			item.aki = textItem.aki;
 			item.kashida = textItem.kashida;
 			item.kashidaFallback = textItem.kashidaFallback;
 			item.ligatureKashida = textItem.unligated != nullptr;
@@ -1691,14 +1737,29 @@ PtsEvaluation PtsEvaluateTile(const PtsText& text, int32 from, int32 end, const 
 	{
 		here = text.GetItem(k).character == kTextChar_IndentToHere;
 	}
+	// Punctuation's aki at the line's edges (R.5): a line that trims any is
+	// built, as the fast path's totals have the punctuation whole.
+	std::vector<PtsSolverItem> items;
+	bool trimmed = false;
+	if (settings.cjkText)
+	{
+		items = ItemsOf(text, from, end, settings);
+		items.insert(items.end(), tail.begin(), tail.end());
+		trimmed = !lead.empty() || defined.space > 0.0 ? false
+			: PtsTrimLineEdges(items, hyphenated, text.GetStart() + from == settings.paragraphStart, lineSpan,
+							   settings.GetJustification(), settings.stack, ctx);
+	}
 	PtsEvaluation measured;
-	if (fast != nullptr && !here && lead.empty() && !(defined.space > 0.0) &&
+	if (fast != nullptr && !here && lead.empty() && !(defined.space > 0.0) && !trimmed &&
 		fast->Measure(from, end, tail, ctx, candidate, baseline, measured, &lineSpan))
 	{
 		return measured;
 	}
-	std::vector<PtsSolverItem> items = ItemsOf(text, from, end, settings);
-	items.insert(items.end(), tail.begin(), tail.end());
+	if (!settings.cjkText)
+	{
+		items = ItemsOf(text, from, end, settings);
+		items.insert(items.end(), tail.begin(), tail.end());
+	}
 	PtsSolverLine line = PtsMakeLine(items, lineSpan, settings.GetJustification(), lead, defined.space);
 	line.baseline = baseline;
 	return PtsEvaluateLine(settings.stack, line, ctx, &candidate);

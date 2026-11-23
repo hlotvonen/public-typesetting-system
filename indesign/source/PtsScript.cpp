@@ -38,7 +38,7 @@ namespace
 	/** The demo's hooks the engine doesn't call yet (plan.md): a modifier
 		with one is left out. It calls glue, rag, align, pins, breakPenalty,
 		lineEnd, lineSpan, lineStart, firstBaseline, placeLine, paragraphEnd,
-		styleRuns, direction and languageSettings (its wordGap only). Not
+		styleRuns, direction and languageSettings (wordGap, lineBreak and cjk). Not
 		composerSettings, until its paragraph composer takes looseness,
 		emergency stretch and demerits. */
 	const char* const kHooksToCome[] = {"paragraphStart", "fitsLine", "composerSettings"};
@@ -54,7 +54,7 @@ import modifiers from "./index.js";
 // no Japanese kinsoku; and its paragraph composer doesn't take TeX's
 // settings yet; a GREP style does what OpenType patterns does; and its runs
 // don't take axis values.
-const WEB_ONLY = ["run-in-paragraphs", "japanese", "composer-settings", "opentype-patterns", "narrow-parentheses"];
+const WEB_ONLY = ["run-in-paragraphs", "composer-settings", "opentype-patterns", "narrow-parentheses"];
 const byId = new Map(modifiers.filter((modifier) => !WEB_ONLY.includes(modifier.id)).map((modifier) => [modifier.id, modifier]));
 
 // Users' modifier files, after the built-in ones: each a module whose
@@ -247,6 +247,7 @@ globalThis.pts = {
 		case PtsExpansion::kHeadline: return "headline";
 		case PtsExpansion::kMixed: return "mixed";
 		case PtsExpansion::kCjk: return "cjk";
+		case PtsExpansion::kAki: return "aki";
 		case PtsExpansion::kSpace: break;
 		}
 		return "space";
@@ -267,6 +268,7 @@ globalThis.pts = {
 		if (name == "headline") return PtsExpansion::kHeadline;
 		if (name == "mixed") return PtsExpansion::kMixed;
 		if (name == "cjk") return PtsExpansion::kCjk;
+		if (name == "aki") return PtsExpansion::kAki;
 		return fallback;
 	}
 
@@ -1615,7 +1617,7 @@ namespace
 			return false;
 		}
 
-		bool LanguageSettings(double& wordGapMax, int& wordGapDistribute, const PtsLineContext& ctx) const override
+		bool LanguageSettings(PtsLanguageSettings& settings, const PtsLineContext& ctx) const override
 		{
 			if (!fLanguageSettings)
 			{
@@ -1629,17 +1631,42 @@ namespace
 			{
 				return false;
 			}
-			// Only wordGap: the plug-in has no Unicode line breaking settings
-			// (lineBreak) nor CJK spacing (cjk) yet.
-			Value wordGap(context, GetProperty(context, result.Get(), "wordGap"));
-			if (!JS_IsObject(wordGap.Get()))
+			const auto flag = [context](JSValueConst object, const char* name)
 			{
-				return false;
+				Value value(context, GetProperty(context, object, name));
+				return JS_IsBool(value.Get()) ? (JS_ToBool(context, value.Get()) > 0 ? 1 : 0) : -1;
+			};
+			const auto text = [context](JSValueConst object, const char* name)
+			{
+				Value value(context, GetProperty(context, object, name));
+				return JS_IsString(value.Get()) ? ToString(context, value.Get()) : std::string();
+			};
+			bool any = false;
+			Value wordGap(context, GetProperty(context, result.Get(), "wordGap"));
+			if (JS_IsObject(wordGap.Get()))
+			{
+				settings.wordGapMax = FiniteOf(context, wordGap.Get(), "max");
+				settings.wordGapDistribute = flag(wordGap.Get(), "distribute");
+				any = true;
 			}
-			wordGapMax = FiniteOf(context, wordGap.Get(), "max");
-			Value distribute(context, GetProperty(context, wordGap.Get(), "distribute"));
-			wordGapDistribute = JS_IsBool(distribute.Get()) ? (JS_ToBool(context, distribute.Get()) > 0 ? 1 : 0) : -1;
-			return true;
+			settings.lineBreak = text(result.Get(), "lineBreak");
+			any = any || !settings.lineBreak.empty();
+			Value cjk(context, GetProperty(context, result.Get(), "cjk"));
+			if (JS_IsObject(cjk.Get()))
+			{
+				settings.autospace = flag(cjk.Get(), "autospace");
+				settings.cjkMax = FiniteOf(context, cjk.Get(), "max");
+				const std::string head = text(cjk.Get(), "lineHead");
+				settings.lineHead = head == "solid" ? PtsCjk::kHeadSolid : head == "half" ? PtsCjk::kHeadHalf
+					: head == "first-half" ? PtsCjk::kHeadFirstHalf : -1;
+				const std::string end = text(cjk.Get(), "lineEnd");
+				settings.jis = end == "jis" ? 1 : end == "jlreq" ? 0 : -1;
+				settings.hang = flag(cjk.Get(), "hang");
+				const std::string adjust = text(cjk.Get(), "adjust");
+				settings.pushIn = adjust == "push-in-first" ? 1 : adjust == "cost" ? 0 : -1;
+				any = true;
+			}
+			return any;
 		}
 
 		bool LineStart(PtsLead& lead, const PtsLineContext& ctx) const override

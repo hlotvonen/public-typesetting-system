@@ -57,6 +57,19 @@ const double kPtsDroppedPenalty = 1e6;
 	either way: 100 at the room between it and a wider zone. */
 const double kPtsRagRoom = 4.0;
 
+/** Punctuation's aki (JLReq 3.9; plan-scripts.md, R.4): its class, and the
+	space beside its ink in its advance, before and after it, which the
+	font's halt feature takes out (PtsAkiOf). engine.js's item.aki. */
+struct PtsAki
+{
+	/** Opening brackets (cl-01), closing brackets (cl-02), middle dots
+		(cl-05), full stops (cl-06) and commas (cl-07); kNone for the rest. */
+	enum Class { kNone, kOpen, kClose, kDot, kStop, kComma };
+	Class cls = kNone;
+	double before = 0.0;
+	double after = 0.0;
+};
+
 /** An item of a line, as the solver needs it. */
 struct PtsSolverItem
 {
@@ -92,6 +105,14 @@ struct PtsSolverItem
 		R.3; engine.js's gapItems). The solver doesn't read it. */
 	enum Gap { kNoGap, kWordGap, kClusterGap, kHeadlineGap, kCjkGap, kMixedBefore, kMixedAfter };
 	Gap gap = kNoGap;
+	/** Its aki, if it's punctuation with some: a gap beside it on the line
+		shrinks by up to it (PtsMakeLine). The solver doesn't read it. */
+	PtsAki aki;
+	/** How far its ink moves from where its glyphs would start, left
+		negative: an opening bracket starting a line, or a middle dot ending
+		one, with its aki before dropped (PtsEvaluateTile; engine.js's dx).
+		The solver doesn't read it; PtsLineFitter draws by it. */
+	double inkShift = 0.0;
 	/** A kashida may go before it: it starts a letter at its word's kashida
 		point (PtsKashidaPoints), a join a tatweel may go in, not inside a
 		ligature. The solver doesn't read it. */
@@ -148,8 +169,8 @@ struct PtsExpansion
 		spacing does before ; ! ?; a run of spaces with a flush space, taking
 		all the stretch; a gap between two words, or clusters, of Thai; a
 		headline join, Devanagari's; Japanese–Western spacing, a gap between
-		two kanji or kana. The solver doesn't read it. */
-	enum Kind { kSpace, kLetter, kGlyph, kSentence, kIndent, kKashida, kFixed, kFlush, kWord, kCluster, kHeadline, kMixed, kCjk };
+		two kanji or kana; punctuation's aki, shrinking. The solver doesn't read it. */
+	enum Kind { kSpace, kLetter, kGlyph, kSentence, kIndent, kKashida, kFixed, kFlush, kWord, kCluster, kHeadline, kMixed, kCjk, kAki };
 
 	int after = 0;
 	int count = 0;

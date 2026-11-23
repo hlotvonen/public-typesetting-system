@@ -37,6 +37,11 @@ namespace
 	/** Japanese–Western spacing, then the gaps between kanji and kana:
 		after Thai's, before letter spacing. engine.js's PRIORITY.mixed and
 		PRIORITY.cjk. */
+	/** Punctuation's aki, which only shrinks: around middle dots first, then
+		beside brackets and commas, then Japanese–Western spacing (JLReq
+		3.8.3). engine.js's PRIORITY.akiDot and PRIORITY.aki. */
+	const double kPriorityAkiDot = 0.52;
+	const double kPriorityAki = 0.55;
 	const double kPriorityMixed = 0.6;
 	const double kPriorityCjk = 0.7;
 	/** engine.js's MIXED_SPACE, in ems of the kanji or kana. */
@@ -296,6 +301,42 @@ namespace
 				continue;
 			}
 			expansions.push_back(e);
+		}
+		return expansions;
+	}
+
+	/** Punctuation's aki in each gap on the line, not at its start or end:
+		the one after the item before it (not a full stop's, which parts
+		sentences: JLReq 3.8.3), the one before the item after it. Nothing at
+		first, shrinking by up to the aki, the punctuation's ink moving into
+		it. engine.js's gaps, its akiSpace. */
+	std::vector<PtsExpansion> AkiSpaces(const std::vector<PtsSolverItem>& items, int leadLength)
+	{
+		std::vector<PtsExpansion> expansions;
+		const auto aki = [&expansions](int after, double width, PtsAki::Class cls, double em)
+		{
+			PtsExpansion e;
+			e.after = after;
+			e.count = 0;
+			e.kind = PtsExpansion::kAki;
+			e.priority = cls == PtsAki::kDot ? kPriorityAkiDot : kPriorityAki;
+			e.em = em;
+			e.limits.set = true;
+			e.limits.shrink = width;
+			expansions.push_back(e);
+		};
+		for (int k = leadLength + 1; k < static_cast<int>(items.size()); k++)
+		{
+			const PtsAki& before = items[k - 1].aki;
+			if (before.after > 0.0 && before.cls != PtsAki::kStop)
+			{
+				aki(k - 1, before.after, before.cls, items[k - 1].size);
+			}
+			const PtsAki& after = items[k].aki;
+			if (after.before > 0.0)
+			{
+				aki(k - 1, after.before, after.cls, items[k].size);
+			}
 		}
 		return expansions;
 	}
@@ -1147,6 +1188,8 @@ PtsSolverLine PtsMakeLine(const std::vector<PtsSolverItem>& items, const PtsSpan
 		line.expansions.insert(line.expansions.end(), joins.begin(), joins.end());
 		const std::vector<PtsExpansion> cjk = CjkGaps(line.items, justification.cjk, line.lead);
 		line.expansions.insert(line.expansions.end(), cjk.begin(), cjk.end());
+		const std::vector<PtsExpansion> aki = AkiSpaces(line.items, line.lead);
+		line.expansions.insert(line.expansions.end(), aki.begin(), aki.end());
 	}
 	line.span = span;
 	if (justification.tabs != nullptr &&
@@ -1157,6 +1200,120 @@ PtsSolverLine PtsMakeLine(const std::vector<PtsSolverItem>& items, const PtsSpan
 	}
 	line.naturalWidth = NaturalWidth(line.items, line.expansions);
 	return line;
+}
+
+bool PtsTrimLineEdges(std::vector<PtsSolverItem>& items, bool hyphenated, bool first, const PtsSpan& span,
+					  const PtsJustification& justification, const PtsModifierStack& stack, const PtsLineContext& ctx)
+{
+	const PtsCjk& cjk = justification.cjk;
+	int tailAt = static_cast<int>(items.size()) - (hyphenated ? 1 : 0);
+	while (tailAt > 0 && items[tailAt - 1].isSpace)
+	{
+		tailAt--;
+	}
+	int head = 0;
+	while (head < tailAt && items[head].isSpace)
+	{
+		head++;
+	}
+	bool trimmed = false;
+	if (head < tailAt && items[head].aki.cls == PtsAki::kOpen && items[head].aki.before > 0.0 &&
+		cjk.lineHead != PtsCjk::kHeadHalf && !(cjk.lineHead == PtsCjk::kHeadFirstHalf && first))
+	{
+		items[head].width -= items[head].aki.before;
+		items[head].inkShift -= items[head].aki.before;
+		trimmed = true;
+	}
+	if (hyphenated || tailAt <= 0)
+	{
+		return trimmed;
+	}
+	PtsSolverItem& last = items[tailAt - 1];
+	const PtsAki aki = last.aki;
+	if (aki.cls == PtsAki::kNone || aki.cls == PtsAki::kOpen)
+	{
+		return trimmed;
+	}
+	// The ways it may be set, widest first: how much narrower, and how
+	// much of that is before its ink.
+	struct Way
+	{
+		double trim;
+		double before;
+	};
+	std::vector<Way> ways;
+	const bool keeps = cjk.jis ? aki.cls == PtsAki::kStop : true;
+	const bool drops = cjk.jis ? aki.cls != PtsAki::kStop : aki.after > 0.0;
+	if (keeps)
+	{
+		ways.push_back(Way{0.0, 0.0});
+	}
+	if (drops && aki.after > 0.0)
+	{
+		// A middle dot drops its quarters on both sides together (3.1.9).
+		ways.push_back(aki.cls == PtsAki::kDot ? Way{aki.after + aki.before, aki.before} : Way{aki.after, 0.0});
+	}
+	if (cjk.hang && (aki.cls == PtsAki::kComma || aki.cls == PtsAki::kStop) && last.width > 0.0)
+	{
+		ways.push_back(Way{last.width, 0.0});
+	}
+	if (ways.empty() || (ways.size() == 1 && ways[0].trim == 0.0))
+	{
+		return trimmed;
+	}
+	const double width = span.x1 - span.x0;
+	PtsSolverLine line = PtsMakeLine(items, span, justification);
+	size_t chosen = 0;
+	if (line.naturalWidth - ways[0].trim > width + 1e-6)
+	{
+		// How far the parts that shrink before punctuation's aki may, as
+		// glued (engine.js's earlyShrink).
+		PtsLineContext glueContext = ctx;
+		glueContext.evaluation = PtsNewEvaluation();
+		PtsGlueLine(stack, line, glueContext);
+		double early = 0.0;
+		for (const PtsExpansion& e : line.expansions)
+		{
+			double room = e.count > 0 ? std::max(e.natural, 0.0) : kPtsInfinity;
+			const auto add = [&](double priority, double shrink)
+			{
+				const double taken = std::min(std::max(shrink, 0.0), room);
+				room -= taken;
+				if (priority < kPriorityAkiDot)
+				{
+					early += taken;
+				}
+			};
+			add(e.priority, e.shrink);
+			for (const PtsExpansionPart& part : e.more)
+			{
+				add(part.priority, part.shrink);
+			}
+		}
+		chosen = ways.size() - 1;
+		for (size_t w = 0; w < ways.size(); w++)
+		{
+			if (line.naturalWidth - ways[w].trim - early <= width + 1e-6)
+			{
+				chosen = w;
+				break;
+			}
+		}
+	}
+	const Way& way = ways[chosen];
+	if (way.trim > 0.0)
+	{
+		last.width -= way.trim;
+		if (way.before > 0.0)
+		{
+			// Its aki before its ink dropped too: the ink moved back, and
+			// no gap before it to shrink by that aki again.
+			last.inkShift -= way.before;
+			last.aki.before = 0.0;
+		}
+		trimmed = true;
+	}
+	return trimmed;
 }
 
 double PtsFirstBaseline(const PtsModifierStack& stack, double proposed, const PtsLineContext& ctx)
@@ -1185,35 +1342,67 @@ bool PtsDirectionOf(const PtsModifierStack& stack, const PtsLineContext& ctx, Pt
 	return false;
 }
 
-PtsWordGap PtsWordGapOf(const PtsModifierStack& stack, const PtsLineContext& ctx, const PtsWordGap& wordGap)
+PtsLanguageSettings PtsLanguageSettingsOf(const PtsModifierStack& stack, const PtsLineContext& ctx)
 {
-	double max = std::numeric_limits<double>::quiet_NaN();
-	int distribute = -1;
+	PtsLanguageSettings out;
 	for (const std::shared_ptr<const PtsModifier>& modifier : stack)
 	{
-		double givenMax = std::numeric_limits<double>::quiet_NaN();
-		int givenDistribute = -1;
-		if (!modifier->LanguageSettings(givenMax, givenDistribute, ctx))
+		PtsLanguageSettings given;
+		if (!modifier->LanguageSettings(given, ctx))
 		{
 			continue;
 		}
-		if (std::isnan(max) && std::isfinite(givenMax))
+		if (std::isnan(out.wordGapMax) && std::isfinite(given.wordGapMax))
 		{
-			max = std::max(givenMax, 0.0);
+			out.wordGapMax = std::max(given.wordGapMax, 0.0);
 		}
-		if (distribute < 0 && givenDistribute >= 0)
+		if (out.wordGapDistribute < 0)
 		{
-			distribute = givenDistribute;
+			out.wordGapDistribute = given.wordGapDistribute;
+		}
+		if (out.lineBreak.empty() && (given.lineBreak == "strict" || given.lineBreak == "normal" || given.lineBreak == "loose"))
+		{
+			out.lineBreak = given.lineBreak;
+		}
+		if (out.autospace < 0)
+		{
+			out.autospace = given.autospace;
+		}
+		if (std::isnan(out.cjkMax) && std::isfinite(given.cjkMax))
+		{
+			out.cjkMax = std::max(given.cjkMax, 0.0);
+		}
+		if (out.lineHead < 0)
+		{
+			out.lineHead = given.lineHead;
+		}
+		if (out.jis < 0)
+		{
+			out.jis = given.jis;
+		}
+		if (out.hang < 0)
+		{
+			out.hang = given.hang;
+		}
+		if (out.pushIn < 0)
+		{
+			out.pushIn = given.pushIn;
 		}
 	}
+	return out;
+}
+
+PtsWordGap PtsWordGapOf(const PtsModifierStack& stack, const PtsLineContext& ctx, const PtsWordGap& wordGap)
+{
+	const PtsLanguageSettings given = PtsLanguageSettingsOf(stack, ctx);
 	PtsWordGap out = wordGap;
-	if (!std::isnan(max))
+	if (!std::isnan(given.wordGapMax))
 	{
-		out.max = max;
+		out.max = given.wordGapMax;
 	}
-	if (distribute >= 0)
+	if (given.wordGapDistribute >= 0)
 	{
-		out.distribute = distribute > 0;
+		out.distribute = given.wordGapDistribute > 0;
 	}
 	return out;
 }
@@ -1982,7 +2171,7 @@ bool PtsSharesAcrossLines(const PtsModifierStack& stack)
 	static const char* const kReadNeither[] = {
 		"justify", "justify-all", "semi-justify", "align-center", "flush-right", "short-last-line-to-end", "bind-short-words",
 		"avoid-runts", "soft-justify", "tex-justify", "stretch-sentence-spaces", "center-on-word-space", "center-on-letter", "mesostic",
-		"cascading-word-sizes", "paragraph-direction", "kashida", "center-verse", "max-chars", "korean-breaks", "size-justify",
+		"cascading-word-sizes", "paragraph-direction", "kashida", "center-verse", "max-chars", "korean-breaks", "japanese", "size-justify",
 		"balance-ragged-lines", "bind-patterns", "french-spacing", "spacing-patterns",
 	};
 	return std::all_of(stack.begin(), stack.end(), [](const std::shared_ptr<const PtsModifier>& modifier)

@@ -364,6 +364,18 @@ bool PtsIsHan(char32_t character)
 		(character >= 0x20000 && character <= 0x3134F);			// Extensions B to G
 }
 
+bool PtsIsOpening(char32_t character)
+{
+	const int8_t type = u_charType(static_cast<UChar32>(character));
+	return type == U_START_PUNCTUATION || type == U_INITIAL_PUNCTUATION;
+}
+
+bool PtsIsClosing(char32_t character)
+{
+	const int8_t type = u_charType(static_cast<UChar32>(character));
+	return type == U_END_PUNCTUATION || type == U_FINAL_PUNCTUATION;
+}
+
 PtsCjkClass PtsCjkClassOf(char32_t character)
 {
 	// ICU's USCRIPT_HAN, USCRIPT_HANGUL, USCRIPT_HIRAGANA and USCRIPT_KATAKANA.

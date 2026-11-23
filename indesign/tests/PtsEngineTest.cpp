@@ -2030,6 +2030,139 @@ int main()
 		NearAll(at[PtsExpansion::kMixed], {2.0, 2.0});
 	});
 
+	Test("aki: beside brackets, commas and middle dots, not after a full stop nor at the line's ends; dots shrink first (R.4)", []
+	{
+		// x「y」、z。w・ : nine glyphs 10 wide at size 10, 「 with 5 before its
+		// ink, 」、。 5 after, ・ 2.5 either side.
+		std::vector<PtsSolverItem> items = Items("xoyccz.wd");
+		for (PtsSolverItem& item : items)
+		{
+			item.size = 10.0;
+		}
+		items[1].aki = PtsAki{PtsAki::kOpen, 5.0, 0.0};
+		items[3].aki = PtsAki{PtsAki::kClose, 0.0, 5.0};
+		items[4].aki = PtsAki{PtsAki::kComma, 0.0, 5.0};
+		items[6].aki = PtsAki{PtsAki::kStop, 0.0, 5.0};
+		items[8].aki = PtsAki{PtsAki::kDot, 2.5, 2.5};
+		const PtsSolverLine line = PtsMakeLine(items, Span(0, 96), PtsJustification());
+		std::vector<int> after;
+		std::vector<double> shrink;
+		std::vector<double> priority;
+		for (const PtsExpansion& e : line.expansions)
+		{
+			if (e.kind == PtsExpansion::kAki)
+			{
+				after.push_back(e.after);
+				shrink.push_back(e.limits.shrink);
+				priority.push_back(e.priority);
+				Near(e.natural, 0.0, "nothing at first");
+				Near(e.limits.stretch, 0.0, "never stretches");
+			}
+		}
+		Ok(after == std::vector<int>({0, 3, 4, 7}), "before 「, after 」 and 、, before ・; not after 。 nor ・ at the end");
+		NearAll(shrink, {5.0, 5.0, 5.0, 2.5});
+		Ok(priority[3] < priority[0] && priority[0] == priority[1] && priority[1] == priority[2], "the dot's first");
+		Near(line.naturalWidth, 90.0, "no width of their own");
+		// In 86, 4 less than natural: the dot's 2.5, then 0.5 from each other.
+		const PtsSpan span = Span(0, 86);
+		const PtsEvaluation e = PtsEvaluateLine(Stack({"justify"}), PtsMakeLine(items, span, PtsJustification()), Context(span));
+		Ok(e.fits, "fits by shrinking the aki");
+		std::vector<double> widths;
+		for (size_t k = 0; k < e.line.expansions.size(); k++)
+		{
+			if (e.line.expansions[k].kind == PtsExpansion::kAki)
+			{
+				widths.push_back(e.solution.widths[k]);
+			}
+		}
+		NearAll(widths, {-0.5, -0.5, -0.5, -2.5});
+	});
+
+	Test("line edges: punctuation ending a line keeps its aki if it fits with word spaces shrunk, else drops or hangs it (R.5)", []
+	{
+		// Glyphs 10 wide at size 10, the last punctuation with 5 of aki after its ink.
+		const auto line = [](const std::string& pattern, PtsAki aki)
+		{
+			std::vector<PtsSolverItem> items = Items(pattern);
+			for (PtsSolverItem& item : items)
+			{
+				item.size = 10.0;
+			}
+			items.back().aki = aki;
+			return items;
+		};
+		const PtsAki comma{PtsAki::kComma, 0.0, 5.0};
+		const PtsAki stop{PtsAki::kStop, 0.0, 5.0};
+		const auto trim = [](std::vector<PtsSolverItem>& items, double width, const PtsCjk& cjk, bool hyphenated = false)
+		{
+			PtsJustification justification;
+			justification.cjk = cjk;
+			const PtsSpan span = Span(0, width);
+			return PtsTrimLineEdges(items, hyphenated, false, span, justification, Stack({"justify"}), Context(span));
+		};
+		const PtsCjk jlreq;
+		std::vector<PtsSolverItem> items = line("aaaaaaaa,", comma);
+		Ok(!trim(items, 90, jlreq) && items.back().width == 10.0, "fits: kept");
+		Ok(trim(items, 86, jlreq), "only by shrinking the aki: dropped");
+		Near(items.back().width, 5.0, "dropped");
+		// With a word space, it shrinks first: kept while that's enough.
+		items = line("aaa aaaa,", comma);
+		Ok(!trim(items, 84, jlreq), "the space's 1 is enough: kept");
+		Ok(trim(items, 83, jlreq) && items.back().width == 5.0, "not enough: dropped");
+		// Hanging: when dropping isn't enough; a full stop or comma only.
+		PtsCjk hang;
+		hang.hang = true;
+		items = line("aaaaaaaa.", stop);
+		Ok(trim(items, 86, hang) && items.back().width == 5.0, "dropping is enough: dropped, not hung");
+		items = line("aaaaaaaa.", stop);
+		Ok(trim(items, 84, hang) && items.back().width == 0.0, "it isn't: hung");
+		items = line("aaaaaaaa)", PtsAki{PtsAki::kClose, 0.0, 5.0});
+		Ok(trim(items, 84, hang) && items.back().width == 5.0, "a closing bracket doesn't hang: the narrowest, dropped");
+		// JIS X 4051: a comma always set solid, a full stop never.
+		PtsCjk jis;
+		jis.jis = true;
+		items = line("aaaaaaaa,", comma);
+		Ok(trim(items, 200, jis) && items.back().width == 5.0, "JIS: the comma solid, though it fits");
+		items = line("aaaaaaaa.", stop);
+		Ok(!trim(items, 86, jis), "JIS: the full stop keeps its aki");
+		// A middle dot drops both quarters, its ink moved back.
+		items = line("aaaaaaaa:", PtsAki{PtsAki::kDot, 2.5, 2.5});
+		Ok(trim(items, 86, jlreq) && items.back().width == 5.0, "the dot solid");
+		Near(items.back().inkShift, -2.5, "its ink moved back");
+		Ok(items.back().aki.before == 0.0, "no aki before it left to shrink");
+		// Before a hyphen, nothing.
+		items = line("aaaaaaaa,", comma);
+		PtsSolverItem hyphen;
+		hyphen.width = 5.0;
+		items.push_back(hyphen);
+		Ok(!trim(items, 86, jlreq, true), "not before a hyphen");
+	});
+
+	Test("line edges: an opening bracket starting a line is set solid, half, or half on the paragraph's first line (R.5)", []
+	{
+		const auto line = []()
+		{
+			std::vector<PtsSolverItem> items = Items("(aaa");
+			items[0].aki = PtsAki{PtsAki::kOpen, 5.0, 0.0};
+			return items;
+		};
+		const auto trim = [](std::vector<PtsSolverItem>& items, PtsCjk::LineHead head, bool first)
+		{
+			PtsJustification justification;
+			justification.cjk.lineHead = head;
+			const PtsSpan span = Span(0, 100);
+			return PtsTrimLineEdges(items, false, first, span, justification, Stack({"justify"}), Context(span));
+		};
+		std::vector<PtsSolverItem> items = line();
+		Ok(trim(items, PtsCjk::kHeadSolid, true) && items[0].width == 5.0, "solid, even the paragraph's first");
+		Near(items[0].inkShift, -5.0, "its ink moved back");
+		items = line();
+		Ok(!trim(items, PtsCjk::kHeadHalf, false) && items[0].width == 10.0, "half: kept");
+		items = line();
+		Ok(!trim(items, PtsCjk::kHeadFirstHalf, true), "first half: kept on the first line");
+		Ok(trim(items, PtsCjk::kHeadFirstHalf, false) && items[0].width == 5.0, "and solid after");
+	});
+
 	Test("push in first: a line that fits by shrinking is kept, in both composers (R.3)", []
 	{
 		// The single-line composer: the longest line fits by shrinking, the

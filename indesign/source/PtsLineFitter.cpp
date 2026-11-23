@@ -881,7 +881,10 @@ namespace
 				item.glyphs.push_back(PlacedGlyph{textItem.glyph, at, 0.0, 0.0, true});
 				continue;
 			}
-			double at = item.glyphX;
+			// An opening bracket or middle dot whose aki before was dropped at
+			// the line's edge has its ink moved back (PtsSolverItem::inkShift).
+			const double shift = line.items[leadCount + item.item].inkShift;
+			double at = item.glyphX + (rtl ? -shift : shift);
 			size_t widest = 0;
 			for (size_t g = 0; g < textItem.glyphs.size(); g++)
 			{

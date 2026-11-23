@@ -520,8 +520,10 @@ namespace
 		}
 		const std::u16string& text = settings.text.empty() ? read : settings.text;
 		const bool16 mixed = std::any_of(text.begin(), text.end(), [](char16_t c) { return MayBeRightToLeft(c); });
-		// Text HarfBuzz shapes, though left to right (plan-scripts.md, Q.1).
-		const bool16 complex = PtsCanShape() && std::any_of(text.begin(), text.end(), [](char16_t c) { return PtsIsComplex(c); });
+		// Text HarfBuzz shapes, though left to right (plan-scripts.md, Q.1):
+		// Chinese and Japanese too, for chws and their punctuation's aki (R.4).
+		const bool16 complex = PtsCanShape() &&
+			std::any_of(text.begin(), text.end(), [](char16_t c) { return PtsIsComplex(c) || PtsIsCjk(c); });
 
 		// InDesign's Paragraph Direction (Middle East editions), unless a
 		// modifier's Direction says otherwise. Auto is the first strong
@@ -576,6 +578,13 @@ namespace
 		InterfacePtr<IHyphenationStyle> hyphenationStyle(startStyle, UseDefaultIID());
 		InterfacePtr<ILanguage> language(hyphenationStyle != nil ? hyphenationStyle->QueryLanguage() : nil);
 		settings.language = language != nil ? language->GetICULocaleString() : std::string();
+		// A modifier's languageSettings (the Japanese modifier's) over
+		// InDesign's: how strict, the spacing and the line edges (R.6).
+		const PtsLanguageSettings given = PtsLanguageSettingsOf(settings.stack, PtsContextOf(settings, PtsLineStart(), PtsSpan()));
+		if (!given.lineBreak.empty())
+		{
+			settings.lineBreak = given.lineBreak;
+		}
 		settings.wordBreaks = PtsWordBreaks(text, settings.language, settings.lineBreak);
 		settings.cjkText = std::any_of(text.begin(), text.end(), [](char16_t c) { return PtsIsCjk(c); });
 		if (settings.cjkText)
@@ -585,6 +594,34 @@ namespace
 			InterfacePtr<IMojikumiStyle> mojikumi(startStyle, UseDefaultIID());
 			settings.pushIn = mojikumi != nil && mojikumi->GetKinsokuTable() != kInvalidUID &&
 							  mojikumi->GetKinsokuType() == IMojikumiStyle::kKinsoku_PushInFirst;
+			// Hanging (burasagari) from its hanging type, also only with a
+			// kinsoku set (R.5).
+			settings.cjk.hang = mojikumi != nil && mojikumi->GetKinsokuTable() != kInvalidUID &&
+								mojikumi->GetKinsokuHangType() != IMojikumiStyle::kKinsokuHang_None;
+			if (given.autospace >= 0)
+			{
+				settings.cjk.autospace = given.autospace > 0;
+			}
+			if (!std::isnan(given.cjkMax))
+			{
+				settings.cjk.max = given.cjkMax;
+			}
+			if (given.lineHead >= 0)
+			{
+				settings.cjk.lineHead = static_cast<PtsCjk::LineHead>(given.lineHead);
+			}
+			if (given.jis >= 0)
+			{
+				settings.cjk.jis = given.jis > 0;
+			}
+			if (given.hang >= 0)
+			{
+				settings.cjk.hang = given.hang > 0;
+			}
+			if (given.pushIn >= 0)
+			{
+				settings.pushIn = given.pushIn > 0;
+			}
 		}
 		if (std::any_of(text.begin(), text.end(), [](char16_t c) { return PtsIsUnspaced(c); }) && !settings.wordBreaks.empty())
 		{

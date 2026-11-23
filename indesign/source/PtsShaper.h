@@ -95,6 +95,17 @@ struct PtsTatweelShape
 	the word. @return false if it couldn't be shaped. */
 bool PtsShapeWithTatweel(const PtsShapeRequest& request, int at, PtsTatweelShape& out);
 
+/** Punctuation's aki (JLReq 3.9; plan-scripts.md, R.4): the space beside
+	its ink in its advance, before and after it, which the font's halt
+	feature takes out. The character shaped on its own with halt in font
+	(its file, face, axes, sizes and language; the rest of it unread), and
+	shaped as it was in its run: the same glyph, narrower, its ink moved back
+	by the aki before it. engine.js's markAki. Remembered, by the font and the
+	character.
+	@return false if it has none, or it couldn't be shaped; before and after
+		are then 0. */
+bool PtsAkiOf(const PtsShapeRequest& font, char16_t character, const PtsShapedGlyph& shaped, double& before, double& after);
+
 /** @return the PostScript name of each face in a font file, in order; empty
 	if it can't be read. For a collection's face index. */
 std::vector<std::string> PtsFacePostScriptNames(const std::string& fontPath);

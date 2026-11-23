@@ -131,6 +131,11 @@ bool PtsIsCjk(char32_t character);
 enum PtsCjkClass { kPtsNeither, kPtsCjkLetter, kPtsWestern };
 PtsCjkClass PtsCjkClassOf(char32_t character);
 
+/** @return true for an opening bracket or quote (Ps, Pi), or a closing one
+	(Pe, Pf), by its general category. */
+bool PtsIsOpening(char32_t character);
+bool PtsIsClosing(char32_t character);
+
 /** @return true for a Han ideograph, which Korean writes as Hanja. */
 bool PtsIsHan(char32_t character);
 
