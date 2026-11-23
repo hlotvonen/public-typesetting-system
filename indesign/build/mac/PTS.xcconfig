@@ -18,5 +18,5 @@ BUILT_PRODUCTS_DIR = $(PROJECT_DIR)/$(ID_BUILDFOLDER_SUBPATH)
 
 // The plug-in's own identity, in its Info.plist (Info.plist here, not the SDK sample's).
 PRODUCT_BUNDLE_IDENTIFIER = com.heikkilotvonen.pts.indesign
-PTS_VERSION = 0.1.0
+PTS_VERSION = 0.2.0
 PTS_COPYRIGHT = Copyright 2026 Heikki Lotvonen
