@@ -111,8 +111,6 @@ private:
 	std::vector<PtsSolverItem> fItems;
 	PtsJustification fJustification;
 	const std::u16string* fText = nullptr;
-	/** Whether a modifier has Pins, which may read a tried line's align: else it isn't asked for. */
-	bool fReadsAlign = true;
 	/** What glue is told: the paragraph's ctx, not the last line. */
 	PtsLineContext fGlueContext;
 	/** Running totals by slot: fTotals[s] has the slots before s. */

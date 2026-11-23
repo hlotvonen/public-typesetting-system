@@ -858,8 +858,6 @@ namespace
 	public:
 		const char* GetID() const override { return "align-center"; }
 
-		bool HasPins() const override { return false; }
-
 		bool Align(const PtsLightLine& line, const PtsLineContext& ctx, double* align) const override
 		{
 			*align = 0.5;
@@ -873,8 +871,6 @@ namespace
 	{
 	public:
 		const char* GetID() const override { return "flush-right"; }
-
-		bool HasPins() const override { return false; }
 
 		bool Align(const PtsLightLine& line, const PtsLineContext& ctx, double* align) const override
 		{
@@ -1790,19 +1786,30 @@ void PtsLightHooks(const PtsModifierStack& stack, PtsLightLine& light, const Pts
 	}
 	// Align after the rag hooks, as in the demo, where it's asked for when
 	// first read: by pins, which see the rag settings, or for a line built.
-	for (size_t n = 0; withAlign && n < stack.size(); n++)
+	light.alignKnown = false;
+	light.askAlign = [&stack, &light, &ctx]()
 	{
-		double align = 0.0;
-		if (stack[n]->Align(light, ctx, &align))
+		for (const std::shared_ptr<const PtsModifier>& modifier : stack)
 		{
-			light.align = align;
-			break; // the earliest defined value wins, as with pins
+			double align = 0.0;
+			if (modifier->Align(light, ctx, &align))
+			{
+				return align; // the earliest defined value wins, as with pins
+			}
 		}
-	}
+		return light.align;
+	};
 	for (const std::shared_ptr<const PtsModifier>& modifier : stack)
 	{
 		modifier->Pins(light, ctx, groups);
 	}
+	if (withAlign)
+	{
+		light.GetAlign();
+	}
+	// What it captured goes out of scope.
+	light.alignKnown = true;
+	light.askAlign = nullptr;
 }
 
 void PtsBreakPenalty(const PtsModifierStack& stack, const PtsBreakCandidate& candidate, PtsEvaluation& evaluation)

@@ -58,6 +58,11 @@ namespace
 		wordSpacing.min = 0.8;
 		wordSpacing.desired = 1.0;
 		wordSpacing.max = 1.33;
+		// The style hooks see, as InDesign gives it: with a size, so all of it.
+		PtsTextStyle style;
+		style.fontSize = 10.0;
+		style.autoLeading = true;
+		style.wordSpacing = wordSpacing;
 		PtsParagraph paragraph;
 		paragraph.count = count;
 		paragraph.sharesAcrossLines = PtsSharesAcrossLines(stack);
@@ -83,10 +88,11 @@ namespace
 			}
 			return width;
 		};
-		paragraph.span = [items, stack, width, text, &counts](int from, int slot, const PtsLineStart& at)
+		paragraph.span = [items, stack, width, text, style, &counts](int from, int slot, const PtsLineStart& at)
 		{
 			counts.spans++;
 			PtsLineContext ctx;
+			ctx.style = style;
 			ctx.span.x1 = width;
 			ctx.text = text.get();
 			ctx.lineIndex = at.lineIndex;
@@ -94,11 +100,12 @@ namespace
 			const std::vector<PtsSolverItem> remaining(items.begin() + from, items.end());
 			return PtsLineSpan(stack, ctx.span, remaining, ctx);
 		};
-		paragraph.evaluate = [items, stack, count, text, wordSpacing, &counts, fast](int from, int end, int slot, const PtsSpan& span,
-																					 const PtsLineStart& at)
+		paragraph.evaluate = [items, stack, count, text, wordSpacing, style, &counts, fast](int from, int end, int slot, const PtsSpan& span,
+																							const PtsLineStart& at)
 		{
 			counts.evaluations++;
 			PtsLineContext ctx;
+			ctx.style = style;
 			ctx.span = span;
 			ctx.isLastLine = end == count;
 			ctx.text = text.get();
@@ -166,7 +173,8 @@ namespace
 
 	void Bench(const std::string& name, const PtsModifierStack& stack, int runs)
 	{
-		if (name.find(gOnly) == std::string::npos)
+		// "=name" for that stack alone.
+		if (!gOnly.empty() && gOnly[0] == '=' ? name != gOnly.substr(1) : name.find(gOnly) == std::string::npos)
 		{
 			return;
 		}
@@ -188,6 +196,9 @@ namespace
 		const std::vector<PtsSolverItem> items = Items(*text);
 		PtsLineContext paragraphCtx;
 		paragraphCtx.text = text.get();
+		paragraphCtx.style.fontSize = 10.0;
+		paragraphCtx.style.autoLeading = true;
+		paragraphCtx.style.wordSpacing = justification.wordSpacing;
 		const bool applies = PtsFastLines::Applies(stack);
 		int fromTotals = 0;
 		std::vector<PtsBreak> fastBreaks;

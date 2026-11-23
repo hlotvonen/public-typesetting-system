@@ -949,6 +949,83 @@ int main(int argc, char** argv)
 		Ok(host->Describe("mine", info) && info.find("\"Mine\"") != std::string::npos, "described: " + info);
 	});
 
+	Test("align is asked for only when a pins hook reads it, once, after the rag hooks; or for a line built", []
+	{
+		const std::string user = Folder({
+			// How many times align was asked for, as its break penalty.
+			{"asks.js", "let asked = 0;\n"
+						"export default { id: \"asks\", align() { asked++; return 0.25; }, breakPenalty() { return asked; } };\n"},
+			{"ignores.js", "export default { id: \"ignores\", pins(line) { return [{ at: \"start\", x: 1 }]; } };\n"},
+			{"reads.js", "export default { id: \"reads\", rag() { return { zone: 3 }; },\n"
+						 "  pins(line) { const once = line.align; return [{ at: \"start\", x: once * 100 + line.align + line.ragZone }]; } };\n"},
+		});
+		std::string error;
+		const std::shared_ptr<PtsScriptHost> host = PtsScriptHost::Load(directory, user, nullptr, error);
+		Ok(host != nullptr, "load: " + error);
+		if (host == nullptr) return;
+		PtsLineContext ctx;
+		ctx.evaluation = PtsNewEvaluation();
+		const PtsBreakCandidate candidate;
+		const auto run = [&](const std::vector<std::string>& ids, bool withAlign, PtsLightLine& light)
+		{
+			const PtsModifierStack stack = Scripted(host, ids);
+			light.span.x1 = 100.0;
+			light.naturalWidth = 50.0;
+			std::vector<PtsPinGroup> groups;
+			PtsLightHooks(stack, light, ctx, groups, withAlign);
+			return groups;
+		};
+		const PtsModifierStack asks = Scripted(host, {"asks"});
+		PtsLightLine ignored;
+		const std::vector<PtsPinGroup> ignoredPins = run({"asks", "ignores"}, false, ignored);
+		Near(asks[0]->BreakPenalty(candidate, ctx), 0, "not asked when no pins read it");
+		Ok(ignoredPins.size() == 1 && ignoredPins[0].size() == 1, "the pins all the same");
+		Near(ignored.align, 0, "a line measured: align unknown, 0");
+		PtsLightLine read;
+		const std::vector<PtsPinGroup> readPins = run({"asks", "reads"}, false, read);
+		Near(asks[0]->BreakPenalty(candidate, ctx), 1, "asked once, though read twice");
+		Ok(readPins.size() == 1 && readPins[0].size() == 1, "one pin");
+		if (readPins.size() == 1 && readPins[0].size() == 1)
+		{
+			Near(readPins[0][0].x, 25 + 0.25 + 3, "the pin from align, the earliest's, and the rag zone");
+		}
+		PtsLightLine built;
+		run({"asks", "ignores"}, true, built);
+		Near(asks[0]->BreakPenalty(candidate, ctx), 2, "asked for a line built");
+		Near(built.align, 0.25, "its align");
+		Ok(built.alignKnown && !built.askAlign, "nothing left to ask with");
+	});
+
+	Test("lines tried from a start share a ctx, made again when what it shows changes, the text by its contents", []
+	{
+		const std::string user = Folder({
+			// The ctx it saw last, and how many different ones, as its break penalty.
+			{"sees.js", "let last = null; let seen = 0;\n"
+						"export default { id: \"sees\", breakPenalty(candidate, ctx) {\n"
+						"  if (ctx !== last) { seen++; last = ctx; } return seen * 1000 + ctx.text.length + ctx.lineIndex * 100; } };\n"},
+		});
+		std::string error;
+		const std::shared_ptr<PtsScriptHost> host = PtsScriptHost::Load(directory, user, nullptr, error);
+		Ok(host != nullptr, "load: " + error);
+		if (host == nullptr) return;
+		const PtsModifierStack stack = Scripted(host, {"sees"});
+		std::u16string text = u"abc";
+		PtsLineContext ctx;
+		ctx.text = &text;
+		const PtsBreakCandidate candidate;
+		const auto penalty = [&]
+		{
+			ctx.evaluation = PtsNewEvaluation(); // another line tried
+			return stack[0]->BreakPenalty(candidate, ctx);
+		};
+		Near(penalty(), 1003, "the first");
+		Near(penalty(), 1003, "another line from the start: the same ctx");
+		ctx.lineIndex = 1;
+		Near(penalty(), 2103, "another line index: another ctx");
+		text = u"abcdef"; // the same string, other contents: a paragraph where the last was
+		Near(penalty(), 3106, "another text at the same address: another ctx, with it");
+	});
+
 	Test("ctx.style.indents: the paragraph's indents", []
 	{
 		const std::string user = Folder({

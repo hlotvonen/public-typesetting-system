@@ -413,7 +413,10 @@ globalThis.pts = {
 	JSValue SpanToJS(JSContext* context, const PtsSpan& span);
 
 	/** A line tried as rag, align and pins see it: no items or expansions. */
-	JSValue LightToJS(JSContext* context, const PtsLightLine& line)
+	/** A light line as the hooks see it. With alignGetter, a function, and
+		align not yet known, line.align is that getter's, so it's asked for
+		only if read. */
+	JSValue LightToJS(JSContext* context, const PtsLightLine& line, JSValueConst alignGetter = JS_UNDEFINED)
 	{
 		JSValue object = JS_NewObject(context);
 		SetProperty(context, object, "span", SpanToJS(context, line.span));
@@ -430,7 +433,15 @@ globalThis.pts = {
 		SetProperty(context, object, "spaces", sums(line.spaceNatural, line.spaceStretch));
 		SetProperty(context, object, "soft", sums(line.softNatural, line.softStretch));
 		SetNumber(context, object, "endChar", line.endChar);
-		SetNumber(context, object, "align", line.align);
+		if (!line.alignKnown && JS_IsFunction(context, alignGetter))
+		{
+			JS_DefinePropertyGetSet(context, object, AtomOf(context, "align"), JS_DupValue(context, alignGetter), JS_UNDEFINED,
+									JS_PROP_ENUMERABLE | JS_PROP_CONFIGURABLE);
+		}
+		else
+		{
+			SetNumber(context, object, "align", line.align);
+		}
 		if (std::isfinite(line.ragZone))
 		{
 			SetNumber(context, object, "ragZone", line.ragZone);
@@ -833,7 +844,8 @@ globalThis.pts = {
 /** The runtime, its context and the host object, used one call at a time. */
 struct PtsScriptHost::State
 {
-	std::mutex mutex;
+	/** Recursive: a pins hook reading line.align calls the align hooks (AlignGetter). */
+	std::recursive_mutex mutex;
 	JSRuntime* runtime = nullptr;
 	JSContext* context = nullptr;
 	std::string directory;
@@ -862,6 +874,10 @@ struct PtsScriptHost::State
 	const PtsLineContext* current = nullptr;
 	/** ctx.measure: calls the current ctx's measure. */
 	JSValue measure = JS_UNDEFINED;
+	/** The light line of the pins hook being called, and the getter of its
+		align, which asks for it when read (PtsLightLine::GetAlign). */
+	const PtsLightLine* alignLine = nullptr;
+	JSValue alignGetter = JS_UNDEFINED;
 	/** Hooks that threw, by modifier id and hook, logged once. */
 	std::set<std::string> failed;
 	/** Property names as atoms, by their string literal's address (AtomOf). */
@@ -871,12 +887,14 @@ struct PtsScriptHost::State
 	/** The last next paragraph's text made a string, kept as text is. */
 	std::u16string nextText;
 	JSValue nextTextValue = JS_UNDEFINED;
-	/** The ctx made for the hooks of one evaluation
-		(PtsLineContext::evaluation), and what it was made from. */
-	unsigned long long evaluation = 0;
+	/** The ctx last made for a line's hooks (CtxValue): given again to
+		every hook while what it shows is the same, as the demo gives one
+		ctx to every line tried from a line's start. */
 	JSValue evaluationCtx = JS_UNDEFINED;
-	/** What evaluationCtx was made from, without its measure (CtxValue). */
+	/** What evaluationCtx was made from, without its measure, and its texts' contents. */
 	PtsLineContext ctxShown;
+	std::u16string ctxText;
+	std::u16string ctxNextText;
 	/** The items last given to lineSpan, and those made of them: later lines'
 		are the end of them, given as a slice, as the demo's are. */
 	std::vector<PtsSolverItem> spanItems;
@@ -902,6 +920,7 @@ struct PtsScriptHost::State
 				JS_FreeValue(context, item);
 			}
 			JS_FreeValue(context, measure);
+			JS_FreeValue(context, alignGetter);
 			JS_FreeValue(context, call);
 			JS_FreeValue(context, glueEach);
 			JS_FreeValue(context, pts);
@@ -987,30 +1006,31 @@ struct PtsScriptHost::State
 		return sliced;
 	}
 
-	/** Moves on to an evaluation's ctx, letting another's go. */
-	void ForEvaluation(unsigned long long id)
-	{
-		if (id == evaluation)
-		{
-			return;
-		}
-		JS_FreeValue(context, evaluationCtx);
-		evaluationCtx = JS_UNDEFINED;
-		evaluation = id;
-	}
-
-	/** ctx for a hook: within an evaluation, the one made for its first hook. */
+	/** ctx for a line's hook: the one made before while it shows the same,
+		so the lines tried from a start share one, as in the demo; a hook
+		outside an evaluation gets its own. The texts by their contents: a
+		paragraph's text may be where an earlier one's was. */
 	JSValue CtxValue(const PtsLineContext& ctx)
 	{
 		if (ctx.evaluation == 0)
 		{
 			return this->ContextToJS(ctx);
 		}
-		this->ForEvaluation(ctx.evaluation);
-		if (!JS_IsObject(evaluationCtx) || !SameContext(ctx, ctxShown))
+		const std::u16string none;
+		const std::u16string& text = ctx.text != nullptr ? *ctx.text : none;
+		const std::u16string& nextText = ctx.nextText != nullptr ? *ctx.nextText : none;
+		// By memcmp: the paragraph's text is compared for every hook called.
+		const auto same = [](const std::u16string& a, const std::u16string& b)
+		{
+			return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(char16_t)) == 0;
+		};
+		if (!JS_IsObject(evaluationCtx) || !SameContext(ctx, ctxShown) || ctx.style.rtl != ctxShown.style.rtl ||
+			(ctx.nextText == nullptr) != (ctxShown.nextText == nullptr) || !same(text, ctxText) || !same(nextText, ctxNextText))
 		{
 			JS_FreeValue(context, evaluationCtx);
 			evaluationCtx = this->ContextToJS(ctx);
+			ctxText = text;
+			ctxNextText = nextText;
 			ctxShown = ctx;
 			// Not its measure, which holds the paragraph's first run, and with it
 			// InDesign objects: the host outlives InDesign's, and releasing them
@@ -1250,6 +1270,15 @@ namespace
 		return state->itemsSetter;
 	}
 
+	/** line.align in a pins hook: the stack's Align, asked for the first
+		time it's read; 0 once the hook has returned. */
+	JSValue AlignGetter(JSContext* context, JSValueConst thisValue, int argc, JSValueConst* argv)
+	{
+		const PtsScriptHost::State* state = static_cast<const PtsScriptHost::State*>(JS_GetContextOpaque(context));
+		const PtsLightLine* line = state != nullptr ? state->alignLine : nullptr;
+		return JS_NewFloat64(context, line != nullptr ? line->GetAlign() : 0.0);
+	}
+
 	/** ctx.measure(text): the width of the text in the paragraph's style. */
 	JSValue Measure(JSContext* context, JSValueConst thisValue, int argc, JSValueConst* argv)
 	{
@@ -1355,7 +1384,7 @@ namespace
 
 		~ScriptModifier() override
 		{
-			std::lock_guard<std::mutex> lock(fState->mutex);
+			std::lock_guard<std::recursive_mutex> lock(fState->mutex);
 			JS_FreeValue(fState->context, fParams);
 			JS_FreeValue(fState->context, fObject);
 		}
@@ -1376,7 +1405,7 @@ namespace
 			{
 				return;
 			}
-			std::lock_guard<std::mutex> lock(fState->mutex);
+			std::lock_guard<std::recursive_mutex> lock(fState->mutex);
 			fState->Enter();
 			JSContext* context = fState->context;
 			Value array(context, JS_NewArray(context));
@@ -1406,7 +1435,7 @@ namespace
 			{
 				return false;
 			}
-			std::lock_guard<std::mutex> lock(fState->mutex);
+			std::lock_guard<std::recursive_mutex> lock(fState->mutex);
 			fState->Enter();
 			JSContext* context = fState->context;
 			Value object(context, LightToJS(context, line));
@@ -1431,7 +1460,7 @@ namespace
 			{
 				return false;
 			}
-			std::lock_guard<std::mutex> lock(fState->mutex);
+			std::lock_guard<std::recursive_mutex> lock(fState->mutex);
 			fState->Enter();
 			JSContext* context = fState->context;
 			Value object(context, LightToJS(context, line));
@@ -1450,11 +1479,14 @@ namespace
 			{
 				return;
 			}
-			std::lock_guard<std::mutex> lock(fState->mutex);
+			std::lock_guard<std::recursive_mutex> lock(fState->mutex);
 			fState->Enter();
 			JSContext* context = fState->context;
-			Value object(context, LightToJS(context, line));
+			Value object(context, LightToJS(context, line, fState->alignGetter));
+			const PtsLightLine* outer = fState->alignLine;
+			fState->alignLine = &line;
 			Value result(context, fState->Call(fObject, fID, "pins", object.Get(), ctx, fParams));
+			fState->alignLine = outer;
 			// Its pins are one group, but for those marked alone: each of those
 			// is its own group, after it.
 			PtsPinGroup pins;
@@ -1523,7 +1555,7 @@ namespace
 			{
 				return 0.0;
 			}
-			std::lock_guard<std::mutex> lock(fState->mutex);
+			std::lock_guard<std::recursive_mutex> lock(fState->mutex);
 			fState->Enter();
 			JSContext* context = fState->context;
 			Value object(context, CandidateToJS(context, candidate));
@@ -1538,15 +1570,13 @@ namespace
 
 		bool HasLineEnd() const override { return fLineEnd; }
 
-		bool HasPins() const override { return fPins; }
-
 		PtsState LineEnd(const PtsEvaluation& evaluation, const PtsLineContext& ctx) const override
 		{
 			if (!fLineEnd)
 			{
 				return PtsState();
 			}
-			std::lock_guard<std::mutex> lock(fState->mutex);
+			std::lock_guard<std::recursive_mutex> lock(fState->mutex);
 			fState->Enter();
 			JSContext* context = fState->context;
 			Value object(context, LineToJS(context, evaluation.line, &evaluation));
@@ -1560,7 +1590,7 @@ namespace
 			{
 				return false;
 			}
-			std::lock_guard<std::mutex> lock(fState->mutex);
+			std::lock_guard<std::recursive_mutex> lock(fState->mutex);
 			fState->Enter();
 			JSContext* context = fState->context;
 			Value spanValue(context, SpanToJS(context, span));
@@ -1581,7 +1611,7 @@ namespace
 			{
 				return false;
 			}
-			std::lock_guard<std::mutex> lock(fState->mutex);
+			std::lock_guard<std::recursive_mutex> lock(fState->mutex);
 			fState->Enter();
 			JSContext* context = fState->context;
 			Value proposed(context, JS_NewFloat64(context, baseline));
@@ -1600,7 +1630,7 @@ namespace
 			{
 				return false;
 			}
-			std::lock_guard<std::mutex> lock(fState->mutex);
+			std::lock_guard<std::recursive_mutex> lock(fState->mutex);
 			fState->Enter();
 			JSContext* context = fState->context;
 			Value result(context, fState->Call(fObject, fID, "direction", std::vector<JSValueConst>(), ctx, fParams));
@@ -1623,7 +1653,7 @@ namespace
 			{
 				return false;
 			}
-			std::lock_guard<std::mutex> lock(fState->mutex);
+			std::lock_guard<std::recursive_mutex> lock(fState->mutex);
 			fState->Enter();
 			JSContext* context = fState->context;
 			Value result(context, fState->Call(fObject, fID, "languageSettings", std::vector<JSValueConst>(), ctx, fParams));
@@ -1675,7 +1705,7 @@ namespace
 			{
 				return false;
 			}
-			std::lock_guard<std::mutex> lock(fState->mutex);
+			std::lock_guard<std::recursive_mutex> lock(fState->mutex);
 			fState->Enter();
 			JSContext* context = fState->context;
 			Value result(context, fState->Call(fObject, fID, "lineStart", std::vector<JSValueConst>(), ctx, fParams));
@@ -1696,7 +1726,7 @@ namespace
 			{
 				return false;
 			}
-			std::lock_guard<std::mutex> lock(fState->mutex);
+			std::lock_guard<std::recursive_mutex> lock(fState->mutex);
 			fState->Enter();
 			JSContext* context = fState->context;
 			Value given(context, JS_NewArray(context));
@@ -1763,7 +1793,7 @@ namespace
 			{
 				return;
 			}
-			std::lock_guard<std::mutex> lock(fState->mutex);
+			std::lock_guard<std::recursive_mutex> lock(fState->mutex);
 			fState->Enter();
 			JSContext* context = fState->context;
 			Value object(context, LineToJS(context, line.line, &line));
@@ -1787,7 +1817,7 @@ namespace
 			{
 				return PtsState();
 			}
-			std::lock_guard<std::mutex> lock(fState->mutex);
+			std::lock_guard<std::recursive_mutex> lock(fState->mutex);
 			fState->Enter();
 			JSContext* context = fState->context;
 			Value array(context, JS_NewArray(context));
@@ -1853,8 +1883,9 @@ std::shared_ptr<PtsScriptHost> PtsScriptHost::Load(const std::string& directory,
 	JSContext* context = state->context;
 	JS_SetContextOpaque(context, state.get());
 	state->measure = JS_NewCFunction(context, Measure, "measure", 1);
+	state->alignGetter = JS_NewCFunction(context, AlignGetter, "align", 0);
 
-	std::lock_guard<std::mutex> lock(state->mutex);
+	std::lock_guard<std::recursive_mutex> lock(state->mutex);
 	state->Enter(kLoadTimeLimit);
 	{
 		// What the host module loads besides index.js, and the hooks it refuses in them.
@@ -1928,7 +1959,7 @@ std::shared_ptr<PtsScriptHost> PtsScriptHost::Load(const std::string& directory,
 
 std::vector<std::string> PtsScriptHost::GetIDs() const
 {
-	std::lock_guard<std::mutex> lock(fState->mutex);
+	std::lock_guard<std::recursive_mutex> lock(fState->mutex);
 	fState->Enter();
 	JSContext* context = fState->context;
 	std::vector<std::string> ids;
@@ -1950,7 +1981,7 @@ std::vector<std::string> PtsScriptHost::GetIDs() const
 
 bool PtsScriptHost::Describe(const std::string& id, std::string& json) const
 {
-	std::lock_guard<std::mutex> lock(fState->mutex);
+	std::lock_guard<std::recursive_mutex> lock(fState->mutex);
 	fState->Enter();
 	JSContext* context = fState->context;
 	Value function(context, GetProperty(context, fState->pts, "describe"));
@@ -1972,7 +2003,7 @@ bool PtsScriptHost::Describe(const std::string& id, std::string& json) const
 
 std::shared_ptr<const PtsModifier> PtsScriptHost::Find(const std::string& id, const std::string& params, std::string& error) const
 {
-	std::lock_guard<std::mutex> lock(fState->mutex);
+	std::lock_guard<std::recursive_mutex> lock(fState->mutex);
 	fState->Enter();
 	JSContext* context = fState->context;
 

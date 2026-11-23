@@ -64,8 +64,7 @@ export default {
     if (!text) return 0;
     const { wordSpacing: words, letterSpacing: letters, glyphScaling: glyphs } = ctx.style;
     const space = ctx.measure(" ");
-    const spaces = (text.match(/\s+/g) ?? []).length;
-    const glyphCount = text.replace(/\s/g, "").length;
+    const { spaces, glyphCount } = countsOf(text);
     const gaps = Math.max(glyphCount - spaces - 1, 0);
     const ink = ctx.measure(text) - spaces * space;
     const hyphen = candidate.kind === "hyphen" ? ctx.measure("-") : 0;
@@ -78,12 +77,48 @@ export default {
   },
 };
 
+// A trimmed text's runs of white space, and its UTF-16 units that aren't
+// white space, as text.match(/\s+/g) and text.replace(/\s/g, "") count
+// them, in one pass: the regexes cost most of breakPenalty's time.
+function countsOf(text) {
+  let spaces = 0;
+  let glyphCount = 0;
+  let inSpace = false;
+  for (let k = 0; k < text.length; k++) {
+    const white = isWhite(text.charCodeAt(k));
+    if (white && !inSpace) spaces++;
+    if (!white) glyphCount++;
+    inSpace = white;
+  }
+  return { spaces, glyphCount };
+}
+
+// What \s matches: WhiteSpace and LineTerminator, all in the BMP.
+function isWhite(code) {
+  return (code >= 0x09 && code <= 0x0d) || code === 0x20 || code === 0xa0 || code === 0x1680 ||
+    (code >= 0x2000 && code <= 0x200a) || code === 0x2028 || code === 0x2029 || code === 0x202f ||
+    code === 0x205f || code === 0x3000 || code === 0xfeff;
+}
+
 // The band's width with no Soft justify above.
 const ALONE = 6;
 
+// The pattern's values, parsed once for each pattern text: every hook asks
+// for them on every line tried.
+const parsed = new Map();
+function patternOf(text) {
+  let pattern = parsed.get(text);
+  if (!pattern) {
+    if (parsed.size >= 64) parsed.clear();
+    pattern = text.split(/[\s,;]+/).map(Number).filter(Number.isFinite);
+    parsed.set(text, pattern);
+  }
+  return pattern;
+}
+
 // The line's target: its pattern value, by its index in the paragraph.
 function patternAt(ctx, params) {
-  const pattern = String(params.pattern).split(/[\s,;]+/).map(Number).filter(Number.isFinite);
+  const pattern = patternOf(String(params.pattern));
   if (pattern.length === 0) return 0;
   return Math.max(pattern[ctx.lineIndex % pattern.length], 0);
 }

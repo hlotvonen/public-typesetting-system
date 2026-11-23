@@ -45,6 +45,7 @@ export default {
 
   breakPenalty(candidate, ctx, params) {
     if (candidate.kind === "end" || candidate.kind === "line-end") return 0;
+    if (enough(ctx.text, candidate.char, params)) return 0;
     const rest = ctx.text.slice(candidate.char).trim();
     if (rest === "" || /[\n\r\v\u2028]/.test(rest)) return 0;
     const words = rest.split(/\s+/).length;
@@ -52,6 +53,28 @@ export default {
     return words < params.minWords || chars < params.minChars ? params.penalty : 0;
   },
 };
+
+// Whether the text after from has At least's words and characters, read only
+// as far as it takes: such a rest is no runt, whatever comes after (a forced
+// break too), so a break far from the end costs a few words' reading, not
+// the paragraph's. Counted as the trimmed rest is: its runs of non-spaces,
+// and its code points from the first to the last of them.
+const WORD = /\S+/g;
+function enough(text, from, { minWords, minChars }) {
+  let words = 0;
+  let chars = 0;
+  let end = -1;
+  WORD.lastIndex = from;
+  for (let match; (match = WORD.exec(text)); ) {
+    // The spaces before it (one code unit each), then the word's code points.
+    if (end >= 0) chars += match.index - end;
+    for (const _ of match[0]) chars++;
+    end = match.index + match[0].length;
+    words++;
+    if (words >= minWords && chars >= minChars) return true;
+  }
+  return false;
+}
 
 // How much further a space may shrink on the last line, in points: a word
 // space no narrower than nothing, letter spacing below zero if it must.

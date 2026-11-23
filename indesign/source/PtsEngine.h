@@ -279,8 +279,23 @@ struct PtsLightLine
 	double softStretch = 0.0;
 	/** Where the next line starts in the text; -1 if not known. */
 	int endChar = -1;
-	/** The Align result, for Rag and Pins. */
-	double align = 0.0;
+	/** The Align result, for Pins: asked for when first read (GetAlign),
+		as the demo's LightLine does, so a stack whose pins don't read it
+		isn't asked for it on every line tried. 0 until then. */
+	mutable double align = 0.0;
+	/** Whether align is known; else askAlign gives it. */
+	mutable bool alignKnown = true;
+	std::function<double()> askAlign;
+
+	double GetAlign() const
+	{
+		if (!alignKnown)
+		{
+			alignKnown = true; // first, so the Align hooks asked see 0, not themselves
+			align = askAlign ? askAlign() : align;
+		}
+		return align;
+	}
 	/** What the Rag hooks before gave: NaN, and false, if none did. */
 	double ragZone = std::numeric_limits<double>::quiet_NaN();
 	double ragTarget = std::numeric_limits<double>::quiet_NaN();
@@ -360,10 +375,6 @@ public:
 
 	/** Adds the modifier's pins, as one group. */
 	virtual void Pins(const PtsLightLine& line, const PtsLineContext& ctx, std::vector<PtsPinGroup>& groups) const {}
-
-	/** @return false if it has no Pins, so nothing reads a tried line's
-		align while it's measured (PtsFastLines). */
-	virtual bool HasPins() const { return true; }
 
 	/** @return what breaking at the candidate costs, added to its penalty;
 		kPtsForbidden or more forbids it, unless nothing else fits. */
@@ -555,7 +566,9 @@ void PtsGlueLine(const PtsModifierStack& stack, PtsSolverLine& line, const PtsLi
 
 /** The modifiers' Rag, Align and Pins on a light line, as PtsEvaluateLine
 	calls them: rag settings and align onto it, the pins after groups.
-	withAlign false leaves Align out, when nothing will read it. */
+	Align is asked for when a Pins reads it (PtsLightLine::GetAlign), after
+	the Rag hooks, and after the Pins if withAlign and none did: for a line
+	built, whose align places it. */
 void PtsLightHooks(const PtsModifierStack& stack, PtsLightLine& light, const PtsLineContext& ctx,
 				   std::vector<PtsPinGroup>& groups, bool withAlign = true);
 

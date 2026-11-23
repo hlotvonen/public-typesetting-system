@@ -21,9 +21,6 @@ PtsFastLines::PtsFastLines(const PtsModifierStack& stack, const std::vector<PtsS
 {
 	const int n = static_cast<int>(items.size());
 	const int slots = 2 * n + 1;
-	// A tried line's align changes nothing it costs: only pins read it.
-	fReadsAlign = std::any_of(stack.begin(), stack.end(), [](const std::shared_ptr<const PtsModifier>& m) { return m->HasPins(); });
-
 	// The paragraph's expansions, glued once: each is the same on every line
 	// it's on, glue being told nothing about the line.
 	fGlueContext.isLastLine = false;
@@ -251,7 +248,7 @@ bool PtsFastLines::Measure(int from, int end, const std::vector<PtsSolverItem>& 
 	light.endChar = candidate.charIndex;
 	light.baseline = baseline;
 	std::vector<PtsPinGroup> groups;
-	PtsLightHooks(fStack, light, evaluation.ctx, groups, fReadsAlign);
+	PtsLightHooks(fStack, light, evaluation.ctx, groups, false); // align only if pins read it: it changes no cost
 
 	// The anchors the pins hold; a pin the solver holds by index needs the line.
 	std::vector<std::pair<const PtsPin*, PtsSumsPoint>> points;
