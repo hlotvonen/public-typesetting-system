@@ -643,6 +643,24 @@ resource CheckBoxWidget (kPtsRowCheckRsrcID + index_enUS)
 	""
 };
 
+resource LocaleIndex (kPtsScrollRsrcID)
+{
+	kViewRsrcType,
+	{
+		kWildFS, k_Wild, kPtsScrollRsrcID + index_enUS
+	}
+};
+
+// The params' scroll bar: its value is the first param shown.
+resource ScrollBarWidget (kPtsScrollRsrcID + index_enUS)
+{
+	kInvalidWidgetID, kSysVScrollBarPMRsrcId, kBindNone,
+	Frame(0,0,13,120),
+	kTrue, kTrue,
+	0, 0, 0, 1, 1,			// min, max, value, increment, page increment
+	0, 0, 0,				// not accelerated (threshold, max, increment)
+};
+
 resource LocaleIndex (kPtsLabelRsrcID)
 {
 	kViewRsrcType,

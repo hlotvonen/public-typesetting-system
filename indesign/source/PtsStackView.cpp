@@ -14,6 +14,7 @@
 // Interface includes:
 #include "IBooleanControlData.h"
 #include "IControlView.h"
+#include "ICounterControlData.h"
 #include "IDropDownListController.h"
 #include "IEventHandler.h"
 #include "IIdleTask.h"
@@ -278,6 +279,16 @@ PtsStackView::Result PtsStackView::Update(const ClassID& change, ISubject* subje
 		InterfacePtr<ITextControlData> text(view, UseDefaultIID());
 		result = this->ParamChanged(id, text != nil ? text->GetString().GetUTF8String() : std::string());
 	}
+	else if (protocol == IID_ICOUNTERCONTROLDATA && change == kCounterChangeStateMessage && id == kPtsParamsScrollWidgetID)
+	{
+		InterfacePtr<ICounterControlData> counter(view, UseDefaultIID());
+		if (counter != nil && counter->GetValue() != fParamTop)
+		{
+			fParamTop = counter->GetValue();
+			this->RebuildParams();
+		}
+		result = kHandled;
+	}
 	else if (protocol == IID_ISTRINGLISTCONTROLDATA && change == kPopupChangeStateMessage)
 	{
 		result = this->Chose(id, view);
@@ -313,6 +324,10 @@ std::string PtsStackView::Describe(const WidgetID& id) const
 	if (id == kPtsRowsWidgetID)
 	{
 		return "rows";
+	}
+	if (id == kPtsParamsScrollWidgetID)
+	{
+		return "params' scroll bar";
 	}
 	if (n >= 0 && n < kParamParts * kPtsMaxParams)
 	{
@@ -410,7 +425,7 @@ void PtsStackView::MakeParams()
 	for (int p = 0; p < kPtsMaxParams; p++)
 	{
 		const PMReal y = p * kParamHeight;
-		const PMRect frame(155, y, 300, y + 20);
+		const PMRect frame(155, y, 282, y + 20); // the scroll bar's to their right
 		this->Make(kPtsParamsWidgetID, kPtsLabelRsrcID, ParamWidgetID(p, kParamLabel), PMRect(0, y + 3, 150, y + 19),
 				   kInvalidInterfaceID, made);
 		this->Make(kPtsParamsWidgetID, kPtsEditRsrcID, ParamWidgetID(p, kParamText), frame, IID_ITEXTCONTROLDATA, made);
@@ -419,6 +434,8 @@ void PtsStackView::MakeParams()
 		this->Make(kPtsParamsWidgetID, kPtsLengthRsrcID, ParamWidgetID(p, kParamLength), frame, IID_ITEXTCONTROLDATA, made);
 		this->Make(kPtsParamsWidgetID, kPtsSizeRsrcID, ParamWidgetID(p, kParamSize), frame, IID_ITEXTCONTROLDATA, made);
 	}
+	this->Make(kPtsParamsWidgetID, kPtsScrollRsrcID, kPtsParamsScrollWidgetID,
+			   PMRect(287, 0, 300, kPtsMaxParams * kParamHeight - 4), IID_ICOUNTERCONTROLDATA, made);
 	PtsLog("Stack view %p: %d controls there before, %d made, %d to observe\n", this, before, made,
 		   static_cast<int>(fAttached.size()));
 }
@@ -536,12 +553,47 @@ void PtsStackView::RefreshRows()
 	PtsLog("Stack view %p: rows shown, %d before, %d now, row %d selected; keyboard focus %s\n", this, before, after, selected, focus);
 }
 
-/** The selected row's params: a label and a control each. */
+/** The selected row's params: a label and a control each, kPtsMaxParams
+	from fParamTop, and the scroll bar when it has more. */
 void PtsStackView::RebuildParams()
 {
 	const int row = fEditor.GetSelected();
 	const PtsModifierInfo* info = fEditor.InfoOf(row);
-	const int count = row >= 0 && info != nullptr ? std::min(static_cast<int>(info->params.size()), static_cast<int>(kPtsMaxParams)) : 0;
+	const int total = row >= 0 && info != nullptr ? static_cast<int>(info->params.size()) : 0;
+	const int hidden = std::max(total - static_cast<int>(kPtsMaxParams), 0);
+	if (row != fParamTopRow)
+	{
+		fParamTop = 0;
+		fParamTopRow = row;
+	}
+	fParamTop = std::min(std::max(fParamTop, 0), hidden);
+	const int count = std::min(total - fParamTop, static_cast<int>(kPtsMaxParams));
+	IControlView* scroll = this->Find(kPtsParamsScrollWidgetID);
+	InterfacePtr<ICounterControlData> counter(scroll, UseDefaultIID());
+	if (counter != nil)
+	{
+		counter->SetMinimum(0);
+		counter->SetMaximum(hidden);
+		// A page of one param: a scroll bar whose range is less than a
+		// page hides itself (Nov 23, 2026: shown for 7 params hidden, not 2).
+		counter->SetPageSize(1);
+		counter->SetIncrementMultiple(1);
+		counter->SetValue(fParamTop, kTrue, kFalse);
+	}
+	ShowView(scroll, hidden > 0);
+	if (scroll != nil)
+	{
+		const PMRect frame = scroll->GetFrame();
+		PtsLog("Stack view %p: params %d to %d of %d; scroll bar shown %d, visible %d, enabled %d, frame %g %g %g %g, "
+			   "value %d of %d to %d\n", this, fParamTop, fParamTop + count, total, scroll->GetVisibleState() != kFalse,
+			   scroll->IsVisible() != kFalse, scroll->IsEnabled() != kFalse, ::ToDouble(frame.Left()), ::ToDouble(frame.Top()),
+			   ::ToDouble(frame.Right()), ::ToDouble(frame.Bottom()), counter != nil ? counter->GetValue() : -1,
+			   counter != nil ? counter->GetMinimum() : -1, counter != nil ? counter->GetMaximum() : -1);
+	}
+	else
+	{
+		PtsLog("Stack view %p: params %d to %d of %d; no scroll bar\n", this, fParamTop, fParamTop + count, total);
+	}
 	if (row < 0)
 	{
 		this->SetText(kPtsSettingsTitleWidgetID, fEditor.Count() == 0 ? "No modifiers: add one below." : "");
@@ -559,7 +611,7 @@ void PtsStackView::RebuildParams()
 		int part = -1;
 		if (p < count)
 		{
-			const PtsParamInfo& param = info->params[p];
+			const PtsParamInfo& param = info->params[fParamTop + p];
 			const std::string value = fEditor.GetParam(row, param.key);
 			SetLabel(this->Find(ParamWidgetID(p, kParamLabel)), param.label);
 			if (param.type == "boolean")
@@ -623,11 +675,11 @@ int PtsStackView::PartOf(const WidgetID& id) const
 	return n >= 0 && n < kParamParts * kPtsMaxParams ? n % kParamParts : -1;
 }
 
-/** @return the param of a param's control, or -1. */
+/** @return the param of a param's control, or -1: the one it shows, scrolled to. */
 int PtsStackView::ParamOf(const WidgetID& id) const
 {
 	const int n = static_cast<int>(id.Get()) - static_cast<int>(kPtsParamWidgetBase);
-	return n >= 0 && n < kParamParts * kPtsMaxParams && n % kParamParts != kParamLabel ? n / kParamParts : -1;
+	return n >= 0 && n < kParamParts * kPtsMaxParams && n % kParamParts != kParamLabel ? fParamTop + n / kParamParts : -1;
 }
 
 const PtsParamInfo* PtsStackView::ParamInfoOf(int param) const

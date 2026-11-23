@@ -30,7 +30,8 @@ struct PtsNudge
 
 /** Shows a stack in a panel and turns its controls' changes into edits:
 	a row per modifier (a checkbox, its name, ↑, ↓, ×) in a tree view,
-	which scrolls, the selected row's params, and an Add menu and button.
+	which scrolls, the selected row's params, kPtsMaxParams at a time with a
+	scroll bar beside them when there are more, and an Add menu and button.
 	The panel has the widgets kPtsRowsWidgetID, the rows' tree view
 	(PtsRowsTree.h), kPtsParamsWidgetID, which the params are made in at
 	runtime, and kPtsAddListWidgetID, kPtsAddButtonWidgetID,
@@ -120,6 +121,10 @@ private:
 	int fReveal = -1;
 	/** The rows are being shown: the tree's selection messages then aren't the user's. */
 	bool fRefreshing = false;
+	/** The first param shown, scrolled to with the params' scroll bar, and
+		the row it is for: another row's params start at the first. */
+	int fParamTop = 0;
+	int fParamTopRow = -1;
 	/** The rows' tree view and params' controls, and what they are observed for. */
 	std::vector<std::pair<WidgetID, PMIID>> fAttached;
 };

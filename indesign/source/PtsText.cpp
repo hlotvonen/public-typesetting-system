@@ -1598,7 +1598,10 @@ namespace
 	/** A line's span widened by how far its first and last visible glyphs
 		hang past it (plan-typesetting.md, Optical Margin Alignment): the
 		first's, unless a lead starts the line, and the last's, its hyphen if
-		it has one. Spaces, tabs and anchored objects don't hang. */
+		it has one. Spaces, tabs and anchored objects don't hang. Nor does
+		punctuation with aki: the line head's and line end's rules place it
+		(PtsTrimLineEdges), which InDesign's amounts for CJK brackets would
+		undo, as the demo's OPTICAL_MARGIN_HANG has none for them. */
 	PtsSpan Hung(const PtsText& text, int32 from, int32 end, const PtsSpan& span, bool lead,
 				 const PtsLeadGlyph* hyphen, const PtsParagraphSettings& settings)
 	{
@@ -1612,6 +1615,11 @@ namespace
 			return !item.component && !item.IsInline() && item.character != kTextChar_Tab && !PtsIsBreakingSpace(item.character) &&
 				   !PtsIsLineEnd(item.character) && item.character != kTextChar_Space;
 		};
+		const auto hangOf = [&text, &settings](int32 k, bool start)
+		{
+			const PtsItem& item = text.GetItem(k);
+			return item.aki.cls != PtsAki::kNone ? 0.0 : HangOf(text, item.run, item.glyph, start, settings);
+		};
 		PtsSpan hung = span;
 		if (!lead)
 		{
@@ -1619,7 +1627,7 @@ namespace
 			{
 				if (hangs(k))
 				{
-					hung.x0 -= HangOf(text, text.GetItem(k).run, text.GetItem(k).glyph, true, settings);
+					hung.x0 -= hangOf(k, true);
 					break;
 				}
 			}
@@ -1634,7 +1642,7 @@ namespace
 			{
 				if (hangs(k))
 				{
-					hung.x1 += HangOf(text, text.GetItem(k).run, text.GetItem(k).glyph, false, settings);
+					hung.x1 += hangOf(k, false);
 					break;
 				}
 			}

@@ -113,6 +113,9 @@ DECLARE_PMID(kWidgetIDSpace, kPtsRowNameWidgetID,			kPtsPrefix + 19)
 DECLARE_PMID(kWidgetIDSpace, kPtsRowUpWidgetID,				kPtsPrefix + 20)
 DECLARE_PMID(kWidgetIDSpace, kPtsRowDownWidgetID,			kPtsPrefix + 21)
 DECLARE_PMID(kWidgetIDSpace, kPtsRowRemoveWidgetID,			kPtsPrefix + 22)
+// The params' scroll bar, made at runtime in kPtsParamsWidgetID: shown
+// when the selected modifier has more than kPtsMaxParams params.
+DECLARE_PMID(kWidgetIDSpace, kPtsParamsScrollWidgetID,		kPtsPrefix + 23)
 
 // The panel's params get widget IDs from this, at runtime: param p's label
 // kPtsParamWidgetBase + 6 * p, and its controls, one shown at a time,
@@ -131,6 +134,7 @@ DECLARE_PMID(kWidgetIDSpace, kPtsRowRemoveWidgetID,			kPtsPrefix + 22)
 #define kPtsRowHeight			22
 #define kPtsLengthRsrcID		(kSDKDefPanelResourceID + 108)
 #define kPtsSizeRsrcID			(kSDKDefPanelResourceID + 109)
+#define kPtsScrollRsrcID		(kSDKDefPanelResourceID + 111)
 
 // The PTS panel of Paragraph Style Options: its view, and the IDList and
 // IDListPair that put it in that dialog.
