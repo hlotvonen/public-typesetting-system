@@ -76,6 +76,9 @@ struct PtsHyphenation
 	bool capitalized = true;
 	/** Not in the paragraph's last word. */
 	bool notLastWord = false;
+	/** Not at the end of a column's or frame's last line: Hyphenate Across
+		Column off (GetPreventCrossFrameHyphen; plan-parity.md 3.7). */
+	bool notAcrossParcels = false;
 	/** What the Better Spacing–Fewer Hyphens slider makes of a hyphen: its
 		factor's square root (GetHyphenationPenaltyFactor, 0 to 4, 1 in the
 		middle), 0 to 2, as engine.js's hyphenFactor. */

@@ -536,6 +536,15 @@ namespace
 			ends.erase(std::remove_if(ends.begin(), ends.end(), [&paragraph](int end) { return paragraph.isHyphen(end); }),
 					   ends.end());
 		}
+		// Nor one ending its parcel's last line, with Hyphenate Across Column
+		// off: never, however loose the line without it (probe H1). Here, for
+		// this node's slot, as the lines from a node are its own.
+		if (paragraph.isHyphen && paragraph.endsParcel)
+		{
+			ends.erase(std::remove_if(ends.begin(), ends.end(),
+									  [&paragraph, slot](int end) { return paragraph.isHyphen(end) && paragraph.endsParcel(slot, end); }),
+					   ends.end());
+		}
 		const int count = static_cast<int>(ends.size());
 		const PtsSpan span = paragraph.span(from, slot, at);
 		// Each tentative line, the slot and span it went in, and whether it
@@ -2188,152 +2197,190 @@ bool PtsSharesAcrossLines(const PtsModifierStack& stack)
 	});
 }
 
-std::vector<PtsBreak> PtsBreakParagraph(const PtsParagraph& paragraph)
+namespace
 {
-	// Each node keeps the slot its line went in and the node before it.
-	struct Node
+	/** PtsBreakParagraph's search, with paragraph.tolerance as it is: the best
+		breaks, their demerits, and whether one of their lines ends its parcel
+		(paragraph.endsParcel) and one is past the tolerance. */
+	std::vector<PtsBreak> BreakParagraph(const PtsParagraph& paragraph, double& bestDemerits, double& loosest, bool& crossesParcels)
 	{
-		int position;
-		int slot;
-		int fitness;
-		double demerits;
-		int previous;
-		int lineSlot;
-		PtsLineStart at;
-		/** The span its line went in. */
-		PtsSpan lineSpan;
-	};
-	// Slot first, so a node's empty slot comes after it. A node's hyphens are
-	// the hyphenated lines in a row it ends.
-	typedef std::tuple<int, int, int, int, PtsState, double> Key;
-	typedef std::map<Key, int> NodesAt;
-	std::vector<Node> all = {Node{0, 0, 1, 0.0, -1, -1, paragraph.start, PtsSpan()}};
-	std::map<int, NodesAt> nodes = {
-		{0, NodesAt{{Key(0, paragraph.start.lineIndex, paragraph.start.hyphens, 1, paragraph.start.lineState, IndentKey(paragraph.start)), 0}}}}; // by position
-	const auto add = [&all, &nodes](const Node& node)
-	{
-		NodesAt& there = nodes[node.position];
-		const Key key(node.slot, node.at.lineIndex, node.at.hyphens, node.fitness, node.at.lineState, IndentKey(node.at));
-		const NodesAt::const_iterator found = there.find(key);
-		if (found == there.end())
+		// Each node keeps the slot its line went in and the node before it.
+		struct Node
 		{
-			there[key] = static_cast<int>(all.size());
-			all.push_back(node);
-		}
-		else if (node.demerits < all[found->second].demerits)
+			int position;
+			int slot;
+			int fitness;
+			double demerits;
+			int previous;
+			int lineSlot;
+			PtsLineStart at;
+			/** The span its line went in. */
+			PtsSpan lineSpan;
+			/** Its line's cost. */
+			double lineCost;
+		};
+		// Slot first, so a node's empty slot comes after it. A node's hyphens are
+		// the hyphenated lines in a row it ends.
+		typedef std::tuple<int, int, int, int, PtsState, double> Key;
+		typedef std::map<Key, int> NodesAt;
+		std::vector<Node> all = {Node{0, 0, 1, 0.0, -1, -1, paragraph.start, PtsSpan(), 0.0}};
+		std::map<int, NodesAt> nodes = {
+			{0, NodesAt{{Key(0, paragraph.start.lineIndex, paragraph.start.hyphens, 1, paragraph.start.lineState, IndentKey(paragraph.start)), 0}}}}; // by position
+		const auto add = [&all, &nodes](const Node& node)
 		{
-			all[found->second] = node; // not yet visited: its key is still ahead
-		}
-	};
-
-	// Nodes in the same slot at the same position, as the same line with the
-	// same line state, and both under the hyphen limit or both at it, get the
-	// same lines.
-	std::map<std::tuple<int, int, int, bool, PtsState, double>, std::vector<TentativeLine>> shared;
-	// And if no hook reads a line's index or baseline, nodes at the same
-	// position in other slots and as other lines get the same evaluations of
-	// them where their span and line state are the same (plan-performance.md,
-	// section 1). Kept for one position at a time.
-	SharedLines sharedLines;
-
-	// A line leads to a later position, and a slot left empty to a greater
-	// slot at the same position, so visiting both in order sees each node
-	// after every node that leads to it.
-	for (std::map<int, NodesAt>::iterator at = nodes.begin(); at != nodes.end() && at->first < paragraph.count; ++at)
-	{
-		const int position = at->first;
-		NodesAt& here = at->second;
-		// The best kMaxNodes, within kPruneMargin of the best. A node in a
-		// slot left empty here has its parent's demerits and doesn't count.
-		std::vector<double> ranked;
-		for (const NodesAt::value_type& entry : here)
-		{
-			ranked.push_back(all[entry.second].demerits);
-		}
-		std::sort(ranked.begin(), ranked.end());
-		const double best = ranked.empty() ? kPtsInfinity : ranked.front();
-		const double worst = std::min(best + kPruneMargin, ranked.size() > kMaxNodes ? ranked[kMaxNodes - 1] : kPtsInfinity);
-		size_t kept = 0;
-		for (NodesAt::iterator n = here.begin(); n != here.end(); ++n)
-		{
-			const int index = n->second;
-			const Node node = all[index];
-			const bool skipped = node.previous >= 0 && all[node.previous].position == position;
-			if (node.demerits > worst || (!skipped && kept++ >= kMaxNodes))
+			NodesAt& there = nodes[node.position];
+			const Key key(node.slot, node.at.lineIndex, node.at.hyphens, node.fitness, node.at.lineState, IndentKey(node.at));
+			const NodesAt::const_iterator found = there.find(key);
+			if (found == there.end())
 			{
-				continue;
+				there[key] = static_cast<int>(all.size());
+				all.push_back(node);
 			}
-			const bool blocked = paragraph.hyphenLimit > 0 && node.at.hyphens >= paragraph.hyphenLimit;
-			const std::tuple<int, int, int, bool, PtsState, double> key(position, node.slot, node.at.lineIndex, blocked, node.at.lineState,
-																		IndentKey(node.at));
-			if (shared.find(key) == shared.end())
+			else if (node.demerits < all[found->second].demerits)
 			{
-				shared[key] = LinesFrom(paragraph, position, node.slot, node.at, paragraph.sharesAcrossLines ? &sharedLines : nullptr);
+				all[found->second] = node; // not yet visited: its key is still ahead
 			}
-			for (const TentativeLine& line : shared[key])
+		};
+
+		// Nodes in the same slot at the same position, as the same line with the
+		// same line state, and both under the hyphen limit or both at it, get the
+		// same lines.
+		std::map<std::tuple<int, int, int, bool, PtsState, double>, std::vector<TentativeLine>> shared;
+		// And if no hook reads a line's index or baseline, nodes at the same
+		// position in other slots and as other lines get the same evaluations of
+		// them where their span and line state are the same (plan-performance.md,
+		// section 1). Kept for one position at a time.
+		SharedLines sharedLines;
+
+		// A line leads to a later position, and a slot left empty to a greater
+		// slot at the same position, so visiting both in order sees each node
+		// after every node that leads to it.
+		for (std::map<int, NodesAt>::iterator at = nodes.begin(); at != nodes.end() && at->first < paragraph.count; ++at)
+		{
+			const int position = at->first;
+			NodesAt& here = at->second;
+			// The best kMaxNodes, within kPruneMargin of the best. A node in a
+			// slot left empty here has its parent's demerits and doesn't count.
+			std::vector<double> ranked;
+			for (const NodesAt::value_type& entry : here)
 			{
-				if (line.skip)
+				ranked.push_back(all[entry.second].demerits);
+			}
+			std::sort(ranked.begin(), ranked.end());
+			const double best = ranked.empty() ? kPtsInfinity : ranked.front();
+			const double worst = std::min(best + kPruneMargin, ranked.size() > kMaxNodes ? ranked[kMaxNodes - 1] : kPtsInfinity);
+			size_t kept = 0;
+			for (NodesAt::iterator n = here.begin(); n != here.end(); ++n)
+			{
+				const int index = n->second;
+				const Node node = all[index];
+				const bool skipped = node.previous >= 0 && all[node.previous].position == position;
+				if (node.demerits > worst || (!skipped && kept++ >= kMaxNodes))
 				{
-					// The same break, in the next slot: added to here, ahead of n.
-					const int skipped = paragraph.skip ? paragraph.skip(node.slot, position) : node.slot + 1;
-					if (skipped > node.slot)
-					{
-						add(Node{position, skipped, node.fitness, node.demerits, index, node.slot, node.at, line.span});
-					}
 					continue;
 				}
-				double demerits = (kLinePenalty + line.cost) * (kLinePenalty + line.cost) +
-								  (line.penalty < 0 ? -1 : 1) * line.penalty * line.penalty * (line.zoned ? 2 : 1);
-				if (line.hyphen && node.at.hyphens > 0)
+				const bool blocked = paragraph.hyphenLimit > 0 && node.at.hyphens >= paragraph.hyphenLimit;
+				const std::tuple<int, int, int, bool, PtsState, double> key(position, node.slot, node.at.lineIndex, blocked, node.at.lineState,
+																			IndentKey(node.at));
+				if (shared.find(key) == shared.end())
 				{
-					demerits += kDoubleHyphenDemerits;
+					shared[key] = LinesFrom(paragraph, position, node.slot, node.at, paragraph.sharesAcrossLines ? &sharedLines : nullptr);
 				}
-				if (line.end == paragraph.count && node.at.hyphens > 0)
+				for (const TentativeLine& line : shared[key])
 				{
-					demerits += kFinalHyphenDemerits;
+					if (line.skip)
+					{
+						// The same break, in the next slot: added to here, ahead of n.
+						const int skipped = paragraph.skip ? paragraph.skip(node.slot, position) : node.slot + 1;
+						if (skipped > node.slot)
+						{
+							add(Node{position, skipped, node.fitness, node.demerits, index, node.slot, node.at, line.span, 0.0});
+						}
+						continue;
+					}
+					double demerits = (kLinePenalty + line.cost) * (kLinePenalty + line.cost) +
+									  (line.penalty < 0 ? -1 : 1) * line.penalty * line.penalty * (line.zoned ? 2 : 1);
+					if (line.hyphen && node.at.hyphens > 0)
+					{
+						demerits += kDoubleHyphenDemerits;
+					}
+					if (line.end == paragraph.count && node.at.hyphens > 0)
+					{
+						demerits += kFinalHyphenDemerits;
+					}
+					if (std::abs(line.fitness - node.fitness) > 1)
+					{
+						demerits += kAdjacentDemerits;
+					}
+					PtsLineStart at;
+					at.lineIndex = node.at.lineIndex + 1;
+					at.lineState = line.lineState;
+					at.hyphens = line.hyphen ? node.at.hyphens + 1 : 0;
+					at.indented = line.indented || node.at.indented;
+					at.indent = line.indented ? line.indent : node.at.indent;
+					add(Node{line.end, paragraph.next(line.slot, line.end), line.fitness,
+							 node.demerits + demerits, index, line.slot, at, line.span, line.cost});
 				}
-				if (std::abs(line.fitness - node.fitness) > 1)
-				{
-					demerits += kAdjacentDemerits;
-				}
-				PtsLineStart at;
-				at.lineIndex = node.at.lineIndex + 1;
-				at.lineState = line.lineState;
-				at.hyphens = line.hyphen ? node.at.hyphens + 1 : 0;
-				at.indented = line.indented || node.at.indented;
-				at.indent = line.indented ? line.indent : node.at.indent;
-				add(Node{line.end, paragraph.next(line.slot, line.end), line.fitness,
-						 node.demerits + demerits, index, line.slot, at, line.span});
 			}
+			// The lines from this position are done with; keep memory bounded.
+			sharedLines.clear();
+			shared.erase(shared.begin(), shared.lower_bound(std::make_tuple(position + 1, std::numeric_limits<int>::min(),
+																			  std::numeric_limits<int>::min(), false, PtsState(),
+																			  -kPtsInfinity)));
 		}
-		// The lines from this position are done with; keep memory bounded.
-		sharedLines.clear();
-		shared.erase(shared.begin(), shared.lower_bound(std::make_tuple(position + 1, std::numeric_limits<int>::min(),
-																		  std::numeric_limits<int>::min(), false, PtsState(),
-																		  -kPtsInfinity)));
-	}
 
-	int best = -1;
-	const std::map<int, NodesAt>::const_iterator end = nodes.find(paragraph.count);
-	if (end != nodes.end())
-	{
-		for (const NodesAt::value_type& entry : end->second)
+		int best = -1;
+		const std::map<int, NodesAt>::const_iterator end = nodes.find(paragraph.count);
+		if (end != nodes.end())
 		{
-			if (best < 0 || all[entry.second].demerits < all[best].demerits)
+			for (const NodesAt::value_type& entry : end->second)
 			{
-				best = entry.second;
+				if (best < 0 || all[entry.second].demerits < all[best].demerits)
+				{
+					best = entry.second;
+				}
 			}
 		}
-	}
-	std::vector<PtsBreak> breaks;
-	for (int n = best; n >= 0 && all[n].previous >= 0; n = all[n].previous)
-	{
-		if (all[n].position != all[all[n].previous].position) // else the slot was left empty
+		std::vector<PtsBreak> breaks;
+		bestDemerits = best >= 0 ? all[best].demerits : kPtsInfinity;
+		loosest = 0.0;
+		crossesParcels = false;
+		for (int n = best; n >= 0 && all[n].previous >= 0; n = all[n].previous)
 		{
-			breaks.push_back(PtsBreak{all[n].lineSlot, all[n].position, all[n].lineSpan});
+			if (all[n].position != all[all[n].previous].position) // else the slot was left empty
+			{
+				breaks.push_back(PtsBreak{all[n].lineSlot, all[n].position, all[n].lineSpan});
+				loosest = std::max(loosest, all[n].lineCost);
+				crossesParcels = crossesParcels || (paragraph.endsParcel && paragraph.endsParcel(all[n].lineSlot, all[n].position));
+			}
+		}
+		std::reverse(breaks.begin(), breaks.end());
+		return breaks;
+	}
+}
+
+std::vector<PtsBreak> PtsBreakParagraph(const PtsParagraph& paragraph)
+{
+	double demerits = 0.0;
+	double loosest = 0.0;
+	bool crossesParcels = false;
+	std::vector<PtsBreak> breaks = BreakParagraph(paragraph, demerits, loosest, crossesParcels);
+	if (crossesParcels && loosest > paragraph.tolerance)
+	{
+		// A parcel's last line can't take a hyphen, and a line stretched past
+		// the tolerance, there or where the lines were moved to spare it: any
+		// line may be as loose, so the paragraph's are loose more evenly, as
+		// Adobe's Paragraph Composer sets them (plan-parity.md 3.7). Not for
+		// a paragraph in one parcel, which is set as the demo sets it.
+		PtsParagraph loose = paragraph;
+		loose.tolerance = loosest;
+		double looseDemerits = 0.0;
+		std::vector<PtsBreak> looser = BreakParagraph(loose, looseDemerits, loosest, crossesParcels);
+		if (looseDemerits < demerits)
+		{
+			breaks.swap(looser);
 		}
 	}
-	std::reverse(breaks.begin(), breaks.end());
 	return breaks;
 }
 

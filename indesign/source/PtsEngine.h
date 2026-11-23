@@ -745,6 +745,13 @@ struct PtsParagraph
 		doesn't fit, or every line from its start stretches past the
 		tolerance (engine.js's inside breaks). None are if null. */
 	std::function<bool(int end)> isInside;
+	/** Whether the line ending at end in slot is the last of its parcel (a
+		column or a frame), the next line going in another or overset: with
+		Hyphenate Across Column off, such a line never ends at a hyphen, as in
+		Adobe's composers (plan-parity.md 3.7, probe H1). Asked per node, for
+		the slot the line is tried in, not in the evaluation, which nodes in
+		other slots share. None is if null. */
+	std::function<bool(int slot, int end)> endsParcel;
 	/** Hyphenated lines in a row at most; 0 for no limit. */
 	int hyphenLimit = 0;
 	/** The Hyphenation Zone, in points (PtsInHyphenationZone); 0 for none. */

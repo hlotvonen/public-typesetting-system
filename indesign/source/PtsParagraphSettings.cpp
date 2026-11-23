@@ -1281,6 +1281,7 @@ bool16 PtsGetParagraphStack(IComposeScanner* composeScanner, TextIndex index, Te
 		hyphenation.limit = hyphenationStyle->GetLadderLimit();
 		hyphenation.capitalized = hyphenationStyle->HyphenateCapitalized();
 		hyphenation.notLastWord = hyphenationStyle->PreventLastWordHyphen();
+		hyphenation.notAcrossParcels = hyphenationStyle->GetPreventCrossFrameHyphen();
 		const double factor = hyphenationStyle->GetHyphenationPenaltyFactor();
 		// The slider's weight over 5, as engine.js's hyphenFactor: 0 to 2.
 		hyphenation.factor = std::isfinite(factor) ? std::sqrt(std::min(std::max(factor, 0.0), 4.0)) : 1.0;

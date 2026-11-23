@@ -461,10 +461,14 @@ namespace
 		@param baseline IN the row's, the wax line's composition y.
 		@param lineEnded OUT kTrue if the line ends in this tile: at a line end
 			or the paragraph's end.
+		@param endsParcel IN kTrue if the line is its parcel's last, the next
+			going in another column or frame or overset, with Hyphenate Across
+			Column off: it never ends at a hyphen (plan-parity.md 3.7, probe H1).
 		@return the index after the last item set in the tile; from if nothing fits.
 	*/
 	int32 ChooseBreak(const PtsText& text, int32 from, Tile& tile, TextIndex paragraphEnd,
-					  const PtsParagraphSettings& settings, PtsLineStart& at, double baseline, bool16* lineEnded)
+					  const PtsParagraphSettings& settings, PtsLineStart& at, double baseline, bool16* lineEnded,
+					  bool16 endsParcel = kFalse)
 	{
 		const PtsSpan span = PtsTileSpan(text, from, tile.x, tile.width, settings, at);
 		const PMReal width = span.x1 - span.x0;
@@ -493,7 +497,7 @@ namespace
 			ends.push_back(count);
 		}
 		const int limit = settings.hyphenation.limit;
-		if (limit <= 0 || at.hyphens < limit)
+		if ((limit <= 0 || at.hyphens < limit) && !endsParcel)
 		{
 			// Up to a line end, if the line has one; in the last word read too.
 			const int32 before = endsLine ? ends.back() : count;
@@ -947,6 +951,18 @@ bool16 PtsLineBreaker::Recompose(IParagraphComposer::RecomposeHelper* helper)
 				break;
 			}
 			const bool16 overset = !parcelKey.IsValid();
+			// Hyphenate Across Column off: whether the row below, as tall as
+			// this one, is in another parcel, or overset, or there is none,
+			// which makes the row's last tile its parcel's last line
+			// (plan-parity.md 3.7, probe H1).
+			bool16 rowEndsParcel = kFalse;
+			if (!overset && start.settings.hyphenation.enabled && start.settings.hyphenation.notAcrossParcels)
+			{
+				Row below;
+				rowEndsParcel = !GetRow(helper, metrics, start.indentLeftBody, start.indentRightBody, start.gridAlignmentBody,
+										start.start, parcelKey, row.bottom, topMetric, start.settings.style.rtl, below) ||
+								below.parcelKey != parcelKey;
+			}
 			int32 next = 0;
 			bool16 lineEnded = kFalse;
 			PtsLineStart at = first;
@@ -956,7 +972,8 @@ bool16 PtsLineBreaker::Recompose(IParagraphComposer::RecomposeHelper* helper)
 				if (!lineEnded)
 				{
 					tiles[i] = Indented(tiles[i], at, start.settings);
-					end = ChooseBreak(text, next, tiles[i], start.paragraphEnd, start.settings, at, ::ToDouble(row.bottom), &lineEnded);
+					end = ChooseBreak(text, next, tiles[i], start.paragraphEnd, start.settings, at, ::ToDouble(row.bottom), &lineEnded,
+									  rowEndsParcel && i + 1 == tiles.size());
 					if (end == next && overset)
 					{
 						// Overset text goes anywhere: break wherever it must.
@@ -1238,6 +1255,22 @@ bool16 PtsLineBreaker::RecomposeParagraph(IParagraphComposer::RecomposeHelper* h
 	};
 	// After a line end, the next line starts a row.
 	paragraph.next = [&](int slot, int end) { return after(slot, end, isLineEnd[end]); };
+	// Hyphenate Across Column off: a line whose next goes in another parcel
+	// (a column or a frame), or is overset, or has no row, ends its parcel,
+	// and never ends at a hyphen, as in Adobe's composers (plan-parity.md
+	// 3.7, probe H1).
+	if (settings.hyphenation.enabled && settings.hyphenation.notAcrossParcels)
+	{
+		paragraph.endsParcel = [&](int slot, int end)
+		{
+			if (!hasSlot(slot) || end >= count || !rowOf(slot).row.parcelKey.IsValid())
+			{
+				return false;
+			}
+			const int next = after(slot, end, isLineEnd[end]); // may ask for rows, so rowOf again after it
+			return !hasSlot(next) || rowOf(next).row.parcelKey != rowOf(slot).row.parcelKey;
+		};
+	}
 	paragraph.skip = [&](int slot, int from) { return after(slot, from, false); };
 	paragraph.maySkip = [&](int slot)
 	{

@@ -5,6 +5,7 @@
 //
 //========================================================================================
 
+#include <array>
 #include <map>
 
 #include "PtsEngine.h"
@@ -1546,6 +1547,240 @@ int main()
 		};
 		Ok(breaks(0) == std::vector<int>({8, 16, 24, 32, 40}), "a hyphen at every point");
 		Ok(breaks(2) == std::vector<int>({8, 16, 40}), "two hyphens in a row, then none");
+	});
+
+	Test("the paragraph composer: a parcel's last line never ends at a hyphen, in that slot only", []
+	{
+		// Twelve units, lines of one to three, costing 100, 30 and 0; ends at
+		// multiples of three are hyphens, with a penalty of 10, so the best
+		// lines with no parcel's end end at a hyphen in slots 0 to 2. A parcel
+		// ends after the line in slot `last`. Lines are shared across slots, so
+		// the same line is evaluated once for nodes in a parcel's last slot
+		// and in others.
+		const int count = 12;
+		const double kCost[] = {0.0, 100.0, 30.0, 0.0};
+		const auto isHyphen = [](int end) { return end < count && end % 3 == 0; };
+		const auto paragraphFor = [&](int last)
+		{
+			PtsParagraph paragraph;
+			paragraph.count = count;
+			paragraph.ends = [](int from)
+			{
+				std::vector<int> ends;
+				for (int k = from + 1; k <= count; k++)
+				{
+					ends.push_back(k);
+				}
+				return ends;
+			};
+			paragraph.naturalWidth = [](int from, int end) { return 10.0 * (end - from); };
+			paragraph.span = [](int from, int slot, const PtsLineStart& at) { return Span(0, 30); };
+			paragraph.evaluate = [&kCost, isHyphen](int from, int end, int slot, const PtsSpan& span, const PtsLineStart& at)
+			{
+				PtsEvaluation evaluation;
+				evaluation.fits = end - from <= 3;
+				evaluation.solution.feasible = evaluation.fits;
+				evaluation.solution.cost.total = evaluation.fits ? kCost[end - from] : 1e9;
+				evaluation.penalty = isHyphen(end) ? 10.0 : 0.0;
+				return evaluation;
+			};
+			paragraph.next = [](int slot, int end) { return slot + 1; };
+			paragraph.maySkip = [](int slot) { return false; };
+			paragraph.overflow = [](int from, const PtsSpan& span) { return from + 1; };
+			paragraph.isHyphen = isHyphen;
+			paragraph.sharesAcrossLines = true;
+			if (last >= 0)
+			{
+				paragraph.endsParcel = [last](int slot, int end) { return slot == last; };
+			}
+			return paragraph;
+		};
+		// Demerits as the composer counts them.
+		const auto demerits = [&](const std::vector<int>& ends)
+		{
+			double total = 0.0;
+			bool hyphenBefore = false;
+			int from = 0;
+			for (int end : ends)
+			{
+				const bool hyphen = isHyphen(end);
+				const double p = hyphen ? 10.0 : 0.0;
+				total += (10 + kCost[end - from]) * (10 + kCost[end - from]) + p * p + (hyphen && hyphenBefore ? 1250 : 0);
+				hyphenBefore = hyphen;
+				from = end;
+			}
+			return total;
+		};
+		// The least, over every way to break the paragraph with no hyphen in slot last.
+		const auto best = [&](int last)
+		{
+			double least = kPtsInfinity;
+			std::function<void(int, std::vector<int>&)> search = [&](int from, std::vector<int>& ends)
+			{
+				if (from == count)
+				{
+					least = std::min(least, demerits(ends));
+					return;
+				}
+				for (int end = from + 1; end <= std::min(from + 3, count); end++)
+				{
+					if (static_cast<int>(ends.size()) == last && isHyphen(end))
+					{
+						continue;
+					}
+					ends.push_back(end);
+					search(end, ends);
+					ends.pop_back();
+				}
+			};
+			std::vector<int> ends;
+			search(0, ends);
+			return least;
+		};
+		const auto endsOf = [](const std::vector<PtsBreak>& breaks)
+		{
+			std::vector<int> ends;
+			for (const PtsBreak& line : breaks)
+			{
+				ends.push_back(line.end);
+			}
+			return ends;
+		};
+		Ok(endsOf(PtsBreakParagraph(paragraphFor(-1))) == std::vector<int>({3, 6, 9, 12}), "no parcel's end: a hyphen in each of slots 0 to 2");
+		for (int last = 0; last < 4; last++)
+		{
+			const std::vector<int> ends = endsOf(PtsBreakParagraph(paragraphFor(last)));
+			const std::string what = "a parcel ending after slot " + std::to_string(last);
+			Ok(last >= static_cast<int>(ends.size()) || !isHyphen(ends[last]), what + ": no hyphen ends it");
+			Near(demerits(ends), best(last), what + ": the least demerits without one");
+		}
+	});
+
+	Test("the paragraph composer: with a parcel's end, lines past the tolerance where that spares the paragraph", []
+	{
+		// Units 1 wide in a span of 10; a line short by s costs 100(s/2)³, so
+		// past the tolerance (200) when short by 3 or more, and the last line
+		// nothing. Words are 7 units, so every end that isn't a multiple of 7
+		// is a hyphen, with a penalty of 50. A parcel ends after the line in
+		// slot `last`, which then can't end inside a word: its line, or those
+		// before it, are short. The tolerance first keeps the lines before it
+		// within it; once the paragraph has a loose line, any line may be as
+		// loose, for the least demerits over every way to break it.
+		const int count = 37;
+		const auto isHyphen = [](int end) { return end < count && end % 7 != 0; };
+		const auto costOf = [](int from, int end)
+		{
+			const double s = 10.0 - (end - from);
+			return end == count ? 0.0 : 100.0 * (s / 2) * (s / 2) * (s / 2);
+		};
+		const auto paragraphFor = [&](int last)
+		{
+			PtsParagraph paragraph;
+			paragraph.count = count;
+			paragraph.ends = [](int from)
+			{
+				std::vector<int> ends;
+				for (int k = from + 1; k <= count; k++)
+				{
+					ends.push_back(k);
+				}
+				return ends;
+			};
+			paragraph.naturalWidth = [](int from, int end) { return static_cast<double>(end - from); };
+			paragraph.span = [](int from, int slot, const PtsLineStart& at) { return Span(0, 10); };
+			paragraph.evaluate = [isHyphen, costOf](int from, int end, int slot, const PtsSpan& span, const PtsLineStart& at)
+			{
+				PtsEvaluation evaluation;
+				evaluation.fits = end - from <= 10;
+				evaluation.solution.feasible = evaluation.fits;
+				evaluation.solution.cost.total = evaluation.fits ? costOf(from, end) : 1e9;
+				evaluation.solution.cost.glue = evaluation.solution.cost.total;
+				evaluation.penalty = isHyphen(end) ? 50.0 : 0.0;
+				return evaluation;
+			};
+			paragraph.next = [](int slot, int end) { return slot + 1; };
+			paragraph.maySkip = [](int slot) { return false; };
+			paragraph.overflow = [](int from, const PtsSpan& span) { return from + 1; };
+			paragraph.isHyphen = isHyphen;
+			paragraph.sharesAcrossLines = true;
+			if (last >= 0)
+			{
+				paragraph.endsParcel = [last](int slot, int end) { return slot == last && end < count; };
+			}
+			return paragraph;
+		};
+		const auto demerits = [&](const std::vector<int>& ends)
+		{
+			double total = 0.0;
+			bool hyphenBefore = false;
+			int from = 0;
+			for (int end : ends)
+			{
+				const bool hyphen = isHyphen(end);
+				const double p = hyphen ? 50.0 : 0.0;
+				total += (10 + costOf(from, end)) * (10 + costOf(from, end)) + p * p + (hyphen && hyphenBefore ? 1250 : 0);
+				hyphenBefore = hyphen;
+				from = end;
+			}
+			return total;
+		};
+		// The least, over every way to break the paragraph with no hyphen in
+		// slot last: by position, lines before it, and whether the last of
+		// them ended at a hyphen.
+		const auto best = [&](int last)
+		{
+			std::vector<std::vector<std::array<double, 2>>> least(
+				count + 1, std::vector<std::array<double, 2>>(count + 1, {kPtsInfinity, kPtsInfinity}));
+			least[0][0][0] = 0.0;
+			for (int from = 0; from < count; from++)
+			{
+				for (int lines = 0; lines < count; lines++)
+				{
+					for (int before = 0; before < 2; before++)
+					{
+						if (least[from][lines][before] >= kPtsInfinity)
+						{
+							continue;
+						}
+						for (int end = from + 1; end <= std::min(from + 10, count); end++)
+						{
+							const bool hyphen = isHyphen(end);
+							if (lines == last && hyphen)
+							{
+								continue;
+							}
+							const double c = costOf(from, end);
+							const double d = (10 + c) * (10 + c) + (hyphen ? 2500.0 : 0.0) + (hyphen && before ? 1250.0 : 0.0);
+							double& there = least[end][lines + 1][hyphen ? 1 : 0];
+							there = std::min(there, least[from][lines][before] + d);
+						}
+					}
+				}
+			}
+			double total = kPtsInfinity;
+			for (int lines = 0; lines <= count; lines++)
+			{
+				total = std::min({total, least[count][lines][0], least[count][lines][1]});
+			}
+			return total;
+		};
+		const auto endsOf = [](const std::vector<PtsBreak>& breaks)
+		{
+			std::vector<int> ends;
+			for (const PtsBreak& line : breaks)
+			{
+				ends.push_back(line.end);
+			}
+			return ends;
+		};
+		Ok(endsOf(PtsBreakParagraph(paragraphFor(-1))) == std::vector<int>({9, 18, 28, 37}), "no parcel's end: lines within the tolerance");
+		for (int last = 0; last < 3; last++)
+		{
+			const std::vector<int> ends = endsOf(PtsBreakParagraph(paragraphFor(last)));
+			const std::string what = "a parcel ending after slot " + std::to_string(last);
+			Ok(last >= static_cast<int>(ends.size()) || !isHyphen(ends[last]), what + ": no hyphen ends it");
+			Near(demerits(ends), best(last), what + ": the least demerits");
+		}
 	});
 
 	Test("the paragraph composer: lines in consecutive slots, from the first", []

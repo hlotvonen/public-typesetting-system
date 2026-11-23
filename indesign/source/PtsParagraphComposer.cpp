@@ -537,11 +537,12 @@ namespace
 		InterfacePtr<IHyphenationStyle> hyphenation(style, UseDefaultIID());
 		if (hyphenation != nil)
 		{
-			Append(out, ", hyphenation method %d, words %d+, %d before, %d after, limit %d, zone %.2f, factor %.4f, capitalized %d, last word %d",
+			Append(out, ", hyphenation method %d, words %d+, %d before, %d after, limit %d, zone %.2f, factor %.4f, capitalized %d, last word %d, "
+				   "across column %d",
 				   static_cast<int>(hyphenation->GetHyphenationMethod()), hyphenation->ShortestWord(), hyphenation->MinCharsBefore(),
 				   hyphenation->MinCharsAfter(), hyphenation->GetLadderLimit(), ::ToDouble(hyphenation->HyphenationZone()),
 				   hyphenation->GetHyphenationPenaltyFactor(), hyphenation->HyphenateCapitalized(),
-				   !hyphenation->PreventLastWordHyphen());
+				   !hyphenation->PreventLastWordHyphen(), !hyphenation->GetPreventCrossFrameHyphen());
 		}
 		InterfacePtr<ICompositionStyle> composition(style, UseDefaultIID());
 		if (composition != nil)
