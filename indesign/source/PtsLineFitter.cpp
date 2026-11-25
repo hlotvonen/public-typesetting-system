@@ -232,10 +232,41 @@ namespace
 		return solution.xs[0];
 	}
 
+	/** A leader's glyphs across a tab from start to end, in the tab's run,
+		repeated where they fit whole, on a grid from origin so leaders on
+		lines one under another line up: each glyph and its x, left to right. */
+	std::vector<std::pair<Text::GlyphID, double>> LeaderGlyphs(const PtsRun& run, const std::u32string& leader, double start,
+															   double end, double origin)
+	{
+		std::vector<std::pair<Text::GlyphID, double>> glyphs;
+		std::vector<std::pair<Text::GlyphID, double>> unit;
+		double unitWidth = 0.0;
+		for (char32_t c : leader)
+		{
+			const Text::GlyphID glyph = run.GetFontInstance()->GetGlyphID(UTF32TextChar(c));
+			unit.emplace_back(glyph, unitWidth);
+			unitWidth += ::ToDouble(run.GetGlyphWidth(glyph));
+		}
+		if (!(unitWidth > 0.0))
+		{
+			return glyphs;
+		}
+		const int kMaxLeaderGlyphs = 4000;
+		for (double at = origin + std::ceil((start - origin) / unitWidth - 1e-9) * unitWidth;
+			 at + unitWidth <= end + 1e-6 && static_cast<int>(glyphs.size()) < kMaxLeaderGlyphs; at += unitWidth)
+		{
+			for (const std::pair<Text::GlyphID, double>& glyph : unit)
+			{
+				glyphs.emplace_back(glyph.first, at + glyph.second);
+			}
+		}
+		return glyphs;
+	}
+
 	/** Gives each tab whose stop has a leader (PtsSolverLine::leaders) its
-		leader's glyphs, in the tab's run, repeated across it where they fit
-		whole, on a grid from the tabs' origin so leaders on lines one under
-		another line up. After PlaceItems: a tab's width is where the line put it.
+		leader's glyphs (LeaderGlyphs), on a grid from the tabs' origin, the
+		frame's edge. After PlaceItems: a tab's width is where the line put
+		it. A line placed visually has them from PlaceVisually instead.
 		@param leadCount IN how many glyphs the line's lead has. */
 	void SetLeaders(PtsText& text, const PtsEvaluation& evaluation, const PtsParagraphSettings& settings, int32 leadCount)
 	{
@@ -248,30 +279,11 @@ namespace
 				continue;
 			}
 			PtsItem& item = text.GetItem(i);
-			const PtsRun& run = text.GetRun(item.run);
-			std::vector<std::pair<Text::GlyphID, double>> unit;
-			double unitWidth = 0.0;
-			for (char32_t c : tab.second)
-			{
-				const Text::GlyphID glyph = run.GetFontInstance()->GetGlyphID(UTF32TextChar(c));
-				unit.emplace_back(glyph, unitWidth);
-				unitWidth += ::ToDouble(run.GetGlyphWidth(glyph));
-			}
-			if (!(unitWidth > 0.0))
-			{
-				continue;
-			}
 			const double start = xs[tab.first];
-			const double end = start + ::ToDouble(item.width);
-			const double origin = settings.tabs->origin;
-			const int kMaxLeaderGlyphs = 4000;
-			for (double at = origin + std::ceil((start - origin) / unitWidth - 1e-9) * unitWidth;
-				 at + unitWidth <= end + 1e-6 && static_cast<int>(item.leader.size()) < kMaxLeaderGlyphs; at += unitWidth)
+			for (const std::pair<Text::GlyphID, double>& glyph :
+				 LeaderGlyphs(text.GetRun(item.run), tab.second, start, start + ::ToDouble(item.width), settings.tabs->origin))
 			{
-				for (const std::pair<Text::GlyphID, double>& glyph : unit)
-				{
-					item.leader.emplace_back(glyph.first, at - start + glyph.second);
-				}
+				item.leader.emplace_back(glyph.first, glyph.second - start);
 			}
 		}
 	}
@@ -898,6 +910,23 @@ namespace
 			}
 			item.glyphs[item.glyphs.size() - textItem.glyphs.size() + widest].main = true;
 		}
+		// A tab's leader, after its own glyph, across where it's placed, on
+		// a grid from the frame's left edge, as a line's left to right is
+		// (SetLeaders): its tab ruler is from there in either direction.
+		for (const std::pair<int, std::u32string>& tab : line.leaders)
+		{
+			const int32 i = tab.first - leadCount;
+			if (i < 0 || i >= count || placedAt[i] < 0)
+			{
+				continue;
+			}
+			PlacedItem& item = placed[placedAt[i]];
+			for (const std::pair<Text::GlyphID, double>& glyph :
+				 LeaderGlyphs(text.GetRun(text.GetItem(i).run), tab.second, item.glyphX, item.glyphX + item.glyphWidth, settings.frame.x))
+			{
+				item.glyphs.push_back(PlacedGlyph{glyph.first, glyph.second, 0.0, 0.0});
+			}
+		}
 		// Words a kashida breaks the ligature of (unligate), set across where
 		// the word and its kashida are as if a tatweel were typed there
 		// (engine.js's unligateWord): the glyphs left of its place from the
@@ -1517,7 +1546,10 @@ bool16 PtsLineFitter::RebuildLineToFit(IParagraphComposer::RebuildHelper* helper
 			waxCollection->SetWaxLine(waxLine);
 		}
 
-		const PtsTextServices services = PtsServicesOf(helper);
+		PtsTextServices services = PtsServicesOf(helper);
+		// Towards and Away from Spine: flush to a side by the wax line's own
+		// page, though its paragraph started on another.
+		services.spineSide = [helper]() { return PtsSpineSideOf(helper->GetDataBase(), helper->GetParcelFrameUID()); };
 
 		const bool16 testGaps = PtsLogFlag(kTestGapsFlag);
 		const bool16 testRuns = PtsLogFlag(kTestRunsFlag);

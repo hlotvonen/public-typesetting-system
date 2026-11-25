@@ -716,7 +716,15 @@ namespace
 		start.gridAlignmentBody = GetGridAlignment(drawingStyle, kFalse);
 		start.parcelKey = helper->GetStartingParcelKey();
 		start.yPosition = helper->GetStartingYPosition();
-		const PtsTextServices services = PtsServicesOf(helper);
+		PtsTextServices services = PtsServicesOf(helper);
+		// The page's side of the spine, of the parcel the paragraph starts
+		// in: Towards and Away from Spine only move lines, which the line
+		// fitter places by their own parcels' pages.
+		const ParcelKey parcelKey = start.parcelKey;
+		services.spineSide = [helper, parcelKey]()
+		{
+			return PtsSpineSideOf(helper->GetDataBase(), parcelKey.IsValid() ? helper->GetParcelFrameUID(parcelKey) : kInvalidUID);
+		};
 		const PtsFrame frame = start.parcelKey.IsValid() ? PtsFrameOf(helper->GetParcelContentBounds(start.parcelKey)) : PtsFrame();
 		if (!PtsGetParagraphSettings(start.composeScanner, services, start.start, helper->GetParagraphStart(),
 									 start.paragraphEnd, frame, start.settings))

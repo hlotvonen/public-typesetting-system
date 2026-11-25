@@ -28,9 +28,11 @@
 #include "IHyphenatedWord.h"
 #include "IHyphenationExceptions.h"
 #include "IHyphenationService.h"
+#include "IHierarchy.h"
 #include "IHyphenationStyle.h"
 #include "IJustificationStyle.h"
 #include "ILanguage.h"
+#include "ILayoutUtils.h"
 #include "ITextAttrWideString.h"
 #include "IKashidaAttr.h"
 #include "IMojikumiStyle.h"
@@ -39,11 +41,13 @@
 
 // General includes:
 #include "HyphenExceptions.h"
+#include "SpreadID.h"
 #include "StringUtils.h"
 #include "TabStop.h"
 #include "TextChar.h"
 #include "TextCharBuffer.h"
 #include "TextID.h"
+#include "Utils.h"
 #include "WideString.h"
 
 // Project includes:
@@ -218,8 +222,8 @@ namespace
 	}
 
 	/** The engine's alignment for InDesign's. Towards and away from the spine
-		are taken as left and right: which they are depends on the page, which
-		the composer isn't told. Auto, for warichu, is left.
+		are left and right until the page is known (PtsGetParagraphSettings).
+		Auto, for warichu, is left.
 	*/
 	PtsAlignment AlignmentOf(ICompositionStyle::TextAlignment alignment)
 	{
@@ -748,11 +752,35 @@ bool16 PtsGetParagraphSettings(IComposeScanner* composeScanner, const PtsTextSer
 	{
 		return kFalse;
 	}
+	if (settings.spine != kPtsNotSpine)
+	{
+		// Flush to the page's side the spine is on, or the other. A
+		// right-to-left paragraph's lines start at its right, as align 0.
+		const PtsSpineSide side = services.spineSide ? services.spineSide() : kPtsSpineLeft;
+		const bool right = (settings.spine == kPtsTowardsSpine) == (side == kPtsSpineRight);
+		settings.stack = PtsAlignmentStack(right != static_cast<bool>(settings.style.rtl) ? kPtsAlignRight : kPtsAlignLeft);
+	}
 	settings.frame = frame;
 	if (settings.tabs != nullptr)
 	{
 		settings.tabs->origin = frame.x;
 		settings.tabs->indent = settings.style.indents.left;
+		if (settings.style.rtl)
+		{
+			// InDesign's tab ruler is from the frame's left edge in a
+			// right-to-left paragraph too, its stops' sides as they are on
+			// the page: in the mirrored frame (plan-scripts.md A.5), from the
+			// right edge, Left and Right swapped. The stops every interval
+			// after them stay from the start, the right; no ruler shows them.
+			std::vector<PtsTabStop>& stops = settings.tabs->stops;
+			for (PtsTabStop& stop : stops)
+			{
+				stop.position = frame.width - stop.position;
+				stop.align = stop.align == PtsTabStop::kLeft ? PtsTabStop::kRight
+					: stop.align == PtsTabStop::kRight ? PtsTabStop::kLeft : stop.align;
+			}
+			std::reverse(stops.begin(), stops.end());
+		}
 	}
 	PtsOpticalMargin(composeScanner, services, paragraphStart, settings);
 	if (PtsHasParagraphState(settings.stack))
@@ -1181,6 +1209,32 @@ std::vector<PtsModifierInfo> PtsModifierInfos()
 
 /*
 */
+PtsSpineSide PtsSpineSideOf(IDataBase* db, UID frame)
+{
+	if (db == nil)
+	{
+		return kPtsSpineLeft;
+	}
+	InterfacePtr<IHierarchy> hierarchy(db, frame, UseDefaultIID());
+	const UID page = hierarchy != nil ? Utils<ILayoutUtils>()->GetOwnerPageUID(hierarchy) : kInvalidUID;
+	if (page != kInvalidUID && db->GetClass(page) == kPageBoss)
+	{
+		switch (Utils<ILayoutUtils>()->GetPageType(UIDRef(db, page)))
+		{
+		case kLeftPage:
+			return kPtsSpineRight;
+		case kRightPage:
+			return kPtsSpineLeft;
+		default:
+			break;
+		}
+	}
+	return Utils<ILayoutUtils>()->GetDocumentPageBinding(UIDRef(db, db->GetRootUID())) == kRightToLeftBinding
+		? kPtsSpineRight : kPtsSpineLeft;
+}
+
+/*
+*/
 PtsFrame PtsFrameOf(const PMRect& bounds)
 {
 	PtsFrame frame;
@@ -1246,7 +1300,10 @@ bool16 PtsGetParagraphStack(IComposeScanner* composeScanner, TextIndex index, Te
 	InterfacePtr<ICompositionStyle> compositionStyle(drawingStyle, UseDefaultIID());
 	if (settings.stack.empty() && compositionStyle != nil)
 	{
-		settings.stack = PtsAlignmentStack(AlignmentOf(compositionStyle->GetParagraphAlignment()));
+		const ICompositionStyle::TextAlignment alignment = compositionStyle->GetParagraphAlignment();
+		settings.stack = PtsAlignmentStack(AlignmentOf(alignment));
+		settings.spine = alignment == ICompositionStyle::kTextAlignToBinding ? kPtsTowardsSpine
+			: alignment == ICompositionStyle::kTextAlignAwayBinding ? kPtsAwayFromSpine : kPtsNotSpine;
 	}
 	settings.tabs = TabsOf(compositionStyle);
 	InterfacePtr<IJustificationStyle> justificationStyle(drawingStyle, UseDefaultIID());

@@ -25,6 +25,24 @@ class IPairKernDict;
 class IHyphenationExceptions;
 class IHyphenationService;
 class ILanguage;
+class IDataBase;
+
+/** Which side of its page the spine is on: the side Align Towards Spine
+	sets lines flush to, Away from Spine the other (plan-parity.md 3.6). */
+enum PtsSpineSide
+{
+	/** A right-hand page's. */
+	kPtsSpineLeft,
+	/** A left-hand page's. */
+	kPtsSpineRight
+};
+
+/** @return the side of the spine for the page a frame is on (a parcel's,
+	GetParcelFrameUID): a left-hand page's is its right, a right-hand page's
+	its left. A single-sided page, or a frame on no page, is taken as a
+	right-hand page in a document bound on the left, a left-hand page in one
+	bound on the right. */
+PtsSpineSide PtsSpineSideOf(IDataBase* db, UID frame);
 
 /** What reading and breaking text needs from InDesign, which
 	RecomposeHelper and RebuildHelper both provide (PtsServicesOf).
@@ -46,6 +64,11 @@ struct PtsTextServices
 	/** How far each glyph hangs past the margins, for an optical margin
 		alignment method (GetEdgeAlignDict); not AddRef'd. */
 	std::function<IEdgeAlignDict*(ClassID method)> edgeAlign;
+	/** The side of the spine for the page of the parcel being composed or
+		rebuilt (PtsSpineSideOf); null if not known, taken as a right-hand
+		page's. Set by the composer and the line fitter, each for its
+		parcel, not by PtsServicesOf. */
+	std::function<PtsSpineSide()> spineSide;
 };
 
 /** The services of a RecomposeHelper or a RebuildHelper. */
@@ -99,9 +122,21 @@ struct PtsLeadGlyph
 };
 
 /** What the engine needs to know about a paragraph. */
+/** A paragraph's InDesign alignment, if it's one that depends on the page. */
+enum PtsSpineAlignment
+{
+	kPtsNotSpine,
+	kPtsTowardsSpine,
+	kPtsAwayFromSpine
+};
+
 struct PtsParagraphSettings
 {
 	PtsModifierStack stack;
+	/** Align Towards or Away from Spine, with no modifiers on: the stack is
+		then flush to one side or the other, by the page of the parcel it's
+		composed in (PtsTextServices::spineSide). */
+	PtsSpineAlignment spine = kPtsNotSpine;
 	/** The state the paragraphs before left it, ctx.state; empty unless a
 		modifier has ParagraphEnd. */
 	PtsState state;
@@ -217,8 +252,8 @@ struct PtsParagraphSettings
 /** Gets the settings of the paragraph at index: the modifiers on in its
 	PTS modifiers attribute (PtsModifiersAttr.cpp), its own or its style's,
 	and the word spacing from its Justification settings. With no modifiers
-	on, the modifiers for InDesign's alignment (PtsAlignmentStack).
-	Modifiers come from the
+	on, the modifiers for InDesign's alignment (PtsAlignmentStack); Towards
+	and Away from Spine by services.spineSide. Modifiers come from the
 	demo's modifier files in the plug-in's Resources/modifiers (PtsScriptHost);
 	if those can't be loaded, from the C++ ones (PtsFindModifier).
 	@param composeScanner IN the story's scanner.
