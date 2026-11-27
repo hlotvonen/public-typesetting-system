@@ -68,3 +68,16 @@ export function createHyphenator(patterns, exceptions = "", { leftmin = 2, right
     return points;
   };
 }
+
+// hyphenate(text, language) from hyphenators by language: each by its
+// language's primary subtag ("en" serves "en-GB"), and fallback for text
+// with no language. Text in a language with none isn't hyphenated, as
+// InDesign doesn't hyphenate text in [No Language] or one it has no
+// dictionary for.
+export function byLanguage(hyphenators, fallback = null) {
+  return (text, language) => {
+    if (!language) return fallback ? fallback(text) : [];
+    const hyphenate = hyphenators[String(language).toLowerCase().split(/[-_]/)[0]];
+    return hyphenate ? hyphenate(text) : [];
+  };
+}

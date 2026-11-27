@@ -3,7 +3,7 @@
 // filled from a Path2D made once per font, glyph and set of axis values.
 // One point is `scale` canvas pixels. Never calls the engine.
 
-import { pageSize, variationIds } from "./render.js";
+import { underlinesOf, underlineMarks, boldened, glyphTransform, linePaints, pageSize, tinted, variationIds } from "./render.js";
 
 const paths = new WeakMap(); // font → Map(glyph and axis values → Path2D or null)
 
@@ -18,9 +18,20 @@ function pathOf(font, gid, variations) {
   return cache.get(key);
 }
 
+const shapePaths = new Map(); // path data → Path2D
+
+function shapePathOf(d) {
+  if (!shapePaths.has(d)) {
+    if (shapePaths.size > 2000) shapePaths.clear();
+    shapePaths.set(d, new Path2D(d));
+  }
+  return shapePaths.get(d);
+}
+
 // Sizes the canvas to the page at `scale` pixels a point and draws the
-// lines' items on it. Returns the page's size in points.
-export function drawCanvas(canvas, result, frame, scale) {
+// lines' items on it, each character in its paint (options.paintOf, as
+// render.js's). Returns the page's size in points.
+export function drawCanvas(canvas, result, frame, scale, { paintOf } = {}) {
   const size = pageSize(result, frame);
   const width = Math.ceil(size.width * scale);
   const height = Math.ceil(size.height * scale);
@@ -32,13 +43,20 @@ export function drawCanvas(canvas, result, frame, scale) {
   ctx.fillStyle = "#000";
   ctx.strokeStyle = "#000";
 
-  const drawItem = (item, lineBaseline) => {
+  // A fill or stroke color at its tint, black by default.
+  const use = (color, tint) => {
+    const painted = tinted(color ?? "#000", tint);
+    ctx.globalAlpha = painted.opacity;
+    return painted.color;
+  };
+  const drawItem = (item, lineBaseline, paint) => {
     const baseline = lineBaseline - (item.baselineShift ?? 0);
     if (item.kind === "box") {
       // An anchored object: its frame, crossed, as InDesign draws an empty graphic frame.
       const [x0, y0] = [item.x, baseline - item.ascent];
       const [x1, y1] = [item.x + item.width, baseline + item.descent];
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      ctx.strokeStyle = "#000"; // a glyph's stroke may have changed it
       ctx.lineWidth = 0.5;
       ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
       ctx.lineWidth = 0.25;
@@ -53,21 +71,98 @@ export function drawCanvas(canvas, result, frame, scale) {
     if (item.kind === "rule") {
       // A bar: Devanagari's headline across a gap the line stretched.
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
-      ctx.fillRect(item.x, baseline - item.top, item.drawnWidth ?? item.width, item.top - item.bottom);
+      ctx.fillStyle = use(paint?.fill, paint?.tint);
+      if (paint?.fill !== "none") ctx.fillRect(item.x, baseline - item.top, item.drawnWidth ?? item.width, item.top - item.bottom);
+      ctx.globalAlpha = 1;
       return;
     }
     const path = pathOf(item.font, item.gid, item.variations);
     if (!path) return;
-    const unit = item.size / item.font.upem;
+    paint = boldened(paint, item);
+    const { scaleX, scaleY, skew, rotate, pivot, offsetX, offsetY } = glyphTransform(item, paint);
     // dx and dy: the shaper's offset from the pen, y up (marks on their base).
-    const x = item.x + (item.dx ?? 0);
-    const y = baseline - (item.dy ?? 0);
-    ctx.setTransform(scale * unit * (item.scaleX ?? 1), 0, 0, -scale * unit, scale * x, scale * y);
-    ctx.fill(path);
+    const x = item.x + (item.dx ?? 0) + offsetX;
+    const y = baseline - (item.dy ?? 0) - offsetY;
+    // Skewed about the baseline, the glyph's top to the right.
+    ctx.setTransform(scale, 0, 0, scale, scale * x, scale * y);
+    if (rotate !== 0) {
+      ctx.translate(pivot, 0);
+      ctx.rotate((-rotate * Math.PI) / 180);
+      ctx.translate(-pivot, 0);
+    }
+    if (skew !== 0) ctx.transform(1, 0, -Math.tan((skew * Math.PI) / 180), 1, 0, 0);
+    ctx.scale(scaleX, -scaleY);
+    if (paint?.fill !== "none") {
+      ctx.fillStyle = use(paint?.fill, paint?.tint);
+      ctx.fill(path);
+    }
+    if (paint?.stroke && paint.stroke !== "none") {
+      ctx.strokeStyle = use(paint.stroke, paint.strokeTint);
+      ctx.lineWidth = (paint.strokeWeight ?? 1) / scaleY;
+      ctx.stroke(path);
+    }
+    ctx.globalAlpha = 1;
+  };
+  // A decorate hook's shape (render.js's Decoration) on a line.
+  const drawShape = (shape, baseline) => {
+    let path = null;
+    let unit = 1; // points per unit where it's drawn, for the stroke
+    if (shape.kind === "rect") {
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      path = new Path2D();
+      const top = baseline - shape.y - shape.height;
+      if (shape.radius > 0 && path.roundRect) path.roundRect(shape.x, top, shape.width, shape.height, shape.radius);
+      else path.rect(shape.x, top, shape.width, shape.height);
+    } else if (shape.kind === "path" && shape.d) {
+      ctx.setTransform(scale, 0, 0, -scale, 0, scale * baseline);
+      path = shapePathOf(shape.d);
+    } else if (shape.kind === "glyph" && shape.font) {
+      path = pathOf(shape.font, shape.gid, shape.variations);
+      unit = shape.size / shape.font.upem;
+      ctx.setTransform(scale, 0, 0, scale, scale * shape.x, scale * (baseline - shape.y));
+      ctx.scale(unit * (shape.scaleX ?? 1), -unit);
+    }
+    if (!path) return;
+    ctx.globalAlpha = Math.min(Math.max(shape.opacity ?? 1, 0), 1);
+    if (shape.fill !== "none") {
+      ctx.fillStyle = shape.fill ?? "#000";
+      ctx.fill(path);
+    }
+    if (shape.stroke && shape.stroke !== "none") {
+      ctx.strokeStyle = shape.stroke;
+      ctx.lineWidth = (shape.strokeWidth ?? 1) / unit;
+      ctx.stroke(path);
+    }
+    ctx.globalAlpha = 1;
   };
   for (const line of result.lines) {
-    for (const item of line.items) drawItem(item, line.baseline);
+    const paints = linePaints(line, paintOf);
+    const shapes = line.decorations ?? [];
+    for (const shape of shapes) if (shape.layer === "under") drawShape(shape, line.baseline);
+    line.items.forEach((item, k) => drawItem(item, line.baseline, paints?.[k]));
+    for (const shape of shapes) if (shape.layer !== "under") drawShape(shape, line.baseline);
+    if (!paints) continue;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    for (const mark of underlinesOf(line, paints).flatMap(underlineMarks)) {
+      ctx.globalAlpha = mark.opacity;
+      if (mark.kind === "rect") {
+        ctx.fillStyle = mark.fill;
+        ctx.fillRect(mark.x, mark.y, mark.width, mark.height);
+        continue;
+      }
+      const path = new Path2D(mark.d);
+      if (mark.fill && mark.fill !== "none") {
+        ctx.fillStyle = mark.fill;
+        ctx.fill(path);
+      }
+      if (mark.stroke) {
+        ctx.strokeStyle = mark.stroke;
+        ctx.lineWidth = mark.strokeWidth;
+        ctx.stroke(path);
+      }
+    }
+    ctx.globalAlpha = 1;
   }
-  for (const item of result.items) drawItem(item, item.baseline);
+  for (const item of result.items) drawItem(item, item.baseline, null);
   return size;
 }

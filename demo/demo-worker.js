@@ -11,24 +11,29 @@
 //   modifiers { files, taken }: users' modifier files (modifier-files.js),
 //             loaded as the page loaded them
 //   compose   { paragraphs, style, frame, overlays, pixelRatio }: what to
-//             set. Only the latest is composed when several are waiting.
+//             set, each paragraph { text, objects, runs, paints }, paints
+//             [{ start, end, paint }] for render.js's paintOf. Only the
+//             latest is composed when several are waiting.
 //   svg       {}: answered with svg { markup }, the page last drawn as SVG
 // Messages out: ready {} once loaded (messages sent before then may be lost),
-// frame { size, overlays, times } after drawing on the canvas, page
-// { markup, times } without one, error { message }.
+// frame { size, overlays, caret, times } after drawing on the canvas, page
+// { markup, caret, times } without one, error { message }; caret is
+// caret.js's map of the lines, for selecting text on the page.
 
 import * as hb from "https://cdn.jsdelivr.net/npm/harfbuzzjs@1.6.3/dist/index.mjs";
 import bidiFactory from "https://cdn.jsdelivr.net/npm/bidi-js@1.0.3/dist/bidi.mjs";
 import * as linebreak from "https://cdn.jsdelivr.net/npm/@cto.af/linebreak@5.0.0/+esm";
 import { compose, createFrame } from "../src/engine.js";
 import { shaperOf } from "../src/shaper.js";
-import { createHyphenator } from "../src/hyphenator.js";
+import { byLanguage, createHyphenator } from "../src/hyphenator.js";
 import { bidiOf } from "../src/bidi.js";
 import { lineBreaksOf } from "../src/linebreak.js";
 import { render } from "../src/render.js";
 import { drawCanvas } from "../src/render-canvas.js";
 import { overlays } from "./overlays.js";
+import { caretMap } from "./caret.js";
 import modifiers from "../modifiers/index.js";
+import characterModifiers from "../modifiers/character.js";
 import { loadModifierFiles } from "../src/modifier-files.js";
 
 const { loadFont, shape } = shaperOf(hb);
@@ -44,7 +49,7 @@ const FALLBACKS = ["fonts/EBGaramond.ttf", "fonts/NotoNaskhArabic-wght.ttf", "fo
 // CSS pixels a point.
 const PX = 96 / 72;
 
-const registry = Object.fromEntries(modifiers.map((modifier) => [modifier.id, modifier]));
+const registry = Object.fromEntries([...modifiers, ...characterModifiers].map((modifier) => [modifier.id, modifier]));
 // Shaping and break candidates kept between composes (compose's options.cache).
 const cache = {};
 let canvas = null;
@@ -112,14 +117,15 @@ async function handle(message) {
     });
     for (const { modifier } of loaded) registry[modifier.id] = modifier;
   } else if (message.type === "svg") {
-    postMessage({ type: "svg", markup: last ? render(last.result, last.story, last.frame, last.overlays) : "" });
+    postMessage({ type: "svg", markup: last ? render(last.result, last.story, last.frame, last.overlays, { paintOf: last.paintOf }) : "" });
   }
 }
 
 function composeAndDraw({ paragraphs, style, frame: frameOptions, overlays: shown, pixelRatio }) {
   if (!font) return;
   const paragraphStyle = { ...style, font, fallbackFonts };
-  const story = { paragraphs: paragraphs.map(({ text, objects }) => ({ text, style: paragraphStyle, objects })) };
+  const story = { paragraphs: paragraphs.map(({ text, objects, runs }) => ({ text, style: paragraphStyle, objects, runs })) };
+  const paintOf = paintsOf(paragraphs);
   const { x, y, width, height, ...wrap } = frameOptions;
   const frame = createFrame(x, y, width, height, wrap);
   const t0 = performance.now();
@@ -133,16 +139,28 @@ function composeAndDraw({ paragraphs, style, frame: frameOptions, overlays: show
   }
   const t1 = performance.now();
   const overlayMarkup = overlays(result, story, frame, new Set(shown));
-  last = { result, story, frame, overlays: overlayMarkup };
+  last = { result, story, frame, overlays: overlayMarkup, paintOf };
   if (canvas) {
-    const size = drawCanvas(canvas, result, frame, PX * pixelRatio);
+    const size = drawCanvas(canvas, result, frame, PX * pixelRatio, { paintOf });
     const t2 = performance.now();
-    postMessage({ type: "frame", size, overlays: overlayMarkup, times: { compose: t1 - t0, draw: t2 - t1 } });
+    postMessage({ type: "frame", size, overlays: overlayMarkup, caret: caretMap(result, story), times: { compose: t1 - t0, draw: t2 - t1 } });
   } else {
-    const markup = render(result, story, frame, overlayMarkup);
+    const markup = render(result, story, frame, overlayMarkup, { paintOf });
     const t2 = performance.now();
-    postMessage({ type: "page", markup, times: { compose: t1 - t0, draw: t2 - t1 } });
+    postMessage({ type: "page", markup, caret: caretMap(result, story), times: { compose: t1 - t0, draw: t2 - t1 } });
   }
+}
+
+// render.js's paintOf for the paragraphs' paints: each character's, by its
+// paragraph and index; null where none is given, or none at all.
+function paintsOf(paragraphs) {
+  if (!paragraphs.some((paragraph) => paragraph.paints?.length)) return undefined;
+  const byChar = paragraphs.map(({ text, paints = [] }) => {
+    const chars = new Array(text.length).fill(null);
+    for (const { start, end, paint } of paints) chars.fill(paint, Math.max(start, 0), Math.min(end, text.length));
+    return chars;
+  });
+  return (paragraph, char) => byChar[paragraph]?.[char] ?? null;
 }
 
 // Hyphenation patterns and fallback fonts, while the first font loads.
@@ -158,7 +176,13 @@ const fetched = async (url, as) => {
   return response[as]();
 };
 Promise.all([fetched(PATTERNS, "text"), fetched(EXCEPTIONS, "text")])
-  .then(([patterns, exceptions]) => { hyphenate = createHyphenator(patterns, exceptions); composeAgain(); })
+  .then(([patterns, exceptions]) => {
+    // US English for text in English or in no language; text in another
+    // language isn't hyphenated, there being no patterns for it here.
+    const english = createHyphenator(patterns, exceptions);
+    hyphenate = byLanguage({ en: english }, english);
+    composeAgain();
+  })
   .catch((error) => console.error(error));
 Promise.all(FALLBACKS.map(async (url) => loadFont(await fetched(url, "arrayBuffer"), url.split("/").pop())))
   .then((fonts) => { fallbackFonts = fonts; composeAgain(); })

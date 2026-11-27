@@ -9,8 +9,11 @@
 //
 // options = {
 //   shape(segment) → Item[],     // shaper.js
-//   hyphenate(text) → number[],  // optional: indices k where text may break
-//                                // between text[k - 1] and text[k]
+//   hyphenate(text, language) → number[], // optional: indices k where text
+//                                // may break between text[k - 1] and
+//                                // text[k], in a language (BCP 47; undefined
+//                                // if the text has none); called once for
+//                                // each language a paragraph's runs are in
 //   bidi: { levels, trailing },  // optional, bidi.js: mixed directions in a
 //                                // paragraph; without it, text in a
 //                                // right-to-left script is set right to left
@@ -275,8 +278,9 @@ export function compose(story, frame, options) {
     // The direction asked for: the paragraph's, unless a modifier's
     // direction hook says otherwise, the earliest that does. Then bidi
     // levels, each UTF-16 unit's (null without options.bidi), and the
-    // paragraph's own level, which decides its direction.
-    const stack = resolveStack(paragraph.style.modifiers, modifiers);
+    // paragraph's own level, which decides its direction. The stack: the
+    // style's modifiers, then those its runs carry (rangedStack).
+    const stack = [...resolveStack(paragraph.style.modifiers, modifiers), ...rangedStack(paragraph.runs, paragraph.text.length, modifiers)];
     let asked = paragraph.style.direction ?? "ltr";
     let directed = false;
     callEach(stack, "direction", (hook, params) => {
@@ -310,10 +314,14 @@ export function compose(story, frame, options) {
       for (const key of COMPOSER_SETTINGS) if (value?.[key] !== undefined && value[key] !== null) given[key] ??= value[key];
     });
     const composerSettings = composerSettingsOf({ ...paragraph.style.composerSettings, ...given });
-    // The text's bidi levels and script runs.
-    const textKey = `${cache.id(bidi)}|${asked}|${paragraph.text}`;
+    // The text's bidi levels and script runs. Characters with no direction
+    // of their own are set in their run's characterDirection, if it has one
+    // (the paragraph's runs', not a modifier's: modifiers restyle the runs
+    // after the levels are found).
+    const setDirections = forcedDirections(paragraph.text, paragraph.runs);
+    const textKey = `${cache.id(bidi)}|${asked}|${setDirections.map((range) => `${range.start}-${range.end}${range.direction}`).join(",")}|${paragraph.text}`;
     const { bidiLevels, scripts } = cache.remember(`text|${textKey}`, () => ({
-      bidiLevels: bidi ? bidi.levels(paragraph.text, asked) : null, scripts: scriptRuns(paragraph.text),
+      bidiLevels: bidi ? bidi.levels(paragraph.text, asked, setDirections) : null, scripts: scriptRuns(paragraph.text),
     }));
     const direction = bidiLevels ? (bidiLevels.level % 2 ? "rtl" : "ltr")
       : asked === "auto" ? directionOf(paragraph.text) : asked;
@@ -348,9 +356,9 @@ export function compose(story, frame, options) {
       listMarker: listMarkerOf(paragraph.style.list, paragraph.text, listCounts),
     };
     // Text shaped on its own, in the paragraph's style, or in a run's.
-    const styleRun = { font: style.font, fontSize: style.fontSize, leading: leadingOf(style.leading, style.fontSize), features: style.features };
+    const styleRun = resolveRun(coverRuns("", [], style)[0]);
     const shapeText = (text, run = styleRun) => shapeSpan(
-      textInfo(text, direction, bidi), 0, text.length, { ...paragraph.style, font: run.font, fontSize: run.fontSize, features: run.features, variations: run.variations }, style,
+      textInfo(text, direction, bidi), 0, text.length, shapingStyleOf(paragraph.style, { ...styleRun, ...run }), style,
       shape, run.font === style.font,
     ).map((item) => ({ ...item, leading: run.leading }));
     // The width of some text in the paragraph's style, for hooks that need to
@@ -369,10 +377,13 @@ export function compose(story, frame, options) {
     const indexed = (ctx) => (tracks
       ? Object.defineProperty(ctx, "paragraphIndex", { get() { readsIndex = true; return paragraphIndex; }, enumerable: true, configurable: true })
       : Object.assign(ctx, { paragraphIndex }));
-    const base = { text: paragraph.text, nextText, style, frame: paragraphFrame, state, measure };
+    // Some text's glyphs, in the paragraph's style with a run's attributes
+    // over it, for hooks that set or draw text (demo only).
+    const shapeOver = (text, run) => shapeText(text, { ...styleRun, ...run });
+    const base = { text: paragraph.text, nextText, style, frame: paragraphFrame, state, measure, shape: shapeOver };
 
     // The paragraph's text with its script runs and bidi levels.
-    const info = { text: paragraph.text, scripts, levels: bidiLevels?.levels ?? null, direction };
+    const info = { text: paragraph.text, scripts, levels: bidiLevels?.levels ?? null, set: bidiLevels?.set ?? null, direction };
 
     // Text the font can't set goes in the first fallback font that can. Then
     // modifiers may restyle the runs before they're shaped. Each gets the
@@ -382,6 +393,11 @@ export function compose(story, frame, options) {
       givenRuns = coverRuns(paragraph.text, hook(givenRuns.map((run) => ({ ...run })), indexed({ ...base }), params) ?? givenRuns, style);
     });
     const runs = givenRuns.map(resolveRun);
+    // Where the hyphenator would break the text, in its runs' languages,
+    // whatever the hyphenation settings, for hooks (gaps, decorate) that
+    // want its syllables.
+    let points = null;
+    const hyphenationPoints = () => (points ??= hyphenate ? hyphenationPointsOf(paragraph.text, runs, hyphenate) : []);
     // The runs as shaped: neighbors that differ only in No Break are one, so
     // it doesn't change how the text is kerned or ligated.
     const shapedGiven = shapingRuns(givenRuns);
@@ -391,12 +407,12 @@ export function compose(story, frame, options) {
     // font, and the anchored objects. Items aren't changed after shaping.
     const shapeKey = [
       textKey, cache.id(shape), style.language, JSON.stringify(style.widthAxis), cache.id(style.font),
-      shaped.map((run, r) => `${run.start},${run.end},${cache.id(run.font)},${run.fontSize},${run.leading},${shapedGiven[r].leading},${run.features.join(" ")},${JSON.stringify(run.variations)}`).join(";"),
+      shaped.map((run, r) => `${run.start},${run.end},${cache.id(run.font)},${run.fontSize},${run.leading},${shapedGiven[r].leading},${run.features.join(" ")},${JSON.stringify(run.variations)},${CHAR_ATTRIBUTES.map((key) => run[key]).join(",")},${JSON.stringify(run.warichu ?? null)}`).join(";"),
       JSON.stringify(paragraph.objects ?? []),
     ].join("|");
-    const items = cache.remember(`items|${shapeKey}`, () => markAki(
+    const items = cache.remember(`items|${shapeKey}`, () => warichuItems(markAki(
       joinSyllables(shapeRuns(paragraph, info, shaped, style, shape, shapedGiven), paragraph.text), paragraph.text, shape, style.language,
-    ));
+    )));
     const spaceWidth = spaceWidthsOf(usesLetterSpacing(style), shaped, shapeText);
     // Its tab stops, from the frame's edge (the mirrored frame's, right to
     // left), in order, and a left stop at the left indent (the start side's),
@@ -437,19 +453,30 @@ export function compose(story, frame, options) {
     // Kashida points, even with the paragraph's kashida off, as a modifier
     // may turn it on (the Kashida modifier).
     const noBreakKey = runs.filter((run) => run.noBreak).map((run) => `${run.start}-${run.end}`).join(",");
-    const breaksKey = `${shapeKey}|${cache.id(hyphenate)}|${JSON.stringify(style.hyphenation)}|${cache.id(lineBreaks)}|${style.lineBreak}|${noBreakKey}`;
-    const { candidates: breaks, insideBreaks, lastResort, kashidaAt, gapAt: textGaps } = cache.remember(`breaks|${breaksKey}`, () => {
+    const noHyphenationKey = runs.filter((run) => run.noHyphenation).map((run) => `${run.start}-${run.end}`).join(",");
+    const breaksKey = `${shapeKey}|${cache.id(hyphenate)}|${JSON.stringify(style.hyphenation)}|${cache.id(lineBreaks)}|${style.lineBreak}|${noBreakKey}|${noHyphenationKey}`;
+    const { candidates: breaks, insideBreaks, lastResort, kashidaAt, gapAt: textGaps, warichuBreaks } = cache.remember(`breaks|${breaksKey}`, () => {
       const breaks = breakCandidates(paragraph, items, runs, info.scripts, style, shapeText, hyphenate, lineBreaks);
+      // Breaks No Hyphenation and warichu don't allow left out; a warichu's
+      // own lines may break where the text may (warichuBreaks: the items a
+      // break may come before).
+      const held = heldBreaks(paragraph.text, runs);
+      const allowed = (list) => (held ? list.filter((candidate) => !held(candidate)) : list);
+      const candidates = allowed(breaks.candidates);
+      const inside = allowed(breaks.inside);
+      const warichuBreaks = items.some((item) => item.warichu)
+        ? new Set(breaks.candidates.filter((c) => c.kind !== "hyphen" && items[c.end]?.warichu).map((c) => items[c.end])) : null;
       return {
-        candidates: breaks.candidates, insideBreaks: breaks.inside, kashidaAt: kashidaItems(info.text, items, shapeText),
-        lastResort: lastResortBreaks(info.text, items, breaks.candidates, breaks.inside),
+        candidates, insideBreaks: inside, kashidaAt: kashidaItems(info.text, items, shapeText),
+        lastResort: allowed(lastResortBreaks(info.text, items, candidates, inside)),
         gapAt: gapItems(paragraph.text, items, breaks.candidates),
+        warichuBreaks,
       };
     });
     // And the gaps the stack's gaps hooks ask for, where no space is typed.
     const wanted = [];
     callEach(stack, "gaps", (hook, params) => {
-      const value = hook({ paragraphIndex, text: paragraph.text, style: paragraph.style, state }, params);
+      const value = hook({ paragraphIndex, text: paragraph.text, style: paragraph.style, state, hyphenationPoints }, params);
       if (Array.isArray(value)) wanted.push(...value);
     });
     const gapAt = wanted.length > 0 ? askedGaps(items, textGaps, wanted) : textGaps;
@@ -509,7 +536,26 @@ export function compose(story, frame, options) {
     // so a paragraph whose glue doesn't is glued once.
     const glues = stack.filter(({ modifier }) => modifier.glue);
     let readsLast = false;
-    const glueContexts = [false, true].map((isLastLine) => Object.defineProperty({ text: paragraph.text, style, measure }, "isLastLine", {
+    // A warichu's gaps glued as the line's are, when its lines are set
+    // (warichuItem): a run of its word spaces, or the gap between two of
+    // its letters (count 0) before char, in its size; what glue makes of
+    // it, { natural, stretch } (stretch 0 where a hook holds it).
+    const warichuGlued = new Map();
+    const warichuGlue = (natural, count, char, em) => {
+      const kind = count > 0 ? "space" : "letter";
+      const e = {
+        after: -1, count, kind, natural, shrink: 0, stretch: 1, priority: count > 0 ? PRIORITY.space : PRIORITY.letter,
+        limits: { shrink: 0, stretch: 1 }, em,
+      };
+      if (glues.length === 0) return e;
+      const key = `${kind}|${char}|${natural}|${em}`;
+      if (!warichuGlued.has(key)) {
+        const glued = glueSpace(e, char, false);
+        warichuGlued.set(key, { natural: Math.max(glued.natural, 0), stretch: Math.max(glued.stretch, 0) });
+      }
+      return warichuGlued.get(key);
+    };
+    const glueContexts = [false, true].map((isLastLine) => Object.defineProperty({ text: paragraph.text, style, measure, shape: shapeOver, hyphenationPoints }, "isLastLine", {
       get() { readsLast = true; return isLastLine; }, enumerable: true,
     }));
     // The expansion e glued, char being where it is in the text: the hooks
@@ -625,7 +671,8 @@ export function compose(story, frame, options) {
     // glue made of the paragraph's expansions (fast.js), unless a hook
     // needs every tried line built: lineEnd and fitsLine read it. Only the
     // lines a composer chooses are built, after it's done (build).
-    const summed = options.fast !== false && !stack.some(({ modifier }) => modifier.lineEnd || modifier.fitsLine);
+    const warichu = warichuBreaks && { breaks: warichuBreaks, glue: warichuGlue };
+    const summed = options.fast !== false && !stack.some(({ modifier }) => modifier.lineEnd || modifier.fitsLine) && !warichuBreaks;
     const fast = summed && cache.remember(cache.keeps ? `sums|${breaksKey}|${styleKey(style, cache)}|${stackKey}` : "", () => fastLines({
       items, text: paragraph.text, levels: bidiLevels?.levels ?? null, level: bidiLevels?.level ?? 0,
       expansions: [
@@ -1001,7 +1048,7 @@ export function compose(story, frame, options) {
         const here = hereIn(i, candidate.end);
         const sums = fast && !head && lead.items.length === 0 && !(lead.space > 0) && here < 0 ? fast.lineSums(i, candidate, isLastLine) : null;
         const measured = sums && measureLine(sums, ctx, setup, candidate);
-        const make = () => makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight, kashidaAt, gapAt, tabs, head);
+        const make = () => makeLine(paragraphIndex, items, i, candidate, slot.baseline, span, style, spaceWidth, lead, endHeight, kashidaAt, gapAt, tabs, head, warichu);
         let line = null;
         let solution = null;
         let fits;
@@ -1156,7 +1203,7 @@ export function compose(story, frame, options) {
     // solver.
     const build = (entry) => {
       const { i, candidate, head, slot, setup, penalty, ctx } = entry;
-      const line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, setup.span, style, spaceWidth, setup.lead, endHeight, kashidaAt, gapAt, tabs, head);
+      const line = makeLine(paragraphIndex, items, i, candidate, slot.baseline, setup.span, style, spaceWidth, setup.lead, endHeight, kashidaAt, gapAt, tabs, head, warichu);
       ownItems(line);
       noReads();
       const { solution } = evaluateBuilt(line, ctx, candidate, slot.baseline, true);
@@ -1203,7 +1250,23 @@ export function compose(story, frame, options) {
       if (rtl) flipLine(line, axis);
       if (line.kashidas) spreadKashidas(line);
       if (joins) insertHeadlines(line, joins);
+      expandWarichu(line, (item) => (bidiLevels ? bidiLevels.levels[item.char] % 2 === 1 : rtl));
     }
+    // What decorate hooks draw with each line, now its items are where
+    // they're drawn; and the paints they set on its items (item.paint), on
+    // the line's own copies of them.
+    const decorates = stack.some(({ modifier }) => modifier.decorate);
+    paragraphLines.forEach((line, lineIndex) => {
+      if (!decorates) return;
+      const shapes = [];
+      line.items = line.items.map((item) => ({ ...item }));
+      const ctx = indexed({ ...base, lineIndex, isLastLine: lineIndex === paragraphLines.length - 1, hyphenationPoints });
+      watched([line], ["decorate"], () => callEach(stack, "decorate", (hook, params) => {
+        const value = hook(line, ctx, params);
+        if (Array.isArray(value)) shapes.push(...value.filter((shape) => shape && typeof shape === "object"));
+      }));
+      if (shapes.length > 0) line.decorations = shapes;
+    });
     if (paragraphKey) {
       cache.keep(paragraphKey, {
         lines: paragraphLines.map(copyComposed), state, cursor, lastSlot, baseline: start.baseline, readsBaseline, paragraphIndex, readsIndex,
@@ -1303,17 +1366,22 @@ function reorderLine(line, info, base, trailing) {
 // Items reflected within their extent.
 // Each of a line's items' embedding level: its character's; lineStart text
 // the paragraph's, at either end; an added hyphen or tatweel the letter's
-// before it; and, rule L1, spaces at the line's end the paragraph's.
-function lineLevels(line, { text, levels }, base, trailing) {
+// before it; and, rule L1, spaces at the line's end the paragraph's, but
+// at the paragraph's end not one set in a direction (characterDirection,
+// set) or those before it: it stays as if it were a letter, so a space
+// typed after a word stays with it, where the next word will go.
+function lineLevels(line, { text, levels, set }, base, trailing) {
   const { items } = line;
   let visibleEnd = items.length;
   while (visibleEnd > 0 && items[visibleEnd - 1].isSpace) visibleEnd--;
   const added = (k) => k < line.lead || (k >= visibleEnd - (line.tail ?? 0) && k < visibleEnd);
   const level = items.map((item, k) => (item.char >= 0 ? levels[item.char] : added(k) ? base : null));
   level.forEach((value, k) => { if (value === null) level[k] = k > 0 ? level[k - 1] : base; });
+  const ends = set?.size > 0 && items.some((item) => item.char === text.length - 1);
   for (let k = items.length - 1; k >= 0; k--) {
     const item = items[k];
     if (!(item.isSpace || (item.char >= 0 && trailing(text[item.char])))) break;
+    if (ends && set.has(item.char)) break;
     level[k] = base;
   }
   return level;
@@ -1405,7 +1473,8 @@ function withFallbacks({ text, scripts }, runs, fonts) {
       const has = (font) => !font.covers || font.covers(piece);
       const font = has(run.font) ? run.font : fonts.find(has) ?? run.font;
       const last = out[out.length - 1];
-      if (last && last.end === start && last.font === font && last.fontSize === run.fontSize && last.leading === run.leading) {
+      // Only with a neighbour alike in all else, noBreak too.
+      if (last && last.end === start && sameShaping(last, { ...run, font }) && Boolean(last.noBreak) === Boolean(run.noBreak)) {
         last.end = end;
       } else {
         out.push({ ...run, start, end, font });
@@ -1939,6 +2008,41 @@ function resolveStack(uses = [], modifiers) {
     });
 }
 
+// The modifiers a paragraph's runs carry, as a character style gives them
+// (run.modifiers, each { id, params, enabled }): one in the stack for each
+// modifier and set of params, after the style's, in the order first met,
+// with params.ranges the { start, end } of the text that carries it, in
+// order, touching ones joined. A modifier that reads params.ranges works on
+// that text alone; one that doesn't, on the whole paragraph.
+function rangedStack(runs = [], length, modifiers) {
+  const uses = new Map();
+  for (const run of runs ?? []) {
+    const start = Math.max(run.start ?? 0, 0);
+    const end = Math.min(run.end ?? length, length);
+    if (end <= start) continue;
+    for (const use of run.modifiers ?? []) {
+      if (use.enabled === false) continue;
+      const modifier = modifiers[use.id];
+      if (!modifier) throw new Error(`Unknown modifier "${use.id}"`);
+      const { ranges, ...params } = { ...paramDefaults(modifier.params), ...use.params };
+      const key = `${use.id}\n${JSON.stringify(params)}`;
+      if (!uses.has(key)) uses.set(key, { modifier, params, ranges: [] });
+      uses.get(key).ranges.push({ start, end });
+    }
+  }
+  return [...uses.values()].map(({ modifier, params, ranges }) => ({ modifier, params: { ...params, ranges: joinRanges(ranges) } }));
+}
+
+function joinRanges(ranges) {
+  const out = [];
+  for (const range of [...ranges].sort((a, b) => a.start - b.start)) {
+    const last = out[out.length - 1];
+    if (last && range.start <= last.end) last.end = Math.max(last.end, range.end);
+    else out.push({ ...range });
+  }
+  return out;
+}
+
 function callEach(stack, name, call) {
   for (const { modifier, params } of stack) {
     if (modifier[name]) call(modifier[name].bind(modifier), params);
@@ -2052,10 +2156,32 @@ export function runsOf(paragraph, style) {
   return coverRuns(paragraph.text, paragraph.runs, style).map(resolveRun);
 }
 
+const DIRECTIONS = ["ltr", "rtl"];
+
+// The ranges of text whose runs have a characterDirection, as bidi.levels
+// takes them: [{ start, end, direction }], in order. Overlapping runs are
+// cut back, later ones winning, as coverRuns has them.
+function forcedDirections(text, given = []) {
+  const owner = new Array(text.length).fill(null);
+  for (const run of given ?? []) {
+    const direction = DIRECTIONS.includes(run.characterDirection) ? run.characterDirection : null;
+    for (let k = Math.max(run.start ?? 0, 0); k < Math.min(run.end ?? text.length, text.length); k++) owner[k] = direction;
+  }
+  const ranges = [];
+  for (let k = 0; k < text.length; k++) {
+    if (!owner[k]) continue;
+    const last = ranges[ranges.length - 1];
+    if (last && last.end === k && last.direction === owner[k]) last.end = k + 1;
+    else ranges.push({ start: k, end: k + 1, direction: owner[k] });
+  }
+  return ranges;
+}
+
 // Runs covering text in order, each with its font, size and leading ("auto"
-// left as it is), and noBreak if it has it: the style fills in what a run
-// leaves out and the text between runs. Overlapping runs are cut back, later
-// ones winning; an empty paragraph has one empty run.
+// left as it is), its character attributes (charAttributesOf), and noBreak
+// if it has it: the style fills in what a run leaves out and the text
+// between runs. Overlapping runs are cut back, later ones winning; an empty
+// paragraph has one empty run.
 function coverRuns(text, given = [], style) {
   const attributes = (run = {}) => ({
     font: run.font ?? style.font,
@@ -2063,7 +2189,11 @@ function coverRuns(text, given = [], style) {
     leading: run.leading ?? style.leading,
     features: featureList([...(style.features ?? []), ...(run.features ?? [])]),
     variations: variationsOf(run.variations),
+    ...charAttributesOf(run, style),
     ...(run.noBreak ? { noBreak: true } : {}),
+    ...(run.noHyphenation ? { noHyphenation: true } : {}),
+    ...(DIRECTIONS.includes(run.characterDirection) ? { characterDirection: run.characterDirection } : {}),
+    ...(run.warichu ? { warichu: warichuOf(run.warichu) } : {}),
   });
   // Each character's run, by its index in given; -1 for the style.
   const owner = new Array(text.length).fill(-1);
@@ -2077,7 +2207,9 @@ function coverRuns(text, given = [], style) {
     while (end < text.length && owner[end] === owner[k]) end++;
     const run = { start: k, end, ...attributes(given[owner[k]]) };
     const last = runs[runs.length - 1];
-    if (last && sameShaping(last, run) && Boolean(last.noBreak) === Boolean(run.noBreak)) last.end = end;
+    if (last && sameShaping(last, run) && Boolean(last.noBreak) === Boolean(run.noBreak)
+      && Boolean(last.noHyphenation) === Boolean(run.noHyphenation)
+      && last.characterDirection === run.characterDirection) last.end = end;
     else runs.push(run);
     k = end;
   }
@@ -2088,13 +2220,128 @@ function coverRuns(text, given = [], style) {
 // Whether two runs are shaped alike: all but noBreak the same.
 function sameShaping(a, b) {
   return a.font === b.font && a.fontSize === b.fontSize && a.leading === b.leading
-    && a.features.join() === b.features.join() && JSON.stringify(a.variations) === JSON.stringify(b.variations);
+    && a.features.join() === b.features.join() && JSON.stringify(a.variations) === JSON.stringify(b.variations)
+    && CHAR_ATTRIBUTES.every((key) => a[key] === b[key]) && JSON.stringify(a.warichu ?? null) === JSON.stringify(b.warichu ?? null);
+}
+
+// The character attributes a run may have besides its font, size, leading,
+// features and variations, as InDesign's Character panel's, each its
+// style's if it leaves it out (ParagraphStyle has them too):
+//   tracking         thousandths of an em of the glyph's size, added after
+//                    each character, before letter spacing; default 0
+//   horizontalScale  a fraction of each glyph's width, its advance and its
+//                    drawing; default 1, glyph scaling multiplying it
+//   glyphShift       thousandths of an em of the glyph's size: its glyphs
+//                    drawn that much further right in their advance (dx),
+//                    its width and where it is as they were; default 0 (as
+//                    Monospace centers a character in its cell, tracking
+//                    the rest of it after)
+//   language         BCP 47, for the shaper's letterforms and hyphenation
+//                    (options.hyphenate's language); default the style's
+//   allCaps          set as its capitals (String.toLocaleUpperCase in its
+//                    language), which may be longer (ß is SS): every item
+//                    keeps char on the text as it is
+//   position         "superscript" or "subscript": the font's sups or subs
+//                    glyphs if it has them for every letter, else set at
+//                    POSITIONS' size and raised or lowered by its position
+//   baselineShift    points up (down if negative), in each glyph's dy, so
+//                    what reads its position follows; the line's height
+//                    doesn't change, as in InDesign
+//   smallCaps        "small" (its lowercase letters as small capitals) or
+//                    "all" (all its letters): the font's own, its smcp (and
+//                    c2sc) feature, if it has it, else faux; "faux" or
+//                    "faux-all": always faux, its capitals at SMALL_CAPS of
+//                    its size, as InDesign's Small Caps sets them without
+//                    the font's
+// Besides these, a run may have noBreak, noHyphenation (no break at a
+// hyphenation point in it, as InDesign's [No Language] has),
+// characterDirection ("ltr" or "rtl": its characters with no direction of
+// their own, spaces and punctuation, are set as if they had that one;
+// letters and digits keep theirs; bidi.js's forced) and warichu (warichuOf).
+const CHAR_ATTRIBUTES = ["tracking", "glyphShift", "horizontalScale", "language", "allCaps", "position", "baselineShift", "smallCaps"];
+
+// Small capitals made of capitals, without the font's own: a fraction of
+// the text's size, InDesign's default (Preferences, Advanced Type).
+export const SMALL_CAPS = 0.7;
+const SMALL_CAPS_KINDS = ["small", "all", "faux", "faux-all"];
+
+// Warichu: a run's text set in lines of its own, smaller, stacked inside
+// the line, as Japanese sets an aside, for text in any script. Its
+// settings, each its default if left out: lines (1 to 4; one is smaller
+// text in the middle of the line's em); size, a fraction of the text's;
+// gap, points between its lines; align, how its lines sit in the width
+// the longest takes ("justify", all but the last spread to it; "full",
+// all; "start", "center" or "end"); minBefore and minAfter, the fewest
+// characters of it before and after a line break inside it;
+// brackets, whether opening brackets or quotation marks at its start and
+// closing ones at its end are as tall as its lines together, in the middle
+// of the text's em, outside them, as Japanese sets warichu's parentheses;
+// paddingStart and paddingEnd, points of room at its start and end, inside
+// its brackets.
+export const WARICHU = {
+  lines: 2, size: 0.5, gap: 0, align: "justify", minBefore: 2, minAfter: 2, brackets: true, paddingStart: 0, paddingEnd: 0,
+};
+const WARICHU_ALIGN = ["justify", "full", "start", "center", "end"];
+
+export function warichuOf(given) {
+  const value = { ...WARICHU, ...(typeof given === "object" && given ? given : {}) };
+  const whole = (v, min, max, fallback) => (Number.isFinite(Number(v)) ? Math.min(Math.max(Math.round(Number(v)), min), max) : fallback);
+  return {
+    lines: whole(value.lines, 1, 4, WARICHU.lines),
+    size: Number(value.size) > 0 ? Math.min(Number(value.size), 1) : WARICHU.size,
+    gap: Number.isFinite(Number(value.gap)) ? Number(value.gap) : WARICHU.gap,
+    align: WARICHU_ALIGN.includes(value.align) ? value.align : WARICHU.align,
+    minBefore: whole(value.minBefore, 1, 99, WARICHU.minBefore),
+    minAfter: whole(value.minAfter, 1, 99, WARICHU.minAfter),
+    brackets: value.brackets !== false,
+    paddingStart: Number.isFinite(Number(value.paddingStart)) ? Math.max(Number(value.paddingStart), 0) : 0,
+    paddingEnd: Number.isFinite(Number(value.paddingEnd)) ? Math.max(Number(value.paddingEnd), 0) : 0,
+  };
+}
+
+// Superscript and subscript set without the font's own glyphs, as InDesign's
+// defaults (Preferences, Advanced Type): size as a fraction of the text's,
+// and position, a fraction of it up for superscript, down for subscript.
+export const POSITIONS = {
+  superscript: { feature: "sups", size: 0.583, position: 0.333 },
+  subscript: { feature: "subs", size: 0.583, position: -0.333 },
+};
+
+// A run's character attributes (CHAR_ATTRIBUTES): its own, else the style's,
+// else the defaults.
+function charAttributesOf(run, style) {
+  const pick = (key) => run[key] ?? style[key];
+  const tracking = Number(pick("tracking"));
+  const glyphShift = Number(pick("glyphShift"));
+  const scale = Number(pick("horizontalScale"));
+  const shift = Number(pick("baselineShift"));
+  const language = pick("language");
+  const position = pick("position");
+  const smallCaps = pick("smallCaps");
+  return {
+    tracking: Number.isFinite(tracking) ? tracking : 0,
+    glyphShift: Number.isFinite(glyphShift) ? glyphShift : 0,
+    horizontalScale: scale > 0 ? scale : 1,
+    language: typeof language === "string" && language !== "" ? language : undefined,
+    allCaps: Boolean(pick("allCaps")),
+    position: POSITIONS[position] ? position : null,
+    baselineShift: Number.isFinite(shift) ? shift : 0,
+    smallCaps: SMALL_CAPS_KINDS.includes(smallCaps) ? smallCaps : null,
+  };
+}
+
+// A run's attributes for shaping text in it: its font, size, features,
+// variations and character attributes.
+function shapingStyleOf(paragraphStyle, run) {
+  const style = { ...paragraphStyle, font: run.font, fontSize: run.fontSize, features: run.features, variations: run.variations };
+  for (const key of CHAR_ATTRIBUTES) style[key] = run[key];
+  return style;
 }
 
 // Runs as they're shaped: neighbors shaped alike are one, without noBreak.
 function shapingRuns(runs) {
   const out = [];
-  for (const { noBreak, ...run } of runs) {
+  for (const { noBreak, noHyphenation, characterDirection, ...run } of runs) {
     const last = out[out.length - 1];
     if (last && last.end === run.start && sameShaping(last, run)) last.end = run.end;
     else out.push({ ...run });
@@ -2156,7 +2403,164 @@ export const OBJECT_CHARACTER = "\uFFFC";
 // Scripts set solid, each letter its em (JLReq 3.1.1): Chinese and Japanese.
 const SOLID_SCRIPTS = new Set(["Hani", "Hira", "Kana"]);
 
-function shapeSpan({ text, scripts, levels, direction }, start, end, runStyle, style, shape, withAxis) {
+//
+// The run's character attributes (CHAR_ATTRIBUTES) are applied here, so
+// text shaped anywhere in a run (its hyphen, a word's piece before one) is
+// as the run's: in all caps the text is uppercased and its items' chars
+// mapped back to the text as it is; a superscript or subscript is the
+// font's glyphs or set smaller (positionedAt); then each glyph scaled
+// horizontally, tracked after its cluster's last item, shifted and raised.
+function shapeSpan(info, start, end, runStyle, style, shape, withAxis) {
+  if (end <= start) return [];
+  const cased = runStyle.allCaps ? casedInfo(info, start, end, runStyle.language ?? style.language) : null;
+  const items = cased
+    ? shapeSegments(cased.info, cased.at[start], cased.at[end], runStyle, style, shape, withAxis)
+      .map((item) => ({ ...item, char: cased.source[item.char] }))
+    : shapeSegments(info, start, end, runStyle, style, shape, withAxis);
+  const scale = runStyle.horizontalScale ?? 1;
+  const tracking = (runStyle.tracking ?? 0) / 1000;
+  const shift = runStyle.baselineShift ?? 0;
+  const glyphShift = (runStyle.glyphShift ?? 0) / 1000;
+  if (scale === 1 && tracking === 0 && shift === 0 && glyphShift === 0) return items;
+  return items.map((item, k) => {
+    const out = { ...item };
+    let added = 0;
+    if (scale !== 1) {
+      out.width = item.width * scale;
+      out.scaleX = (item.scaleX ?? 1) * scale;
+      out.horizontalScale = scale;
+      if (item.dx) out.dx = item.dx * scale;
+    }
+    if (glyphShift !== 0) out.dx = (out.dx ?? 0) + glyphShift * item.size;
+    if (tracking !== 0 && (k + 1 === items.length || items[k + 1].char !== item.char)) {
+      added = tracking * item.size;
+      out.width += added;
+    }
+    if (item.widthRange) {
+      out.widthRange = { min: item.widthRange.min * scale + added, max: item.widthRange.max * scale + added };
+    }
+    if (shift !== 0) {
+      out.dy = (item.dy ?? 0) + shift;
+      out.rise = (item.rise ?? 0) + shift;
+    }
+    return out;
+  });
+}
+
+// info with text[start, end) in capitals, in language: { info, source, at }:
+// source[i] the index in info.text of the character the cased text's i
+// comes from, at[k] where info.text's k is in it. Its script runs and
+// levels are the characters'. Each character is cased on its own, so one
+// that becomes two (ß, SS) keeps its index for both.
+function casedInfo(info, start, end, language) {
+  const upper = (char) => {
+    try {
+      return char.toLocaleUpperCase(language);
+    } catch {
+      return char.toUpperCase(); // not a language JavaScript knows
+    }
+  };
+  const { text } = info;
+  let cased = "";
+  const source = [];
+  const at = new Array(text.length + 1);
+  for (let k = 0; k < text.length;) {
+    const length = text.codePointAt(k) > 0xFFFF ? 2 : 1;
+    const char = text.slice(k, k + length);
+    const out = k >= start && k < end ? upper(char) : char;
+    for (let j = 0; j < length; j++) at[k + j] = cased.length;
+    for (let j = 0; j < out.length; j++) source.push(k);
+    cased += out;
+    k += length;
+  }
+  at[text.length] = cased.length;
+  source.push(text.length);
+  const scripts = info.scripts.map((run) => ({ ...run, start: at[run.start], end: at[run.end] }));
+  const levels = info.levels ? source.slice(0, -1).map((k) => info.levels[k]) : null;
+  return { info: { ...info, text: cased, scripts, levels }, source, at };
+}
+
+// A superscript or subscript segment (POSITIONS): with the font's sups or
+// subs feature, if it changes every glyph but spaces, at the text's size;
+// else shaped at the position's size, raised or lowered by its position, as
+// InDesign sets it.
+function positionedAt(segment, style, shape, withAxis) {
+  const position = POSITIONS[segment.style.position];
+  const plain = shapeAt(segment, style, shape, withAxis);
+  if (segment.style.font.hasFeature?.(position.feature) !== false) {
+    const own = shapeAt({ ...segment, features: [...segment.features, position.feature] }, style, shape, withAxis);
+    const changed = own.length === plain.length && own.some((item) => !item.isSpace)
+      && own.every((item, k) => item.isSpace || (item.char === plain[k].char && item.gid !== plain[k].gid));
+    if (changed) return own;
+  }
+  const size = segment.style.fontSize;
+  const rise = position.position * size;
+  return shapeAt({ ...segment, style: { ...segment.style, fontSize: size * position.size } }, style, shape, withAxis)
+    .map((item) => ({ ...item, dy: (item.dy ?? 0) + rise, rise }));
+}
+
+// A small capitals segment (smallCaps): with the font's smcp (and for all,
+// c2sc) feature, if it has it (a font that can't say: if the feature
+// changes every letter it should); else, and always for faux, those letters
+// as capitals at SMALL_CAPS of the size, a stretch at a time, each item's
+// char on the text as it is.
+function smallCapsAt(segment, style, shape, withAxis) {
+  const kind = segment.style.smallCaps;
+  const all = kind === "all" || kind === "faux-all";
+  const faux = kind === "faux" || kind === "faux-all";
+  const upper = (char) => {
+    try {
+      return char.toLocaleUpperCase(segment.language);
+    } catch {
+      return char.toUpperCase();
+    }
+  };
+  const shrinks = (char) => /\p{L}/u.test(char) && (all || upper(char) !== char);
+  const { text } = segment;
+  const plain = shapeAt(segment, style, shape, withAxis);
+  const features = all ? ["smcp", "c2sc"] : ["smcp"];
+  const has = features.map((tag) => segment.style.font.hasFeature?.(tag));
+  if (!faux && has.every((answer) => answer === true)) {
+    return shapeAt({ ...segment, features: [...segment.features, ...features] }, style, shape, withAxis);
+  }
+  if (!faux && has.every((answer) => answer === undefined)) {
+    const own = shapeAt({ ...segment, features: [...segment.features, ...features] }, style, shape, withAxis);
+    const changed = own.length === plain.length && own.some((item) => shrinks(text[item.char] ?? ""))
+      && own.every((item, k) => item.char === plain[k].char && (!shrinks(text[item.char] ?? "") || item.gid !== plain[k].gid));
+    if (changed) return own;
+  }
+  if (![...text].some(shrinks)) return plain;
+  const items = [];
+  const small = { ...segment.style, fontSize: segment.style.fontSize * SMALL_CAPS };
+  let from = 0;
+  while (from < text.length) {
+    const first = String.fromCodePoint(text.codePointAt(from));
+    const shrinking = shrinks(first);
+    let to = from;
+    while (to < text.length) {
+      const char = String.fromCodePoint(text.codePointAt(to));
+      if (shrinks(char) !== shrinking) break;
+      to += char.length;
+    }
+    // The stretch's text as set, and where each of its characters comes from.
+    let set = "";
+    const source = [];
+    for (let k = from; k < to;) {
+      const char = String.fromCodePoint(text.codePointAt(k));
+      const out = shrinking ? upper(char) : char;
+      for (let j = 0; j < out.length; j++) source.push(k - from);
+      set += out;
+      k += char.length;
+    }
+    const piece = { ...segment, text: set, context: { text: set, start: 0 }, ...(shrinking ? { style: small } : {}) };
+    for (const item of shapeAt(piece, style, shape, withAxis)) items.push({ ...item, char: from + (source[item.char] ?? 0) });
+    from = to;
+  }
+  return items;
+}
+
+// shapeSpan without the character attributes applied after shaping.
+function shapeSegments({ text, scripts, levels, direction }, start, end, runStyle, style, shape, withAxis) {
   const items = [];
   const shapeSegment = (from, to, script) => {
     // With levels, a segment's direction is its level's; without, its
@@ -2167,14 +2571,17 @@ function shapeSpan({ text, scripts, levels, direction }, start, end, runStyle, s
       style: runStyle,
       direction: rtl ? "rtl" : "ltr",
       script,
-      language: style.language,
+      language: runStyle.language ?? style.language,
       context: { text, start: from },
       // Consecutive CJK punctuation set solid as the font says (JLReq 3.1.4);
       // kanji and kana not kerned, on their em grid (Noto Serif JP kerns あ。).
       // Then the run's own (its style's, a modifier's styleRuns').
       features: [...(SOLID_SCRIPTS.has(script) ? ["chws", "-kern"] : ["chws"]), ...(runStyle.features ?? [])],
     };
-    for (const item of shapeAt(segment, style, shape, withAxis)) items.push({ ...item, char: item.char + from, script });
+    const shaped = runStyle.position ? positionedAt(segment, style, shape, withAxis)
+      : runStyle.smallCaps ? smallCapsAt(segment, style, shape, withAxis)
+        : shapeAt(segment, style, shape, withAxis);
+    for (const item of shaped) items.push({ ...item, char: item.char + from, script });
   };
   for (const run of scripts) {
     let from = Math.max(run.start, start);
@@ -2197,14 +2604,37 @@ function shapeSpan({ text, scripts, levels, direction }, start, end, runStyle, s
 // it is shaped on its own. given: the runs before their leading was resolved,
 // for whether it's auto.
 function shapeRuns(paragraph, info, runs, style, shape, given) {
+  const spans = warichuSpans(runs);
   return runs.flatMap((run, r) => {
     if (run.end === run.start) return [];
-    const runStyle = { ...paragraph.style, font: run.font, fontSize: run.fontSize, features: run.features, variations: run.variations };
+    const runStyle = shapingStyleOf(paragraph.style, run);
+    // A warichu run's text at its size, each item knowing its warichu's
+    // text (all of it, across the runs beside it with the same settings, as
+    // another modifier's restyling may have split it) and its run's size
+    // (warichuItems).
+    const warichu = run.warichu ? {
+      ...run.warichu, ...spans[r], base: run.fontSize, ascender: run.font.ascender, descender: run.font.descender,
+    } : null;
+    if (warichu) runStyle.fontSize = run.fontSize * warichu.size;
+    // Its brackets (WARICHU's brackets): those at its start, if it starts
+    // here, and at its end, if it ends here.
+    const [open, close] = warichu?.brackets ? warichuBrackets(paragraph.text, runs, r) : [run.start, run.end];
     const items = [];
     const shapeText = (start, end) => {
+      if (open > start || close < end) {
+        // Its brackets apart, the rest as the run.
+        const [a, b] = [Math.min(Math.max(open, start), end), Math.max(Math.min(close, end), start)];
+        for (const [from, to] of [[start, a], [b, end]]) items.push(...bracketItems(info, from, to, run, runStyle, warichu, style, shape));
+        if (b > a) shapeText.plain(a, b);
+        items.sort((x, y) => x.char - y.char);
+        return;
+      }
+      shapeText.plain(start, end);
+    };
+    shapeText.plain = (start, end) => {
       for (const item of shapeSpan(info, start, end, runStyle, style, shape, run.font === style.font)) {
         const fixed = item.isSpace && FIXED_SPACE.test(paragraph.text[item.char]);
-        items.push({ ...item, leading: run.leading, ...(fixed ? { fixed: true } : {}) });
+        items.push({ ...item, leading: run.leading, ...(fixed ? { fixed: true } : {}), ...(warichu ? { warichu } : {}) });
       }
     };
     let start = run.start;
@@ -2216,8 +2646,7 @@ function shapeRuns(paragraph, info, runs, style, shape, given) {
       if (c === OBJECT_CHARACTER) {
         items.push(objectItem(paragraph, k, run, given[r].leading === "auto"));
       } else {
-        space ??= shapeAt({ text: " ", style: runStyle, direction: "ltr", script: "Zyyy", language: style.language, context: { text: " ", start: 0 } },
-          style, shape, run.font === style.font)[0];
+        space ??= shapeSpan(textInfo(" ", "ltr", null), 0, 1, runStyle, style, shape, run.font === style.font)[0];
         items.push(c === FORCED_LINE_BREAK ? forcedBreakItem(space, k, run)
           : c === FLUSH_SPACE ? flushItem(space, k, run)
           : c === INDENT_TO_HERE ? hereItem(space, k, run)
@@ -2228,6 +2657,55 @@ function shapeRuns(paragraph, info, runs, style, shape, given) {
     shapeText(start, run.end);
     return items;
   });
+}
+
+// Each warichu run's warichu, { start, end }: its text and that of the
+// runs beside it with the same settings, one warichu.
+function warichuSpans(runs) {
+  const spans = [];
+  for (let r = 0; r < runs.length; r++) {
+    if (!runs[r].warichu) continue;
+    const previous = spans[r - 1];
+    const same = previous && runs[r - 1].end === runs[r].start
+      && JSON.stringify(runs[r - 1].warichu) === JSON.stringify(runs[r].warichu);
+    spans[r] = same ? previous : { start: runs[r].start, end: runs[r].end };
+    spans[r].end = runs[r].end;
+  }
+  return spans;
+}
+
+// A warichu run's text but its brackets, [from, to): past those its warichu
+// (runs[r]'s, and the runs' beside it with the same) starts and ends with,
+// if it starts or ends in this run.
+function warichuBrackets(text, runs, r) {
+  const run = runs[r];
+  const same = (other) => other && JSON.stringify(other.warichu ?? null) === JSON.stringify(run.warichu);
+  let from = run.start;
+  if (!(r > 0 && same(runs[r - 1]) && runs[r - 1].end === run.start)) {
+    while (from < run.end && /[\p{Ps}\p{Pi}]/u.test(text[from])) from++;
+  }
+  let to = run.end;
+  if (!(same(runs[r + 1]) && runs[r + 1].start === run.end)) {
+    while (to > from && /[\p{Pe}\p{Pf}]/u.test(text[to - 1])) to--;
+  }
+  return [from, to];
+}
+
+// A warichu's brackets [from, to) as tall as its lines together: at the
+// size whose em is that, in the middle of the text's em, so as high and
+// deep as its warichu item (warichuItem). Not its items: the line sets
+// them as any other.
+function bracketItems(info, from, to, run, runStyle, warichu, style, shape) {
+  if (to <= from) return [];
+  const { lines, gap, base, ascender, descender } = warichu;
+  const height = lines * base * warichu.size * (ascender - descender) + (lines - 1) * gap;
+  const size = height / (ascender - descender);
+  const shift = ((base - size) * (ascender + descender)) / 2;
+  const top = (base * (ascender + descender)) / 2 + height / 2;
+  return shapeSpan(info, from, to, { ...runStyle, fontSize: size }, style, shape, run.font === style.font).map((item) => ({
+    ...item, leading: run.leading, ascent: top, descent: height - top,
+    dy: (item.dy ?? 0) + shift, rise: (item.rise ?? 0) + shift,
+  }));
 }
 
 // A conjunct as one cluster: each item of a letter a virama joins to the
@@ -2328,7 +2806,8 @@ function spaceWidthsOf(used, runs, shapeText) {
     if (!used && !always) return 0;
     const key = `${runs.findIndex((run) => run.font === item.font)}|${item.size}`;
     if (!widths.has(key)) {
-      const run = { ...runs[0], font: item.font, fontSize: item.size };
+      // A plain space: the unit isn't tracked, scaled or raised.
+      const run = { ...runs[0], font: item.font, fontSize: item.size, tracking: 0, horizontalScale: 1, position: null, allCaps: false };
       widths.set(key, shapeText(" ", run)[0]?.width ?? 0);
     }
     return widths.get(key);
@@ -2530,7 +3009,7 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
         if (word[0].includes(SOFT_HYPHEN)) for (let k = word.index + 1; k < word.index + word[0].length; k++) soft.add(k);
       }
     }
-    for (const k of hyphenate(text)) {
+    for (const k of hyphenationPointsOf(text, runs, hyphenate)) {
       const j = itemAt.get(k);
       if (taken.has(j) || k > lastWord || joined(k) || soft.has(k) || !hyphenAllowed(text, k, settings)) continue;
       if (j !== undefined) {
@@ -2548,6 +3027,16 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
   const allowed = (c) => !bound || c.kind === "line-end" || !bound(c.char);
   candidates.push({ end: items.length, kind: "end", char: text.length, penalty: 0, pre: [] });
   return { candidates: candidates.filter(allowed).sort((a, b) => a.end - b.end), inside: inside.filter(allowed) };
+}
+
+// Where text may hyphenate, in order: hyphenate(text, language) for each
+// language its runs are in, each keeping its points where the letter before
+// is in a run in that language. One call if they're all in one.
+function hyphenationPointsOf(text, runs, hyphenate) {
+  const languages = [...new Set(runs.map((run) => run.language))];
+  if (languages.length === 1) return hyphenate(text, languages[0]);
+  const languageAt = (k) => runs.find((run) => run.start < k && k <= run.end)?.language;
+  return languages.flatMap((language) => hyphenate(text, language).filter((k) => languageAt(k) === language)).sort((a, b) => a - b);
 }
 
 // For text with No Break runs: whether a break at k, between text[k - 1] and
@@ -2620,12 +3109,237 @@ function hyphenAllowed(text, k, { minWord, minBefore, minAfter, capitalized }) {
 // ending it (line.tail of them).
 // The line's height is its items' (an empty line takes endHeight, the
 // paragraph end's): their greatest ascent, descent and leading.
-function makeLine(paragraph, items, start, candidate, baseline, span, style, spaceWidth, lead, endHeight, kashidaAt, gapAt, tabs, head = null) {
+// The items with warichu (shapeRuns) as the line breaker sees them: each
+// as wide as its share of its lines, its own width kept (fullWidth), its
+// spaces fixed, so nothing in it stretches; its first character's and its
+// last's with its padding there (warichuStart, warichuEnd).
+function warichuItems(items) {
+  if (!items.some((item) => item.warichu)) return items;
+  const ends = new Map(); // a warichu's start → its first and last characters
+  for (const item of items) {
+    if (!item.warichu) continue;
+    const known = ends.get(item.warichu.start);
+    if (!known) ends.set(item.warichu.start, { first: item.char, last: item.char });
+    else Object.assign(known, { first: Math.min(known.first, item.char), last: Math.max(known.last, item.char) });
+  }
+  const seen = new Set();
+  return items.map((item) => {
+    if (!item.warichu) return item;
+    const { widthRange, ...rest } = item;
+    const { first, last } = ends.get(item.warichu.start);
+    // A character's first item holds its padding.
+    const once = !seen.has(item.char);
+    seen.add(item.char);
+    const start = once && item.char === first && item.warichu.paddingStart > 0;
+    const end = once && item.char === last && item.warichu.paddingEnd > 0;
+    const padding = (start ? item.warichu.paddingStart : 0) + (end ? item.warichu.paddingEnd : 0);
+    return {
+      ...rest, fullWidth: item.width, width: item.width / item.warichu.lines + padding,
+      ...(item.isSpace ? { fixed: true } : {}), ...(start ? { warichuStart: true } : {}), ...(end ? { warichuEnd: true } : {}),
+    };
+  });
+}
+
+// For a run's text, whether a break isn't allowed: at a hyphenation point
+// in text with noHyphenation; inside a warichu, at a hyphenation point, or
+// with fewer than its minBefore characters of it before or minAfter after.
+// Null if nothing holds a break.
+function heldBreaks(text, runs) {
+  const plain = runs.filter((run) => run.noHyphenation);
+  const warichus = [];
+  for (const run of runs) {
+    if (!run.warichu) continue;
+    const last = warichus[warichus.length - 1];
+    if (last && last.end === run.start && JSON.stringify(last.warichu) === JSON.stringify(run.warichu)) last.end = run.end;
+    else warichus.push({ start: run.start, end: run.end, warichu: run.warichu });
+  }
+  if (plain.length === 0 && warichus.length === 0) return null;
+  const count = (from, to) => [...text.slice(from, to).trim()].length;
+  return (candidate) => {
+    const at = candidate.char;
+    if (candidate.kind === "end" || candidate.kind === "line-end") return false;
+    if (candidate.kind === "hyphen" && plain.some((run) => (run.start <= at - 1 && at - 1 < run.end) || (run.start <= at && at < run.end))) return true;
+    const w = warichus.find((each) => each.start < at && at < each.end);
+    if (!w) return false;
+    if (candidate.kind === "hyphen" || candidate.kind === "inside") return true;
+    return count(w.start, at) < w.warichu.minBefore || count(at, w.end) < w.warichu.minAfter;
+  };
+}
+
+// A line's items with each warichu's part on it (its items before the
+// line's trailing spaces) one item, warichuItem's; its expansions without
+// those inside a part, on the items as they're then.
+function collapseWarichu(items, expansions, tailAt, warichu) {
+  const out = [];
+  const at = []; // each item's index among out
+  const parts = [];
+  for (let k = 0; k < items.length;) {
+    const w = items[k].warichu;
+    if (!w || k >= tailAt) {
+      at[k] = out.length;
+      out.push(items[k]);
+      k++;
+      continue;
+    }
+    let end = k + 1;
+    while (end < tailAt && items[end].warichu?.start === w.start) end++;
+    for (let j = k; j < end; j++) at[j] = out.length;
+    out.push(warichuItem(items.slice(k, end), warichu));
+    parts.push([k, end]);
+    k = end;
+  }
+  const inside = (e) => parts.some(([a, b]) => (e.count > 0
+    ? e.after + 1 <= b - 1 && e.after + e.count >= a
+    : e.after >= a && e.after <= b - 2));
+  return {
+    items: out,
+    expansions: expansions.filter((e) => !inside(e)).map((e) => (e.after >= 0 ? { ...e, after: at[e.after] } : e)),
+  };
+}
+
+// A warichu's part on a line as one item ({ kind: "warichu" }): its text
+// in up to its lines, balanced, each as short as can be with the longest as
+// short as it can be, breaking where the text may (breaks: the items a
+// break may come before; between any two clusters if those are too few),
+// a line's trailing spaces left out. As wide as its longest line, its lines
+// aligned in that (align), stacked in the middle of its text's em: parts,
+// each { item, rx, width, dy }, rx from its start as it reads, dy up from
+// the baseline (expandWarichu).
+function warichuItem(fragment, { breaks, glue }) {
+  const w = fragment[0].warichu;
+  // Each run of word spaces as wide as the line's glue makes it, in its
+  // first space; and whether it may stretch where a line is spread, it and
+  // the gaps beside it (held: the items a gap before which may not).
+  const glued = new Map();
+  const held = new Set();
+  for (let j = 0; j < fragment.length; j++) {
+    if (!fragment[j].isSpace || fragment[j - 1]?.isSpace) continue;
+    let end = j;
+    while (end + 1 < fragment.length && fragment[end + 1].isSpace) end++;
+    const run = fragment.slice(j, end + 1);
+    const natural = run.reduce((sum, item) => sum + (item.fullWidth ?? item.width), 0);
+    const space = glue(natural, run.length, fragment[j].char, fragment[j].size);
+    if (Math.abs(space.natural - natural) > EPSILON) glued.set(fragment[j], (fragment[j].fullWidth ?? fragment[j].width) + space.natural - natural);
+    if (!(space.stretch > 0)) {
+      held.add(fragment[j]);
+      if (end + 1 < fragment.length) held.add(fragment[end + 1]);
+    }
+  }
+  // Between two letters: as a letter gap.
+  for (let j = 1; j < fragment.length; j++) {
+    const [a, b] = [fragment[j - 1], fragment[j]];
+    if (a.isSpace || b.isSpace || a.char === b.char) continue;
+    if (!(glue(0, 0, b.char, b.size).stretch > 0)) held.add(b);
+  }
+  const widthOf = (item) => glued.get(item) ?? item.fullWidth ?? item.width;
+  // Its padding, if its start or end is here.
+  const padStart = fragment.some((item) => item.warichuStart) ? w.paddingStart : 0;
+  const padEnd = fragment.some((item) => item.warichuEnd) ? w.paddingEnd : 0;
+  let cuts = [];
+  for (let j = 1; j < fragment.length; j++) if (breaks.has(fragment[j])) cuts.push(j);
+  if (cuts.length < w.lines - 1) {
+    cuts = [];
+    for (let j = 1; j < fragment.length; j++) if (fragment[j].char !== fragment[j - 1].char) cuts.push(j);
+  }
+  const bounds = [0, ...cuts, fragment.length];
+  const pieces = [];
+  for (let n = 0; n + 1 < bounds.length; n++) {
+    const [a, b] = [bounds[n], bounds[n + 1]];
+    let width = 0;
+    for (let j = a; j < b; j++) width += widthOf(fragment[j]);
+    let trail = 0;
+    for (let j = b - 1; j >= a && fragment[j].isSpace; j--) trail += widthOf(fragment[j]);
+    pieces.push({ a, b, width, trail });
+  }
+  // Its lines at most `width` wide, each filled before the next; with
+  // exact, as many as it has lines, or pieces if fewer, so none is empty.
+  const fill = (width, exact = false) => {
+    const lines = [[]];
+    const count = Math.min(w.lines, pieces.length);
+    let used = 0;
+    for (const [n, piece] of pieces.entries()) {
+      const full = used + piece.width - piece.trail > width + EPSILON;
+      const needed = exact && pieces.length - n <= count - lines.length;
+      if (lines[lines.length - 1].length > 0 && (full || needed)) {
+        lines.push([]);
+        used = 0;
+      }
+      lines[lines.length - 1].push(piece);
+      used += piece.width;
+    }
+    return lines;
+  };
+  let low = Math.max(0, ...pieces.map((piece) => piece.width - piece.trail));
+  let high = pieces.reduce((sum, piece) => sum + piece.width, 0);
+  if (fill(low).length <= w.lines) high = low;
+  for (let n = 0; n < 40 && high - low > 0.001; n++) {
+    const middle = (low + high) / 2;
+    if (fill(middle).length <= w.lines) high = middle;
+    else low = middle;
+  }
+  const lines = fill(high, true).map((line) => {
+    const a = line[0].a;
+    let b = line[line.length - 1].b;
+    while (b > a && fragment[b - 1].isSpace) b--;
+    let width = 0;
+    for (let j = a; j < b; j++) width += widthOf(fragment[j]);
+    return { a, b, end: line[line.length - 1].b, width };
+  });
+  const inner = Math.max(0, ...lines.map((line) => line.width));
+  const width = padStart + inner + padEnd;
+  // Stacked in the middle of the text's em.
+  const size = w.base * w.size;
+  const em = size * (w.ascender - w.descender);
+  const height = lines.length * em + (lines.length - 1) * w.gap;
+  const top = (w.base * (w.ascender + w.descender)) / 2 + height / 2;
+  const parts = [];
+  lines.forEach((line, n) => {
+    const dy = top - n * (em + w.gap) - size * w.ascender;
+    const extra = inner - line.width;
+    const spread = w.align === "full" || (w.align === "justify" && n < lines.length - 1);
+    // Spread over the gaps between its clusters that may stretch; with
+    // none, as it is.
+    const opens = (j) => fragment[j].char !== fragment[j - 1].char && !held.has(fragment[j]);
+    let gaps = 0;
+    for (let j = line.a + 1; j < line.b; j++) if (opens(j)) gaps++;
+    let rx = padStart + (w.align === "center" ? extra / 2 : w.align === "end" ? extra : 0);
+    for (let j = line.a; j < line.end; j++) {
+      if (spread && gaps > 0 && j > line.a && j < line.b && opens(j)) rx += extra / gaps;
+      // A line's trailing spaces: in what's left of the width, so they're
+      // never past the warichu's end.
+      const own = j < line.b ? widthOf(fragment[j]) : Math.max(Math.min(widthOf(fragment[j]), padStart + inner - rx), 0);
+      parts.push({ item: fragment[j], rx: Math.min(rx, padStart + inner), width: own, dy });
+      rx += own;
+    }
+  });
+  return {
+    kind: "warichu", char: fragment[0].char, width, ascent: top, descent: height - top, size: w.base,
+    leading: Math.max(...fragment.map((item) => item.leading ?? 0)), font: fragment[0].font, script: fragment[0].script,
+    isSpace: false, warichu: w, parts,
+  };
+}
+
+// A line's warichu items (warichuItem) as the items of their lines, each
+// where it's drawn on the page: right to left for text at an odd level
+// (rtlOf), raised or lowered to its line (dy and rise).
+function expandWarichu(line, rtlOf) {
+  if (!line.items.some((item) => item.kind === "warichu")) return;
+  line.items = line.items.flatMap((item) => {
+    if (item.kind !== "warichu") return [item];
+    const rtl = rtlOf(item);
+    return item.parts.map(({ item: part, rx, width, dy }) => ({
+      ...part, width, x: rtl ? item.x + item.width - rx - width : item.x + rx,
+      dy: (part.dy ?? 0) + dy, rise: (part.rise ?? 0) + dy,
+    }));
+  });
+}
+
+function makeLine(paragraph, items, start, candidate, baseline, span, style, spaceWidth, lead, endHeight, kashidaAt, gapAt, tabs, head = null, warichu = null) {
   const atEnd = lead.atEnd && lead.items.length > 0;
   const leadLength = atEnd ? 0 : lead.items.length;
   // Line items from offset on are the paragraph's from start.
   const offset = leadLength + (head?.length ?? 0);
-  const lineItems = [...(atEnd ? [] : lead.items), ...(head ?? []), ...items.slice(start, candidate.end), ...candidate.pre];
+  let lineItems = [...(atEnd ? [] : lead.items), ...(head ?? []), ...items.slice(start, candidate.end), ...candidate.pre];
   let tailAt = lineItems.length;
   while (tailAt > 0 && lineItems[tailAt - 1].isSpace) tailAt--;
   // Punctuation's aki dropped at the line's edges: its item narrower, an
@@ -2651,7 +3365,7 @@ function makeLine(paragraph, items, start, candidate, baseline, span, style, spa
     : [{ after: atEnd ? tailAt - 1 : leadLength - 1, count: 0, kind: "indent", natural: lead.space, shrink: 0, stretch: 0 }];
   // No letter spacing beside the indent: the space is the gap.
   const fixedGaps = atEnd ? [tailAt - 1] : [leadLength - 1];
-  const expansions = [
+  let expansions = [
     ...indent,
     ...wordSpaces(lineItems, style),
     ...(usesLetterSpacing(style) ? letterSpaces(lineItems, style, spaceWidth, fixedGaps) : []),
@@ -2659,6 +3373,10 @@ function makeLine(paragraph, items, start, candidate, baseline, span, style, spa
     ...kashidas(lineItems, offset, start, Math.min(candidate.end, start + tailAt - offset), kashidaAt, style),
     ...gaps(lineItems, offset, start, Math.min(candidate.end, start + tailAt - offset), gapAt, style, spaceWidth),
   ];
+  // Each warichu's part on the line one item, its lines set (warichuItem).
+  if (warichu && lineItems.some((item) => item.warichu)) {
+    ({ items: lineItems, expansions } = collapseWarichu(lineItems, expansions, tailAt, warichu));
+  }
   const ascent = lineItems.length ? Math.max(...lineItems.map((item) => item.ascent)) : endHeight.ascent;
   const descent = lineItems.length ? Math.max(...lineItems.map((item) => item.descent)) : endHeight.descent;
   const leading = lineItems.length ? Math.max(...lineItems.map((item) => item.leading)) : endHeight.leading;
@@ -3497,6 +4215,7 @@ function copyComposed(line) {
   return {
     ...line, span: { ...line.span }, meta: copyMeta(line.meta), pins: line.pins.map((pin) => ({ ...pin })),
     items: line.items.map((item) => ({ ...item })), expansions: line.expansions.map((e) => ({ ...e })),
+    ...(line.decorations ? { decorations: line.decorations.map((shape) => ({ ...shape })) } : {}),
   };
 }
 
@@ -3719,7 +4438,8 @@ function describe(line, solution, style) {
   line.expansions.forEach((e, i) => {
     if (e.kind !== "glyph") return;
     const item = line.items[e.after + 1];
-    const [byAxis, byScale] = solution.parts[i];
+    // A part a hook took off changed nothing.
+    const [byAxis = 0, byScale = 0] = solution.parts[i];
     const desired = style.glyphScaling.desired;
     const advance = item.width + byAxis / desired;
     if (axis && item.widthRange) {
@@ -3730,9 +4450,12 @@ function describe(line, solution, style) {
       item.variations = { ...item.variations, wdth: value };
       axisValues.push(value);
     }
-    item.scaleX = advance > 0 ? (advance * desired + byScale) / advance : 1;
+    // On top of the run's horizontal scale, which its width already has;
+    // the meta is justification's alone.
+    const scale = advance > 0 ? (advance * desired + byScale) / advance : 1;
+    item.scaleX = (item.horizontalScale ?? 1) * scale;
     item.drawnWidth = solution.widths[i];
-    scales.push(item.scaleX);
+    scales.push(scale);
   });
 
   // Meta: each means of justification the line has, when it can vary.

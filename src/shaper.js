@@ -69,9 +69,22 @@ export function shaperOf(hb) {
     const covered = new Map();
     const headlines = new Map();
     const edges = new Map();
+    let substitutions = null; // the GSUB table's feature tags, read once asked for
+    const { underline, strikeout } = lineMetricsOf(face, upem);
     return {
       name,
       upem,
+      // Where underline and strikethrough go, for the renderer: { position,
+      // thickness } in ems, position the line's top, up from the baseline
+      // (an underline's is negative): the post table's and OS/2's, or
+      // DEFAULT_DECORATIONS' where the font has none.
+      underline,
+      strikeout,
+      // Whether the font has an OpenType substitution feature ("sups").
+      hasFeature(tag) {
+        substitutions ??= new Set(face.getTableFeatureTags("GSUB"));
+        return substitutions.has(tag);
+      },
       covers(text) {
         for (const char of text) {
           if (NO_GLYPH_NEEDED.test(char)) continue;
@@ -91,21 +104,35 @@ export function shaperOf(hb) {
         if (!paths.has(key)) paths.set(key, instance(variations).glyphToPath(gid));
         return paths.get(key);
       },
-      // The left and right of a glyph's ink in font units, from its outline's
-      // on-curve points (a curve bulging past them is not counted); null for
-      // a glyph with no outline.
+      // The left, right, bottom and top of a glyph's ink in font units, y
+      // up, from its outline's on-curve points (a curve bulging past them is
+      // not counted); null for a glyph with no outline.
       glyphInk(gid, variations) {
         const ends = this.glyphPath(gid, variations).match(/[MLQC][^MLQCZ]*/g) ?? [];
-        let left = Infinity;
-        let right = -Infinity;
+        let [left, right, bottom, top] = [Infinity, -Infinity, Infinity, -Infinity];
         for (const segment of ends) {
           const numbers = segment.slice(1).trim().split(/[ ,]+/).map(Number);
-          const x = numbers[numbers.length - 2];
-          if (!Number.isFinite(x)) continue;
-          left = Math.min(left, x);
-          right = Math.max(right, x);
+          const [x, y] = numbers.slice(-2);
+          if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+          [left, right, bottom, top] = [Math.min(left, x), Math.max(right, x), Math.min(bottom, y), Math.max(top, y)];
         }
-        return left <= right ? { left, right } : null;
+        return left <= right ? { left, right, bottom, top } : null;
+      },
+      // Where a glyph's ink crosses a band from bottom to top (font units, y
+      // up): its stretches, each [left, right], in font units, found along
+      // five lines across the band. For an underline that skips descenders.
+      inkAcross(gid, bottom, top, variations) {
+        const font = instance(variations);
+        const stretches = [];
+        for (let n = 0; n <= 4; n++) stretches.push(...inkAlong(font, gid, bottom + ((top - bottom) * n) / 4));
+        stretches.sort((a, b) => a[0] - b[0]);
+        const out = [];
+        for (const [left, right] of stretches) {
+          const last = out[out.length - 1];
+          if (last && left <= last[1]) last[1] = Math.max(last[1], right);
+          else out.push([left, right]);
+        }
+        return out;
       },
       // The headline of a script whose letters hang from one (Devanagari's,
       // Bengali's, Gurmukhi's; HEADLINE_LETTERS): { bottom, top } in font
@@ -245,6 +272,32 @@ export function shaperOf(hb) {
 }
 
 const MAX_INSTANCES = 256;
+
+// Underline and strikethrough for a font without its own, in ems: what the
+// post and OS/2 tables would have, a line a twentieth of an em thick, the
+// underline its thickness below the baseline, the strikethrough near half
+// a lowercase letter's height.
+export const DEFAULT_DECORATIONS = {
+  underline: { position: -0.075, thickness: 0.05 },
+  strikeout: { position: 0.3, thickness: 0.05 },
+};
+
+// A face's underline (post: underlinePosition, underlineThickness) and
+// strikeout (OS/2: yStrikeoutPosition, yStrikeoutSize), in ems; a
+// default where a table is missing or gives no thickness.
+function lineMetricsOf(face, upem) {
+  const read = (tag, positionAt, thicknessAt) => {
+    const table = face.referenceTable(tag);
+    if (!table || table.length < Math.max(positionAt, thicknessAt) + 2) return null;
+    const view = new DataView(table.buffer, table.byteOffset, table.byteLength);
+    const thickness = view.getInt16(thicknessAt);
+    return thickness > 0 ? { position: view.getInt16(positionAt) / upem, thickness: thickness / upem } : null;
+  };
+  return {
+    underline: read("post", 8, 10) ?? DEFAULT_DECORATIONS.underline,
+    strikeout: read("OS/2", 28, 26) ?? DEFAULT_DECORATIONS.strikeout,
+  };
+}
 
 // The plainest letters of each script with a headline, which carry it from
 // one side to the other: its band is where they all do. Not Gurmukhi's ਮ,

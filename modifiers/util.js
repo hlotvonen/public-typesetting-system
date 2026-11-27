@@ -280,3 +280,82 @@ export const RUN_LEADING = {
 export function leadingFor(params) {
   return params.leading === "auto" ? { leading: "auto" } : {};
 }
+
+// Whether text[char] is in ranges: a character style's params.ranges, which
+// a modifier a run carries gets (rangedStack in engine.js). Without ranges,
+// as for a paragraph's modifier, everywhere.
+export function inRanges(ranges, char) {
+  return !ranges || ranges.some((range) => range.start <= char && char < range.end);
+}
+
+// For decorate: the stretches of a line's items in ranges, left to right as
+// drawn, each { items, x0, x1, start, end }: items next to each other on the
+// line (none a trailing space or the line's end), from x0 to x1, over
+// text[start..end). An item with no character of the text (a hyphen, a
+// kashida) is in with the one before it; a lineStart hook's, at the line's
+// start, isn't in any.
+export function stretchesIn(line, ranges) {
+  const { items } = line;
+  const lead = line.lead ?? 0;
+  let visibleEnd = items.length;
+  while (visibleEnd > 0 && (items[visibleEnd - 1].isSpace || items[visibleEnd - 1].kind === "line-end")) visibleEnd--;
+  const inside = [];
+  let previous = false;
+  items.forEach((item, k) => {
+    const isIn = k >= lead && k < visibleEnd && item.kind !== "line-end" && (item.char >= 0 ? inRanges(ranges, item.char) : previous);
+    if (item.char >= 0 || k < lead) previous = isIn;
+    inside.push(isIn);
+  });
+  // Where each item's text ends: at the next item's character after its
+  // own, in the text's order.
+  const chars = items.map((item) => item.char).filter((char) => char >= 0).sort((a, b) => a - b);
+  const endOf = (char) => chars.find((other) => other > char) ?? char + 1;
+  const order = items.map((item, k) => k).filter((k) => inside[k]).sort((a, b) => items[a].x - items[b].x);
+  const out = [];
+  let open = null;
+  let lastOrder = -1;
+  const byX = items.map((item, k) => k).sort((a, b) => items[a].x - items[b].x);
+  const place = new Map(byX.map((k, at) => [k, at]));
+  for (const k of order) {
+    const item = items[k];
+    const at = place.get(k);
+    // Next to the one before, as drawn, if nothing outside the ranges is between.
+    const adjacent = open && byX.slice(lastOrder + 1, at).every((j) => inside[j] || items[j].kind === "line-end");
+    if (!adjacent) {
+      if (open) out.push(open);
+      open = { items: [], x0: Infinity, x1: -Infinity, start: Infinity, end: -Infinity };
+    }
+    open.items.push(item);
+    open.x0 = Math.min(open.x0, item.x);
+    open.x1 = Math.max(open.x1, item.x + (item.drawnWidth ?? item.width));
+    if (item.char >= 0) {
+      open.start = Math.min(open.start, item.char);
+      open.end = Math.max(open.end, endOf(item.char));
+    }
+    lastOrder = at;
+  }
+  if (open) out.push(open);
+  return out;
+}
+
+// For decorate: how far a stretch of items reaches above and below the
+// baseline (points, y up), raised as they're drawn: by each item's ascent
+// and descent, or with ink, by its glyph's ink where the font can say
+// (font.glyphInk), so a mark sits by the letters rather than the font's
+// ascender. Items with no ink (spaces) don't count, unless none has any.
+export function extentOf(items, { ink = false } = {}) {
+  let top = -Infinity;
+  let bottom = Infinity;
+  for (const item of items) {
+    const raised = (item.rise ?? 0) + (item.baselineShift ?? 0);
+    const box = ink && item.kind !== "box" ? item.font?.glyphInk?.(item.gid, item.variations) : null;
+    if (ink && !box) continue;
+    const scale = box ? item.size / item.font.upem : 0;
+    // dy has the rise in it; a placeLine hook's baselineShift isn't.
+    const up = box ? (item.dy ?? 0) + (item.baselineShift ?? 0) : raised;
+    top = Math.max(top, (box ? box.top * scale : item.ascent ?? item.size * 0.8) + up);
+    bottom = Math.min(bottom, (box ? box.bottom * scale : -(item.descent ?? item.size * 0.2)) + up);
+  }
+  if (Number.isFinite(top)) return { top, bottom };
+  return ink ? extentOf(items) : { top: 0, bottom: 0 };
+}

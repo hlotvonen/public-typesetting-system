@@ -7,14 +7,16 @@
 <style>
   html, body { height: 100%; margin:0;}
   body {
+    --panel: 20rem; /* the character styles' sidebar, on the right */
     display: grid;
-    grid-template-columns: minmax(18rem, 24rem) 1fr;
-    grid-template-areas: "controls output";
+    grid-template-columns: minmax(18rem, 24rem) 1fr var(--panel);
+    grid-template-areas: "controls output styles";
     align-items: start;
     font-family: monospace;
     font-size: 9pt;
   }
   #controls { background:#eee; grid-area: controls; display: grid; overflow: auto; height: 100%;}
+  #characterPanel { background:#eee; grid-area: styles; display: grid; align-content: start; overflow: auto; height: 100%; }
   #output { grid-area: output; overflow: auto; height: 100%; }
 
   fieldset {
@@ -34,6 +36,24 @@
   .field.range > output { grid-area: value; }
 
   #text { width: 100%; box-sizing: border-box; tab-size: 4; }
+  #characterStyles { padding-left: 1.5rem; margin: 0.25rem 0; }
+  #characterStyles li { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem; align-items: start; }
+  #characterStyles button.run { font: inherit; text-align: start; background: none; border: none; padding: 0; cursor: pointer; }
+  #characterStyles button.run:hover { text-decoration: underline; }
+  #characterPanel label.mixed > span { font-style: italic; color: #777; }
+  #characterPanel details { margin: 0.25rem 0; }
+  #characterPanel summary { cursor: pointer; }
+
+  /* Selecting on the page: the selection and caret drawn over the text. */
+  #page, #svgPage { position: relative; cursor: text; user-select: none; }
+  #selectionLayer { position: absolute; left: 0; top: 0; pointer-events: none; }
+  #selectionLayer rect { fill: rgb(0 110 255 / 0.25); }
+  #selectionLayer.inactive rect { fill: rgb(0 0 0 / 0.12); }
+  #selectionLayer .caret { animation: blink 1s steps(1) infinite; }
+  #selectionLayer .caret line { stroke: #000; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+  #selectionLayer .caret polygon { fill: #ff0000aa; }
+  @keyframes blink { 50% { opacity: 0; } }
+  #csModifiers { padding: 0; margin: 0; list-style: none; }
   .hint { color: #666; font-size: 0.85em; margin: 0.25rem 0; }
 
   #stack { display: grid; padding:0; margin:0;}
@@ -66,8 +86,8 @@
   }
   .justification > input { width: 100%; box-sizing: border-box; }
 
-  #toggleOverlays { position: fixed; top: 0.5rem; right: 0.5rem; font: inherit; }
-  #timing { position: fixed; bottom: 0.5rem; right: 0.5rem; color: #888; }
+  #toggleOverlays { position: fixed; top: 0.5rem; right: calc(var(--panel) + 0.5rem); font: inherit; }
+  #timing { position: fixed; bottom: 0.5rem; right: calc(var(--panel) + 0.5rem); color: #888; }
 
   /* The text drawn on a canvas by the worker, the overlays in SVG over it. */
   #page { position: relative; }
@@ -363,8 +383,98 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   </fieldset>
 </form>
 
+<form id="characterPanel">
+  <fieldset>
+    <legend>Character styles</legend>
+    <p class="hint">Select text on the page (drag, Shift-click, double-click a word, triple-click a paragraph) or in the text box: these show its formatting, and change it as you set them. Typing on the page types in the text box.</p>
+    <label class="field"><span>Tracking (1/1000 em)</span><input type="number" id="csTracking" value="0" step="10"></label>
+    <label class="field"><span>Horizontal scale (%)</span><input type="number" id="csHorizontalScale" value="100" min="1" step="1"></label>
+    <label class="field"><span>Language (BCP 47)</span><input type="text" id="csLanguage" value="" placeholder="the paragraph's" size="8"></label>
+    <label class="field"><span>All caps</span><input type="checkbox" id="csAllCaps"></label>
+    <label class="field"><span>Small caps</span>
+      <select id="csSmallCaps">
+        <option value="" selected>None</option>
+        <option value="small">Small caps</option>
+        <option value="all">All small caps</option>
+        <option value="faux">Faux small caps</option>
+        <option value="faux-all">Faux all small caps</option>
+      </select>
+    </label>
+    <label class="field"><span>Position</span>
+      <select id="csPosition">
+        <option value="" selected>Normal</option>
+        <option value="superscript">Superscript</option>
+        <option value="subscript">Subscript</option>
+      </select>
+    </label>
+    <label class="field" title="Spaces and punctuation set in this direction; letters and digits keep theirs"><span>Character direction</span>
+      <select id="csCharacterDirection">
+        <option value="" selected>Default</option>
+        <option value="ltr">Left to right</option>
+        <option value="rtl">Right to left</option>
+      </select>
+    </label>
+    <label class="field"><span>Baseline shift (pt)</span><input type="number" id="csBaselineShift" value="0" step="0.5"></label>
+    <label class="field"><span>Fill</span><input type="color" id="csFill" value="#000000"></label>
+    <label class="field"><span>Tint (%)</span><input type="number" id="csTint" value="100" min="0" max="100" step="5"></label>
+    <label class="field"><span>Stroke</span><input type="checkbox" id="csStroke"></label>
+    <label class="field"><span>Stroke color</span><input type="color" id="csStrokeColor" value="#000000"></label>
+    <label class="field"><span>Stroke weight (pt)</span><input type="number" id="csStrokeWeight" value="0.5" min="0" step="0.05"></label>
+    <label class="field"><span>Faux bold</span><input type="checkbox" id="csFauxBold"></label>
+    <label class="field"><span>Underline</span><input type="checkbox" id="csUnderline"></label>
+    <label class="field"><span>Underline style</span>
+      <select id="csUnderlineStyle">
+        <option value="" selected>Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option>
+        <option value="double">Double</option><option value="wavy">Wavy</option>
+      </select>
+    </label>
+    <label class="field"><span>Underline gap color</span><input type="text" id="csUnderlineGap" value="" placeholder="none" size="8"></label>
+    <label class="field"><span>Underline skips descenders</span><input type="checkbox" id="csUnderlineSkipInk"></label>
+    <label class="field"><span>Strikethrough</span><input type="checkbox" id="csStrikethrough"></label>
+    <label class="field"><span>Strikethrough style</span>
+      <select id="csStrikethroughStyle">
+        <option value="" selected>Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option>
+        <option value="double">Double</option><option value="wavy">Wavy</option>
+      </select>
+    </label>
+    <label class="field"><span>Skew (°)</span><input type="number" id="csSkew" value="0" step="0.5"></label>
+    <label class="field"><span>Vertical scale (%)</span><input type="number" id="csVerticalScale" value="100" min="1" step="1"></label>
+    <label class="field"><span>Character rotation (°)</span><input type="number" id="csRotate" value="0" step="1"></label>
+    <label class="field"><span>No hyphenation</span><input type="checkbox" id="csNoHyphenation"></label>
+    <details>
+      <summary>OpenType</summary>
+      <label class="field"><span>Ligatures</span><input type="checkbox" id="csLigatures" checked></label>
+      <label class="field"><span>Discretionary ligatures</span><input type="checkbox" id="csDiscretionary"></label>
+      <label class="field"><span>Contextual alternates</span><input type="checkbox" id="csContextual" checked></label>
+      <label class="field"><span>Figures</span>
+        <select id="csFigures">
+          <option value="" selected>Default</option><option value="tabular-lining">Tabular lining</option>
+          <option value="proportional-oldstyle">Proportional oldstyle</option><option value="proportional-lining">Proportional lining</option>
+          <option value="tabular-oldstyle">Tabular oldstyle</option>
+        </select>
+      </label>
+      <label class="field"><span>Fractions</span><input type="checkbox" id="csFractions"></label>
+      <label class="field"><span>Ordinals</span><input type="checkbox" id="csOrdinals"></label>
+      <label class="field"><span>Swash</span><input type="checkbox" id="csSwash"></label>
+      <label class="field"><span>Titling alternates</span><input type="checkbox" id="csTitling"></label>
+      <label class="field"><span>Case-sensitive forms</span><input type="checkbox" id="csCaseForms"></label>
+      <label class="field"><span>Slashed zero</span><input type="checkbox" id="csSlashedZero"></label>
+      <label class="field"><span>Stylistic sets (1–20)</span><input type="text" id="csStylisticSets" value="" placeholder="e.g. 1, 3" size="8"></label>
+    </details>
+    <p class="hint">Its modifiers, each working on the selected text alone:</p>
+    <ol id="csModifiers"></ol>
+    <label class="field"><span>Add a modifier</span><select id="csModifierChoice"></select></label>
+    <button type="button" id="csAddModifier">Add</button>
+    <output id="characterStyleNote"></output>
+    <p class="hint">Formatted text (click to select it):</p>
+    <ol id="characterStyles"></ol>
+    <button type="button" id="clearSelectionFormatting">Clear the selection's formatting</button>
+    <button type="button" id="clearCharacterStyles">Clear all</button>
+  </fieldset>
+</form>
+
 <div id="output">
-  <div id="page"><canvas id="glyphs"></canvas><svg id="overlayLayer" xmlns="http://www.w3.org/2000/svg"></svg></div>
+  <div id="page"><canvas id="glyphs"></canvas><svg id="overlayLayer" xmlns="http://www.w3.org/2000/svg"></svg><svg id="selectionLayer" xmlns="http://www.w3.org/2000/svg"></svg></div>
   <div id="svgPage"></div>
   <div id="message"></div>
 </div>
@@ -374,9 +484,16 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 <script type="module">
   import { ellipse, FLUSH_SPACE, FORCED_LINE_BREAK, hyphenFactor, INDENT_TO_HERE, OBJECT_CHARACTER, paramDefaults, rectangle } from "./src/engine.js";
   import { MARGIN } from "./src/render.js";
+  import bidiFactory from "https://cdn.jsdelivr.net/npm/bidi-js@1.0.3/dist/bidi.mjs";
+  import { bidiOf } from "./src/bidi.js";
   import { parseTabStops } from "./demo/tab-stops.js";
   import { OVERLAYS } from "./demo/overlays.js";
   import modifiers from "./modifiers/index.js";
+  import characterModifiers from "./modifiers/character.js";
+  import { caretAt, hit, lineAt, lineEdges, lineSide, moveHorizontally, junctionAt, moveVertically, selectionRects, wordAt } from "./demo/caret.js";
+  import {
+    boundaryAt, directionPins, flattened, followEdit, formatRange, formattingIn, MIXED, normalized, runsIn, setAttribute, setModifier, setModifierParam,
+  } from "./demo/formatting.js";
   import { SAMPLES } from "./demo/samples.js";
   import { loadModifierFiles } from "./src/modifier-files.js";
 
@@ -387,10 +504,13 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   const fromTextBox = (text) => text.replaceAll(SHOWN_LINE_BREAK, FORCED_LINE_BREAK);
 
   // The modifiers, for their names and settings here; the worker has its own.
-  const registry = Object.fromEntries(modifiers.map((modifier) => [modifier.id, modifier]));
+  const registry = Object.fromEntries([...modifiers, ...characterModifiers].map((modifier) => [modifier.id, modifier]));
 
   const $ = (id) => document.getElementById(id);
   const form = $("controls");
+  // The forms whose controls are settings: the left sidebar's and the
+  // character styles' on the right.
+  const forms = [form, $("characterPanel")];
 
   // Composing and drawing happen in a worker (demo-worker.js), so the
   // controls stay responsive while it works. It draws on the canvas, handed
@@ -423,12 +543,26 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
         element.style.width = `${width}pt`;
         element.style.height = `${height}pt`;
       }
-      $("overlayLayer").setAttribute("viewBox", `0 0 ${width} ${height}`);
+      for (const element of [$("overlayLayer"), selectionLayer]) element.setAttribute("viewBox", `0 0 ${width} ${height}`);
+      selectionLayer.style.width = `${width}pt`;
+      selectionLayer.style.height = `${height}pt`;
       $("overlayLayer").innerHTML = data.overlays;
+      caretLines = data.caret ?? [];
+      drawSelection();
       $("message").textContent = "";
       showTimes(data.times);
     } else if (data.type === "page") {
       $("svgPage").innerHTML = data.markup;
+      // The selection over the page, as over the canvas.
+      const page = $("svgPage").querySelector("svg");
+      if (page) {
+        selectionLayer.setAttribute("viewBox", page.getAttribute("viewBox"));
+        selectionLayer.style.width = page.getAttribute("width");
+        selectionLayer.style.height = page.getAttribute("height");
+        $("svgPage").append(selectionLayer);
+      }
+      caretLines = data.caret ?? [];
+      drawSelection();
       $("message").textContent = "";
       showTimes(data.times);
     } else if (data.type === "error") {
@@ -557,15 +691,570 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     // Anchored objects: each object character in the text, all at one size.
     const object = { width: Math.max($("objectWidth").valueAsNumber || 0, 0), height: Math.max($("objectHeight").valueAsNumber || 0, 0) };
     const objectsIn = (text) => [...text.matchAll(new RegExp(OBJECT_CHARACTER, "g"))].map((m) => ({ char: m.index, ...object }));
+    const storyText = fromTextBox($("text").value).replace(/\r\n?/g, "\n");
+    followEdits(storyText);
+    let paragraphStart = 0;
+    const paragraphs = storyText.split("\n").map((text) => {
+      const styled = { text, objects: objectsIn(text), ...stylesIn(paragraphStart, text.length) };
+      paragraphStart += text.length + 1;
+      return styled;
+    });
     post({
       type: "compose",
-      paragraphs: fromTextBox($("text").value).split(/\r?\n/).map((text) => ({ text, objects: objectsIn(text) })),
+      paragraphs,
       style,
       frame: { x: MARGIN, y: MARGIN, width, height, ...wrapOptions() },
       overlays: overlaysHidden ? [] : [...enabledOverlays],
       pixelRatio: window.devicePixelRatio || 1,
     });
   }
+
+  // Character formatting: runs over the story's text (its paragraphs joined
+  // by newlines, forced line breaks as one character), none overlapping,
+  // each with the engine's run attributes (layout), render.js's paint and
+  // ranged modifiers (formatting.js), as InDesign keeps local formatting.
+  // The Character styles sidebar shows the selection's and changes it.
+  let formatting = [];
+  // Where formatting changes (formatting.js's boundaryAt), a caret has two
+  // places, in the formatting before and after: { offset, side }, the one
+  // a key or click put it on, text typed there taking that formatting;
+  // else boundaryAt's. typedHint: where text was being typed, and on which
+  // side, for followEdit.
+  let caretSide = null;
+  let typedHint = null;
+  // Where the caret is after text was typed or deleted, till a click or
+  // key puts it somewhere (caretHint): drawn at the edge of the character
+  // before it, the one typed, not of the one after it, which where the
+  // text's direction changes may be elsewhere on the line.
+  let typedCaret = null;
+  function sideFor(offset) {
+    if (formattedText !== null && formattedText !== currentText()) followEdits(currentText());
+    const side = boundaryAt(formatting, formattedText ?? currentText(), offset);
+    return side && caretSide?.offset === offset ? caretSide.side : side;
+  }
+  let formattedText = null; // the story's text the runs are over
+
+  const currentText = () => fromTextBox($("text").value).replace(/\r\n?/g, "\n");
+
+  // The runs moved with an edit (formatting.js's followEdit).
+  function followEdits(text) {
+    const old = formattedText;
+    formattedText = text;
+    if (old !== null && text !== old) {
+      formatting = followEdit(formatting, old, text, typedHint);
+      typedHint = null;
+      showFormattedRuns();
+    }
+    showSelection();
+  }
+
+  // The runs and paints over a paragraph from start, length characters long.
+  function stylesIn(start, length) {
+    return runsIn(formatting, start, length);
+  }
+
+  // An offset in the text box as one in the story's text, and back: a
+  // forced line break shows there as two characters.
+  const storyOffset = (at) => fromTextBox($("text").value.slice(0, at)).replace(/\r\n?/g, "\n").length;
+  const boxOffset = (at) => toTextBox(currentText().slice(0, at)).length;
+
+  // The selection in the text box, in the story's text.
+  function selection() {
+    const text = $("text");
+    return { start: storyOffset(text.selectionStart), end: storyOffset(text.selectionEnd) };
+  }
+
+  // Debugging the caret: each step logged as "[caret] what {…}", with the
+  // selection in the story (start, end) and in the text box (box), the
+  // text around the caret ("|" at start), and what's given. Off with
+  // CARET_LOG = false.
+  const CARET_LOG = true;
+  function caretLog(what, data = {}) {
+    if (!CARET_LOG) return;
+    const box = $("text");
+    const { start, end } = selection();
+    const text = currentText();
+    const around = text.slice(Math.max(start - 10, 0), start) + "|" + text.slice(start, start + 10);
+    const round = (value) => (typeof value === "number" ? Math.round(value * 100) / 100 : value);
+    const plain = JSON.parse(JSON.stringify(data, (key, value) => round(value)));
+    console.log(`[caret] ${what}`, JSON.stringify({
+      start, end, box: [box.selectionStart, box.selectionEnd, box.selectionDirection], around,
+      focused: document.activeElement === box, pageEditing, ...plain,
+    }));
+  }
+
+  // Selects from anchor to focus, in the story's text, in the text box,
+  // which keeps the selection, so typing, deleting and undo work there.
+  function selectText(anchor, focus) {
+    const text = $("text");
+    const [start, end] = anchor <= focus ? [anchor, focus] : [focus, anchor];
+    text.focus({ preventScroll: true });
+    text.setSelectionRange(boxOffset(start), boxOffset(end), anchor <= focus ? "forward" : "backward");
+    selectionChanged();
+  }
+
+  // The sidebar's controls and what each sets: an attribute of the layout
+  // or paint, its value with nothing set (plain), and its scale in the
+  // control (percent for a fraction). Stroke is its color, weight and
+  // checkbox together (setStroke).
+  const CHARACTER_CONTROLS = [
+    { id: "csTracking", group: "layout", key: "tracking", plain: 0 },
+    { id: "csHorizontalScale", group: "layout", key: "horizontalScale", plain: 1, scale: 100 },
+    { id: "csLanguage", group: "layout", key: "language", plain: "" },
+    { id: "csAllCaps", group: "layout", key: "allCaps", plain: false },
+    { id: "csSmallCaps", group: "layout", key: "smallCaps", plain: "" },
+    { id: "csNoHyphenation", group: "layout", key: "noHyphenation", plain: false },
+    { id: "csLigatures", group: "layout", key: "noLigatures", plain: false, invert: true },
+    { id: "csDiscretionary", group: "layout", key: "discretionaryLigatures", plain: false },
+    { id: "csContextual", group: "layout", key: "noContextual", plain: false, invert: true },
+    { id: "csFigures", group: "layout", key: "figures", plain: "" },
+    { id: "csFractions", group: "layout", key: "fractions", plain: false },
+    { id: "csOrdinals", group: "layout", key: "ordinals", plain: false },
+    { id: "csSwash", group: "layout", key: "swash", plain: false },
+    { id: "csTitling", group: "layout", key: "titling", plain: false },
+    { id: "csCaseForms", group: "layout", key: "caseForms", plain: false },
+    { id: "csSlashedZero", group: "layout", key: "slashedZero", plain: false },
+    { id: "csStylisticSets", group: "layout", key: "stylisticSets", plain: "" },
+    { id: "csPosition", group: "layout", key: "position", plain: "" },
+    { id: "csCharacterDirection", group: "layout", key: "characterDirection", plain: "" },
+    { id: "csBaselineShift", group: "layout", key: "baselineShift", plain: 0 },
+    { id: "csFill", group: "paint", key: "fill", plain: "#000000" },
+    { id: "csTint", group: "paint", key: "tint", plain: 1, scale: 100 },
+    { id: "csFauxBold", group: "paint", key: "fauxBold", plain: false },
+    { id: "csUnderline", group: "paint", key: "underline", plain: false },
+    { id: "csUnderlineStyle", group: "paint", key: "underlineStyle", plain: "" },
+    { id: "csUnderlineGap", group: "paint", key: "underlineGap", plain: "" },
+    { id: "csUnderlineSkipInk", group: "paint", key: "underlineSkipInk", plain: false },
+    { id: "csStrikethrough", group: "paint", key: "strikethrough", plain: false },
+    { id: "csStrikethroughStyle", group: "paint", key: "strikethroughStyle", plain: "" },
+    { id: "csSkew", group: "paint", key: "skew", plain: 0 },
+    { id: "csVerticalScale", group: "paint", key: "verticalScale", plain: 1, scale: 100 },
+    { id: "csRotate", group: "paint", key: "rotate", plain: 0 },
+  ];
+
+  // A control showing a value, or that the selection has several (mixed).
+  function showValue(element, value, mixed) {
+    element.closest("label")?.classList.toggle("mixed", mixed);
+    if (element.type === "checkbox") {
+      element.indeterminate = mixed;
+      element.checked = !mixed && Boolean(value);
+    } else if (element.tagName === "SELECT") {
+      if (mixed) element.selectedIndex = -1;
+      else element.value = value;
+    } else if (element.type === "color") {
+      element.value = value;
+    } else {
+      element.value = mixed ? "" : value;
+      element.placeholder = mixed ? "mixed" : "";
+    }
+  }
+
+  // The sidebar shows the selection's formatting, when the selection or
+  // the text has changed since it last did.
+  let shownSelection = "";
+  function showSelection(force = false) {
+    const { start, end } = selection();
+    // A caret: the formatting of the character before it, or after it on
+    // that side of where formatting changes.
+    const after = start === end && sideFor(start) === "after";
+    const key = `${start},${end},${after},${formattedText}`;
+    if (!force && key === shownSelection) return;
+    shownSelection = key;
+    const shown = formattingIn(formatting, start, after ? start + 1 : end);
+    for (const { id, group, key: name, plain, scale = 1, invert } of CHARACTER_CONTROLS) {
+      const value = shown[group][name];
+      const mixed = value === MIXED;
+      const given = value === undefined || mixed ? plain : value;
+      showValue($(id), typeof given === "number" ? Math.round(given * scale * 1000) / 1000 : invert ? !given : given, mixed);
+    }
+    const stroke = shown.paint.stroke;
+    showValue($("csStroke"), stroke !== undefined, stroke === MIXED);
+    showValue($("csStrokeColor"), typeof stroke === "string" ? stroke : "#000000", stroke === MIXED);
+    const weight = shown.paint.strokeWeight;
+    showValue($("csStrokeWeight"), typeof weight === "number" ? weight : 0.5, weight === MIXED);
+    $("characterStyleNote").value = end > start ? "" : "Select some text, on the page or in the text box, to change it.";
+    showSelectionModifiers(shown.modifiers);
+  }
+
+  // Changes the selection's formatting: change(runs, start, end) → runs.
+  // Without a selection, nothing changes, and the controls show again
+  // what's there.
+  function formatSelection(change) {
+    followEdits(currentText());
+    const { start, end } = selection();
+    if (end <= start) {
+      showSelection(true);
+      return false;
+    }
+    formatting = change(formatting, start, end);
+    showFormattedRuns();
+    scheduleUpdate();
+    return true;
+  }
+
+  for (const { id, group, key, plain, scale = 1, invert } of CHARACTER_CONTROLS) {
+    $(id).addEventListener("input", () => {
+      const element = $(id);
+      let value;
+      if (element.type === "checkbox") value = (invert ? !element.checked : element.checked) || undefined;
+      else if (element.type === "number") {
+        if (!Number.isFinite(element.valueAsNumber)) return;
+        value = element.valueAsNumber / scale;
+        if (value === plain) value = undefined;
+      } else {
+        value = element.type === "color" ? element.value.toLowerCase() : element.value.trim();
+        if (value === plain) value = undefined;
+      }
+      element.closest("label")?.classList.remove("mixed");
+      formatSelection((runs, start, end) => setAttribute(runs, start, end, group, key, value));
+    });
+  }
+  // Stroke: on with its color and weight, or off.
+  for (const id of ["csStroke", "csStrokeColor", "csStrokeWeight"]) {
+    $(id).addEventListener("input", () => {
+      if (id !== "csStroke") $("csStroke").checked = true;
+      const on = $("csStroke").checked;
+      const weight = Math.max($("csStrokeWeight").valueAsNumber || 0, 0);
+      formatSelection((runs, start, end) => {
+        const stroked = setAttribute(runs, start, end, "paint", "stroke", on ? $("csStrokeColor").value.toLowerCase() : undefined);
+        return setAttribute(stroked, start, end, "paint", "strokeWeight", on ? weight : undefined);
+      });
+    });
+  }
+
+  $("clearSelectionFormatting").addEventListener("click", () => {
+    if (formatSelection((runs, start, end) => formatRange(runs, start, end, (run) => {
+      run.layout = {};
+      run.paint = {};
+      run.modifiers = [];
+    }))) showSelection(true);
+  });
+  $("clearCharacterStyles").addEventListener("click", () => {
+    formatting = [];
+    showFormattedRuns();
+    showSelection(true);
+    scheduleUpdate();
+  });
+
+  // Modifiers a character style may apply: ranged ones (modifiers/character.js,
+  // and users' own with ranged: true).
+  function rangedModifiers() {
+    return Object.values(registry).filter((modifier) => modifier.ranged);
+  }
+
+  function showModifierChoice() {
+    const choice = $("csModifierChoice");
+    const chosen = choice.value;
+    choice.replaceChildren(...rangedModifiers().map((modifier) => new Option(modifier.name ?? modifier.id, modifier.id)));
+    if (registry[chosen]?.ranged) choice.value = chosen;
+  }
+
+  // The selection's modifiers, each with its params' controls (the first
+  // text's with it, if they differ) and a button to take it off. A setting
+  // changed is set over all of the selection; text without the modifier
+  // gets it with these settings.
+  function showSelectionModifiers(uses) {
+    $("csModifiers").replaceChildren(...uses.filter((use) => registry[use.id]).map((use) => {
+      const item = document.createElement("li");
+      item.className = "modifier";
+      const name = document.createElement("span");
+      name.textContent = (registry[use.id].name ?? use.id) + (use.everywhere ? "" : " (on some of it)");
+      const remove = Object.assign(document.createElement("button"), { type: "button", textContent: "×", title: "Take it off the selection" });
+      remove.addEventListener("click", () => {
+        if (formatSelection((runs, start, end) => setModifier(runs, start, end, use.id, null))) showSelection(true);
+      });
+      const params = document.createElement("div");
+      params.className = "params";
+      const declared = registry[use.id].params ?? {};
+      const values = { ...paramDefaults(declared), ...use.params };
+      for (const [key, spec] of Object.entries(declared)) {
+        params.append(paramControl(spec, values[key], (value) => {
+          values[key] = value;
+          formatSelection((runs, start, end) => setModifierParam(runs, start, end, use.id, key, value, values));
+        }));
+      }
+      item.append(name, remove, params);
+      return item;
+    }));
+  }
+
+  $("csAddModifier").addEventListener("click", () => {
+    const modifier = registry[$("csModifierChoice").value];
+    if (!modifier) return;
+    if (formatSelection((runs, start, end) => setModifier(runs, start, end, modifier.id, paramDefaults(modifier.params)))) showSelection(true);
+  });
+
+  // The formatted runs, each with its text and settings: a click selects
+  // it, × takes its formatting off.
+  function showFormattedRuns() {
+    const text = formattedText ?? currentText();
+    $("characterStyles").replaceChildren(...formatting.map((run) => {
+      const item = document.createElement("li");
+      const shown = text.slice(run.start, run.end).replaceAll("\n", "¶").replaceAll(FORCED_LINE_BREAK, "↵");
+      const settings = Object.entries({ ...run.layout, ...run.paint }).map(([key, value]) => (value === true ? key : `${key} ${value}`))
+        .concat(run.modifiers.map((use) => registry[use.id]?.name ?? use.id));
+      const label = Object.assign(document.createElement("button"), { type: "button", className: "run", title: "Select it" });
+      label.textContent = `“${shown.length > 24 ? `${shown.slice(0, 24)}…` : shown}”: ${settings.join(", ")}`;
+      label.addEventListener("click", () => {
+        pageEditing = true;
+        selectText(run.start, run.end);
+      });
+      const remove = Object.assign(document.createElement("button"), { type: "button", textContent: "×", title: "Take its formatting off" });
+      remove.addEventListener("click", () => {
+        formatting = formatRange(formatting, run.start, run.end, (piece) => Object.assign(piece, { layout: {}, paint: {}, modifiers: [] }));
+        showFormattedRuns();
+        showSelection(true);
+        scheduleUpdate();
+      });
+      item.append(label, remove);
+      return item;
+    }));
+  }
+
+  // Selecting on the page: the text box keeps the selection; the page
+  // draws it, and a caret, from the caret map of the lines the worker
+  // sends with each frame (caret.js), in points.
+  let caretLines = [];
+  const selectionLayer = $("selectionLayer");
+  // Whether the text is being edited on the page: clicked there (or a run
+  // chosen in the list), not in the text box. The arrow keys, Home and End
+  // then move by the page's lines and as the text is drawn, in either
+  // direction, not as the text box has it.
+  let pageEditing = false;
+  // Where a caret at an offset is drawn, where it could be in two places (a
+  // line's end is the next one's start; where text in one direction meets
+  // text in the other): { offset, line, x }, from the click or key that put
+  // it there; and the x Up and Down keep to, as they go.
+  let caretHint = null;
+  let goalX = null;
+  const hintFor = (offset) => (caretHint?.offset === offset ? caretHint.line : undefined);
+  const hintXFor = (offset) => (caretHint?.offset === offset ? caretHint.x : undefined);
+
+  let lastDrawn = "";
+  function drawSelection() {
+    const { start, end } = selection();
+    const focused = document.activeElement === $("text");
+    const f = (value) => Math.round(value * 100) / 100;
+    let markup = selectionRects(caretLines, start, end)
+      .map((r) => `<rect x="${f(r.x)}" y="${f(r.top)}" width="${f(r.width)}" height="${f(r.height)}"/>`).join("");
+    const caret = focused && start === end ? caretOf(start) : null;
+    const drawn = caret ? `${start}@${caret.x.toFixed(2)},${caret.top.toFixed(1)} ${caret.direction > 0 ? ">" : "<"} flag ${caret.toward ?? 0}` : `none ${start}-${end}`;
+    if (drawn !== lastDrawn) {
+      lastDrawn = drawn;
+      caretLog("drawn", { caret: drawn, hint: caretHint, side: caretSide, typedCaret });
+    }
+    if (caret) {
+      // A cyan triangle at its foot pointing the way the text there is
+      // written; where formatting or the text's direction changes, a flag
+      // at its top toward the side it's on.
+      const size = Math.min(Math.max((caret.bottom - caret.top) * 0.1, 1.25), 3.5);
+      const points = [[caret.x, caret.bottom], [caret.x + caret.direction * size * 1.2, caret.bottom - size], [caret.x, caret.bottom - size * 2]];
+      const flag = caret.toward ? caret.toward * Math.max((caret.bottom - caret.top) * 0.25, 1.5) : 0;
+      markup += `<g class="caret"><line x1="${f(caret.x)}" y1="${f(caret.top)}" x2="${f(caret.x)}" y2="${f(caret.bottom)}"/>`
+        + (flag ? `<line x1="${f(caret.x)}" y1="${f(caret.top)}" x2="${f(caret.x + flag)}" y2="${f(caret.top)}"/>` : "")
+        + `<polygon points="${points.map(([px, py]) => `${f(px)},${f(py)}`).join(" ")}"/></g>`;
+    }
+    selectionLayer.classList.toggle("inactive", !focused);
+    selectionLayer.innerHTML = markup;
+  }
+
+  // The caret at offset: { x, top, bottom, direction, toward?, line }, or
+  // null; line, the index in caretLines of the line it's drawn on.
+  // Where formatting changes, on the side it's on (sideFor), toward it;
+  // where the text's direction changes (junctionAt), toward the item it's
+  // at the edge of; elsewhere, no toward. direction, the way that text is
+  // written; elsewhere its character's: the one after it, else before
+  // it, else its line's.
+  function caretOf(offset) {
+    const formatted = sideFor(offset);
+    // Just typed: at the edge of the character before it, on its line.
+    const typed = !formatted && caretHint === null && typedCaret === offset;
+    const typedLine = typed ? caretLines.findIndex((line) => line.items.some((item) => item.e === offset)) : -1;
+    const hint = typedLine >= 0 ? typedLine : hintFor(offset);
+    const side = formatted ?? (typedLine >= 0 ? "before" : null);
+    const caret = caretAt(caretLines, offset, hint, hintXFor(offset), side ?? undefined);
+    if (!caret) return null;
+    // The character whose edge it's drawn at: of two there, the one after
+    // it (before it on that side of a change of formatting, or typed).
+    const k = lineAt(caretLines, offset, hint);
+    const line = caretLines[k];
+    const edge = (each) => each.x + each.w * (each.r ? 1 - (offset - each.c) / Math.max(each.e - each.c, 1) : (offset - each.c) / Math.max(each.e - each.c, 1));
+    const near = (line?.items ?? []).filter((each) => each.c <= offset && offset <= each.e && Math.abs(edge(each) - caret.x) < 0.01);
+    const after = near.find((each) => offset < each.e);
+    const before = near.find((each) => each.e === offset);
+    const item = side === "before" ? before ?? after : after ?? before;
+    const direction = item ? (item.r ? -1 : 1) : line?.rtl ? -1 : 1;
+    if (formatted) return { ...caret, direction, line: k };
+    const junction = junctionAt(caretLines, offset, hint, caret.x);
+    return { ...caret, direction, ...junction, line: k };
+  }
+
+  function selectionChanged() {
+    drawSelection();
+    showSelection();
+  }
+
+  // The svg the page's points are in: the overlays' over the canvas, or
+  // the page's own without one.
+  const pageSvg = () => ($("page").hidden ? $("svgPage").querySelector("svg") : $("overlayLayer"));
+  function pointAt(event) {
+    const svg = pageSvg();
+    const box = svg.getBoundingClientRect();
+    const view = svg.viewBox.baseVal;
+    return {
+      x: view.x + (event.clientX - box.left) * (view.width / box.width),
+      y: view.y + (event.clientY - box.top) * (view.height / box.height),
+    };
+  }
+
+  // Click to put the caret, drag or Shift-click to select, double-click a
+  // word, triple-click a paragraph, and drag on from either to select by
+  // whole words or paragraphs. Clicks are counted here: a pointer event's
+  // detail is 0 in some browsers.
+  let anchor = null;
+  let unitAt = null; // after a double or triple click: the word or paragraph around an offset
+  const paragraphAt = (text, at) => ({
+    start: text.lastIndexOf("\n", at - 1) + 1, end: text.indexOf("\n", at) < 0 ? text.length : text.indexOf("\n", at),
+  });
+  let lastClick = { time: 0, x: 0, y: 0, count: 0 };
+  const clickCount = (event) => {
+    const again = event.timeStamp - lastClick.time < 500 && Math.hypot(event.clientX - lastClick.x, event.clientY - lastClick.y) < 5;
+    lastClick = { time: event.timeStamp, x: event.clientX, y: event.clientY, count: again ? lastClick.count + 1 : 1 };
+    return lastClick.count;
+  };
+  for (const surface of [$("page"), $("svgPage")]) {
+    surface.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || caretLines.length === 0 || !pageSvg()) return;
+      event.preventDefault();
+      const { x, y } = pointAt(event);
+      const found = hit(caretLines, x, y);
+      const at = found.offset;
+      caretHint = found;
+      goalX = null;
+      // Where formatting changes, on the side clicked.
+      caretSide = { offset: at, side: (x >= found.x) !== Boolean(caretLines[found.line]?.rtl) ? "after" : "before" };
+      pageEditing = true;
+      caretLog("click", { point: { x, y }, hit: found, side: caretSide });
+      const text = currentText();
+      const clicks = clickCount(event);
+      if (clicks === 2 || clicks === 3) {
+        unitAt = clicks === 2 ? wordAt : paragraphAt;
+        anchor = unitAt(text, at);
+        selectText(anchor.start, anchor.end);
+        surface.setPointerCapture(event.pointerId);
+        return;
+      }
+      unitAt = null;
+      if (event.shiftKey) {
+        const { start, end } = selection();
+        anchor = Math.abs(at - start) > Math.abs(at - end) ? start : end;
+      } else {
+        anchor = at;
+      }
+      selectText(anchor, at);
+      surface.setPointerCapture(event.pointerId);
+    });
+    surface.addEventListener("pointermove", (event) => {
+      if (anchor === null || !surface.hasPointerCapture(event.pointerId)) return;
+      const { x, y } = pointAt(event);
+      const found = hit(caretLines, x, y);
+      caretHint = found;
+      if (!unitAt) {
+        selectText(anchor, found.offset);
+        return;
+      }
+      // By whole units: from the first one clicked to the one at the pointer.
+      const around = unitAt(currentText(), found.offset);
+      if (around.start < anchor.start) selectText(anchor.end, around.start);
+      else selectText(anchor.start, Math.max(anchor.end, around.end));
+    });
+    surface.addEventListener("pointerup", () => { anchor = null; unitAt = null; });
+  }
+  $("text").addEventListener("pointerdown", () => {
+    pageEditing = false;
+    caretHint = null;
+    caretSide = null;
+    caretLog("click in the text box");
+  });
+  // Up and Down to the page's line above or below, at the same x; Left and
+  // Right to the next place that side, as drawn; Cmd+Left and Cmd+Right to
+  // the line's left and right edge, as drawn; Home and End to its start and
+  // end; with Shift, extending the selection.
+  $("text").addEventListener("keydown", (event) => {
+    const vertical = event.key === "ArrowUp" || event.key === "ArrowDown";
+    const horizontal = event.key === "ArrowLeft" || event.key === "ArrowRight";
+    if (!vertical) goalX = null;
+    if (!(vertical || horizontal || event.key === "Home" || event.key === "End")) return;
+    if (!pageEditing || caretLines.length === 0 || event.altKey || event.ctrlKey || (event.metaKey && !horizontal)) return;
+    const text = $("text");
+    const { start, end } = selection();
+    const backward = text.selectionDirection === "backward";
+    const [focus, fixed] = backward ? [start, end] : [end, start];
+    // Without Shift, a selection collapses to its end the key goes toward.
+    const from = event.shiftKey ? focus : ["ArrowUp", "Home", "ArrowLeft"].includes(event.key) && (event.metaKey || !horizontal) ? start : end;
+    const k = lineAt(caretLines, from, hintFor(from));
+    if (k < 0) return;
+    event.preventDefault();
+    caretLog(`key ${event.key}${event.shiftKey ? " shift" : ""} from`, { from, line: k, hint: caretHint, side: caretSide, typedCaret });
+    let target;
+    if (horizontal && event.metaKey) {
+      target = lineSide(caretLines, k, event.key === "ArrowLeft" ? -1 : 1, currentText());
+    } else if (horizontal) {
+      const direction = event.key === "ArrowLeft" ? -1 : 1;
+      if (!event.shiftKey && start !== end) {
+        // A selection collapses to its end that side, as drawn.
+        const [a, b] = [caretAt(caretLines, start), caretAt(caretLines, end)];
+        const toStart = a && b && a.top === b.top ? (direction < 0) === (a.x <= b.x)
+          : (direction < 0) !== Boolean(caretLines[lineAt(caretLines, end)]?.rtl);
+        const offset = toStart ? start : end;
+        target = { offset, line: lineAt(caretLines, offset), x: undefined };
+      } else {
+        const from = event.shiftKey ? focus : start;
+        // From where its caret is drawn (where formatting changes, on its
+        // side).
+        const drawn = caretOf(from);
+        target = moveHorizontally(caretLines, from, direction, { line: hintFor(from) ?? drawn?.line, x: hintXFor(from) ?? drawn?.x });
+        if (!target) return;
+        if (!event.shiftKey) {
+          // Where formatting changes, first onto the side it goes toward,
+          // where it is (or to its other place, if it's drawn in two);
+          // arriving at one, on the side it came from.
+          const side = sideFor(from);
+          const forward = (direction > 0) !== Boolean(caretLines[k]?.rtl);
+          if (side && side === (forward ? "before" : "after")) {
+            if (target.offset !== from) target = { offset: from, line: k, x: undefined };
+            caretSide = { offset: from, side: forward ? "after" : "before" };
+          } else {
+            const ahead = (direction > 0) !== Boolean(caretLines[target.line]?.rtl);
+            caretSide = { offset: target.offset, side: ahead ? "before" : "after" };
+          }
+        }
+      }
+    } else if (vertical) {
+      goalX ??= caretAt(caretLines, from, k, hintXFor(from))?.x ?? 0;
+      target = moveVertically(caretLines, k, event.key === "ArrowUp" ? -1 : 1, goalX);
+    } else {
+      const edges = lineEdges(caretLines, k, currentText());
+      target = { offset: event.key === "Home" ? edges.start : edges.end, line: k };
+    }
+    caretHint = target;
+    const keep = goalX;
+    selectText(event.shiftKey ? fixed : target.offset, target.offset);
+    goalX = keep;
+    caretLog(`key ${event.key} to`, { target, side: caretSide });
+  });
+  document.addEventListener("selectionchange", () => {
+    if (document.activeElement !== $("text")) return;
+    const box = $("text");
+    const now = `${box.selectionStart},${box.selectionEnd}`;
+    if (now !== lastBoxSelection) {
+      lastBoxSelection = now;
+      caretLog("selectionchange");
+    }
+    selectionChanged();
+  });
+  let lastBoxSelection = "";
+  for (const type of ["select", "keyup", "focus", "blur", "mouseup"]) $("text").addEventListener(type, selectionChanged);
 
   // Modifier stack UI, generated from each modifier's params declaration.
 
@@ -647,6 +1336,11 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
         input.append(new Option(optionLabel, optionValue, false, optionValue === value));
       }
       input.addEventListener("input", () => { set(input.value); });
+    } else if (spec.type === "color") {
+      input = document.createElement("input");
+      input.type = "color";
+      input.value = value;
+      input.addEventListener("input", () => { set(input.value); });
     } else if (spec.type === "text") {
       input = document.createElement("input");
       input.type = "text";
@@ -685,6 +1379,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     const note = loaded.length > 0 ? [`Loaded ${loaded.map(({ modifier }) => modifier.name ?? modifier.id).join(", ")}.`] : [];
     $("modifierFilesNote").value = [...note, ...problems].join(" ");
     buildStack();
+    showModifierChoice();
     scheduleUpdate();
   });
 
@@ -771,10 +1466,12 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 
   // Wiring. Control listeners update state first; the form listener redraws.
 
-  form.addEventListener("input", (event) => {
-    if (event.target.id !== "font" && event.target.id !== "bundledFont") scheduleUpdate();
-  });
-  form.addEventListener("submit", (event) => event.preventDefault());
+  for (const each of forms) {
+    each.addEventListener("input", (event) => {
+      if (event.target.id !== "font" && event.target.id !== "bundledFont") scheduleUpdate();
+    });
+    each.addEventListener("submit", (event) => event.preventDefault());
+  }
 
   // Tab in the text box types a tab, as in InDesign, unless Esc was pressed
   // just before: then it moves on, so the keyboard can still leave the box.
@@ -812,6 +1509,40 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   // Pasted forced line breaks show like typed ones; a ↵ left without its
   // newline goes.
   const tidyTextBox = (value) => toTextBox(value).replace(/↵(?!\n)/g, "");
+  // Text typed at a caret goes to the formatting on its side (sideFor),
+  // and the caret stays on that side.
+  // Spaces and punctuation typed go the way the caret shows (its
+  // direction), and those next to them stay as they were
+  // (formatting.js's directionPins).
+  $("text").addEventListener("beforeinput", (event) => {
+    followEdits(currentText());
+    const { start, end } = selection();
+    const shown = caretOf(start)?.direction;
+    typedHint = start === end ? { at: start, side: sideFor(start), direction: shown ? (shown < 0 ? "rtl" : "ltr") : null } : null;
+    caretLog("beforeinput", { inputType: event.inputType, data: event.data, composing: event.isComposing, typedHint });
+  });
+  // The bidi algorithm, as the worker's engine has it, for directionPins.
+  const bidiRules = bidiOf(bidiFactory());
+  $("text").addEventListener("input", () => {
+    const hint = typedHint;
+    const side = hint?.side;
+    const old = formattedText;
+    followEdits(currentText());
+    if (hint && old !== null) {
+      const pins = directionPins(formatting, old, formattedText, hint.at, hint.direction, bidiRules, $("direction").value);
+      for (const each of pins) formatting = setAttribute(formatting, each.start, each.end, "layout", "characterDirection", each.direction);
+      if (pins.length > 0) {
+        showFormattedRuns();
+        showSelection();
+        caretLog("pins", { pins });
+      }
+    }
+    if (side) caretSide = { offset: selection().start, side };
+    const { start, end } = selection();
+    typedCaret = start === end ? start : null;
+    caretHint = null;
+    caretLog("input", { typedCaret });
+  });
   $("text").addEventListener("input", (event) => {
     const text = $("text");
     const tidy = tidyTextBox(text.value);
@@ -823,25 +1554,35 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 
   // A table of contents: chapter numbers on a left stop, titles after them,
   // page numbers on a right stop at the frame's end with a dot leader.
+  // New text in the text box, from a sample or an example: the character
+  // styles over the old text go.
+  function replaceText(value) {
+    $("text").value = value;
+    formatting = [];
+    formattedText = null;
+    showFormattedRuns();
+    showSelection(true);
+  }
+
   $("tabsExample").addEventListener("click", () => {
     const end = Math.max(($("frameWidth").valueAsNumber || 300) - ($("indentRight").valueAsNumber || 0), 60);
-    $("text").value = [
+    replaceText([
       "1\tLoomings\t1", "2\tThe Carpet-Bag\t7", "3\tThe Spouter-Inn\t12", "4\tThe Counterpane\t31",
       "5\tBreakfast\t36", "6\tThe Street\t39", "7\tThe Chapel\t42", "8\tThe Pulpit\t46",
       "9\tThe Sermon\t49", "10\tA Bosom Friend\t63", "100\tLeg and Arm\t521",
-    ].join("\n");
+    ].join("\n"));
     $("tabStops").value = `24, ${end} R "."`;
     scheduleUpdate();
   });
 
   // A numbered list, its numbers hanging in the left indent.
   $("listExample").addEventListener("click", () => {
-    $("text").value = [
+    replaceText([
       "Call me Ishmael. Some years ago, never mind how long precisely, having little or no money in my purse, I thought I would sail about a little.",
       "It is a way I have of driving off the spleen and regulating the circulation.",
       "Whenever I find myself growing grim about the mouth, I account it high time to get to sea as soon as I can.",
       "This is my substitute for pistol and ball.",
-    ].join("\n");
+    ].join("\n"));
     $("listType").value = "number";
     $("indentLeft").value = 24;
     $("indentFirstLine").value = -24;
@@ -854,7 +1595,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   for (const sample of Object.values(SAMPLES)) {
     const button = Object.assign(document.createElement("button"), { type: "button", textContent: sample.label });
     button.addEventListener("click", async () => {
-      $("text").value = toTextBox(sample.text);
+      replaceText(toTextBox(sample.text));
       $("direction").value = sample.direction;
       $("language").value = sample.language;
       if ($("bundledFont").value !== sample.font) {
@@ -892,9 +1633,12 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   // modifier stack in order, and the overlays shown. A font or modifier file
   // of your own is named, not included.
   function settingsJSON() {
+    // The runs as they are over the text saved, an edit not yet composed too.
+    followEdits(currentText());
     const controls = {};
-    for (const element of form.querySelectorAll("input[id], select[id], textarea[id]")) {
-      if (element.type === "file" || element.id === "text") continue;
+    for (const element of forms.flatMap((each) => [...each.querySelectorAll("input[id], select[id], textarea[id]")])) {
+      // The character controls show the selection's formatting, saved as runs.
+      if (element.type === "file" || element.id === "text" || element.id.startsWith("cs")) continue;
       controls[element.id] = element.type === "checkbox" ? element.checked
         : element.type === "number" ? (Number.isFinite(element.valueAsNumber) ? element.valueAsNumber : null)
         : element.value;
@@ -907,6 +1651,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
         id, enabled, params, ...(userFiles.has(id) ? { file: userFiles.get(id) } : {}),
       })),
       overlays: OVERLAYS.filter((o) => enabledOverlays.has(o.id)).map((o) => o.id),
+      formatting,
     }, null, 2);
   }
 
@@ -975,6 +1720,20 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 
   function restoreSettings(saved) {
     if (typeof saved.text === "string") $("text").value = toTextBox(saved.text);
+    // Formatting runs, or the overlapping character styles saved before them.
+    const runs = Array.isArray(saved.formatting) ? saved.formatting
+      : Array.isArray(saved.characterStyles) ? saved.characterStyles : null;
+    if (runs && typeof saved.text === "string") {
+      const kept = runs.filter((run) => Number.isFinite(run?.start) && Number.isFinite(run?.end) && run.end > run.start)
+        .map(({ start, end, layout, paint, modifiers: uses }) => ({
+          start, end, layout: { ...layout }, paint: { ...paint },
+          modifiers: (Array.isArray(uses) ? uses : []).filter((use) => registry[use?.id]?.ranged)
+            .map((use) => ({ id: use.id, params: { ...paramDefaults(registry[use.id].params), ...use.params } })),
+        }));
+      formatting = Array.isArray(saved.formatting) ? normalized(kept) : flattened(kept);
+      formattedText = saved.text.replace(/\r\n?/g, "\n");
+      showFormattedRuns();
+    }
     applyControls(saved.controls);
     if (Array.isArray(saved.modifiers)) {
       const kept = saved.modifiers.filter((use) => registry[use.id]).map((use) => ({
@@ -1000,9 +1759,11 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     location.reload();
   });
 
+  showModifierChoice();
   const saved = savedSettings();
   if (saved) restoreSettings(saved);
   buildStack();
+  showSelection(true);
   await useBundledFont($("bundledFont").value);
   // Loading the font set the width axis controls to its range: the saved
   // values go back over it.

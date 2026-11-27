@@ -206,3 +206,32 @@ test("kashida in a right-to-left quote in English: each tatweel fills its gap, b
     }
   }
 });
+
+test("characterDirection sets spaces and punctuation in a direction; letters keep theirs", () => {
+  const text = "\u0633\u0633 aa! \u0633\u0633";
+  assert.deepEqual(visual(set(text, "rtl", { width: 400 })[0]), [8, 7, 6, 5, 3, 4, 2, 1, 0]);
+  const pinned = (runs) => visual(compose({ paragraphs: [{ text, runs, style: { font, fontSize: 10, leading: 12, direction: "rtl" } }] },
+    createFrame(0, 0, 400, 1000), { shape: shapeWith(), bidi, modifiers: registry }).lines[0]);
+  assert.deepEqual(pinned([{ start: 5, end: 6, characterDirection: "ltr" }]), [8, 7, 6, 3, 4, 5, 2, 1, 0]);
+  // On letters it does nothing.
+  assert.deepEqual(pinned([{ start: 0, end: 2, characterDirection: "ltr" }, { start: 3, end: 5, characterDirection: "rtl" }]), [8, 7, 6, 5, 3, 4, 2, 1, 0]);
+  // Later runs win where they overlap; digits keep their direction.
+  assert.deepEqual(bidi.levels("ab 12 cd", "rtl", [{ start: 2, end: 6, direction: "rtl" }, { start: 2, end: 3, direction: "ltr" }]).levels.join(""), "22222122");
+});
+
+test("a space set in a direction at the paragraph's end stays with the word before it, not at the line's end (L1)", () => {
+  const text = "\u0633\u0633 aa ";
+  const lay = (runs, width = 400) => compose({ paragraphs: [{ text, runs, style: { font, fontSize: 10, leading: 12, direction: "rtl" } }] },
+    createFrame(0, 0, width, 1000), { shape: shapeWith(), bidi, modifiers: registry }).lines;
+  // Plain, the space ends the line, on its left.
+  assert.deepEqual(visual(lay([])[0]), [5, 3, 4, 2, 1, 0]);
+  // Set left to right, after the aa.
+  assert.deepEqual(visual(lay([{ start: 5, end: 6, characterDirection: "ltr" }])[0]), [3, 4, 5, 2, 1, 0]);
+  // Where a line breaks inside the paragraph, L1 still holds.
+  const two = "\u0633\u0633 aa \u0633\u0633";
+  const lines = compose({ paragraphs: [{ text: two, runs: [{ start: 5, end: 6, characterDirection: "ltr" }], style: { font, fontSize: 10, leading: 12, direction: "rtl" } }] },
+    createFrame(0, 0, 50, 1000), { shape: shapeWith(), bidi, modifiers: registry }).lines;
+  assert.ok(lines.length > 1);
+  const space = lines[0].items.find((item) => item.char === 5);
+  assert.equal(space.level, 1);
+});

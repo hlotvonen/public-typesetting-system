@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadModifierFiles } from "../src/modifier-files.js";
 import modifierList from "../modifiers/index.js";
+import characterList from "../modifiers/character.js";
 
 const builtIn = new URL("../modifiers/", import.meta.url);
 const toURL = (source) => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
@@ -51,6 +52,9 @@ test("files that can't load, aren't modifiers or take an id are left out, saying
 
 test("each built-in modifier's id is its name, and its file's", async () => {
   const fs = await import("node:fs");
-  const files = fs.readdirSync(builtIn).filter((file) => file.endsWith(".js") && !["index.js", "util.js"].includes(file));
-  assert.deepEqual(files.sort(), modifierList.map((modifier) => `${modifier.id}.js`).sort());
+  const files = fs.readdirSync(builtIn).filter((file) => file.endsWith(".js") && !["index.js", "util.js", "character.js"].includes(file));
+  assert.deepEqual(files.sort(), [...modifierList, ...characterList].map((modifier) => `${modifier.id}.js`).sort());
+  // A character style's are ranged, and the paragraph's aren't.
+  assert.ok(characterList.every((modifier) => modifier.ranged));
+  assert.ok(modifierList.every((modifier) => !modifier.ranged));
 });

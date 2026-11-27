@@ -62,6 +62,7 @@ params: {
   indent: { type: "number", default: 12, min: 0, max: 72, step: 1, unit: "length", label: "Indent" },
   lastLine: { type: "boolean", default: false, label: "Last line too" },
   mark: { type: "text", default: "¶", label: "Mark" },
+  color: { type: "color", default: "#ffe066", label: "Color" }, // demo only: a CSS hex color
   side: {
     type: "select", default: "left", label: "Side",
     options: [{ value: "left", label: "Left" }, { value: "right", label: "Right" }],
@@ -109,9 +110,10 @@ Each hook is called with what it's about, then `ctx` (below), then `params`. Imp
 | `composerSettings(ctx, params)` | Once, before the paragraph is composed | The paragraph composer's settings from TeX, over the paragraph's style: `{ looseness, emergencyStretch, demerits }`, any of them (looseness: lines more or fewer than the best paragraph's; emergencyStretch: points more stretch each line's cost counts when no paragraph is set within tolerance; demerits: `{ line, adjacent, doubleHyphen, finalHyphen }`, TeX's). The first modifier to give each wins. The Composer settings modifier returns its params. Demo only |
 | `gaps(ctx, params)` | Once, before the paragraph is measured | Indices in `ctx.text`: an empty gap (a space of kind `"gap"`) before each of those characters, where it starts a glyph, the character before ends another, and neither is a space, for `glue` to widen. So a modifier can add space where none is typed, the text unchanged. `util.js`'s `spotHooks` makes `gaps`, `glue` and `breakPenalty` for a modifier that sets spaces by rules. Demo only: the plug-in doesn't call it yet, and a modifier that has it still works there, without the gaps |
 | `firstBaseline(baseline, ctx, params)` | Once, before the paragraph's first line | The first line's baseline. In InDesign only a move down is followed |
-| `styleRuns(runs, ctx, params)` | Once, before the paragraph is measured | Runs of the text, `{ start, end, fontSize, leading, features, variations, noBreak }`, with sizes changed, text kept on one line (`noBreak: true`, InDesign's No Break: no break between two of its characters), OpenType features added (`features`: as HarfBuzz writes them, `"smcp"`, `"-liga"`), or variable font axis values set (`variations`: `{ wdth: 80 }`, kept within the font's range; a run with its own `wdth` isn't varied by the paragraph's width axis). Features and variations are demo only: the plug-in reads only sizes and `noBreak`. `util.js`'s `restyle` and `addFeatures` change part of the text |
+| `styleRuns(runs, ctx, params)` | Once, before the paragraph is measured | Runs of the text, `{ start, end, fontSize, leading, features, variations, noBreak, tracking, glyphShift, horizontalScale, language, allCaps, position, baselineShift, smallCaps, noHyphenation, characterDirection, warichu }` (the character attributes as plan.md's Run has them), with sizes changed, text kept on one line (`noBreak: true`, InDesign's No Break: no break between two of its characters), OpenType features added (`features`: as HarfBuzz writes them, `"smcp"`, `"-liga"`), or variable font axis values set (`variations`: `{ wdth: 80 }`, kept within the font's range; a run with its own `wdth` isn't varied by the paragraph's width axis). Features, variations and the character attributes are demo only: the plug-in reads only sizes and `noBreak`. `util.js`'s `restyle` and `addFeatures` change part of the text |
 | `placeLine(line, ctx, params)` | For each line kept, once the paragraph's lines are chosen | Nothing. May write `line.meta` and items' `baselineShift` |
 | `paragraphEnd(lines, ctx, params)` | Once, after the paragraph's last line | An object: the next paragraph's `ctx.state` |
+| `decorate(line, ctx, params)` | Demo only: for each line kept, once it's where it's drawn (reordered, flipped right to left) | Shapes drawn with the line: a highlight, a box, marks (below) |
 | `paragraphStart(ctx, params)`, `fitsLine(line, ctx, params)` | Demo only, for now | |
 
 When several modifiers have the same hook, each is called in stack order: `glue` hooks work on the same space, one after another; `rag` settings each override the one before's; `lineSpan` and `styleRuns` each get the one before's result; `lineEnd` and `paragraphEnd` results are merged.
@@ -137,7 +139,7 @@ When several modifiers have the same hook, each is called in stack order: `glue`
 | `fill` | `true`: its stretch without limit costs nothing, as TeX's fil glue, so a line it fills is as good as one set at its natural spacing. A flush space's has it; without it, stretch without limit costs by how far it goes against the natural width |
 | `gather` | `true`: on a line that stretches, the last space in the text with `gather` (between pins) takes all of it, what every space there would have taken, and none other stretches. The line costs as if it hadn't, so the breaks don't change. The Kashida modifier's Lengthen sets it on kashidas, to put a line's stretch in its last word |
 
-Its `ctx` has only `text`, `style`, `measure` and `isLastLine`: a space is glued once, whatever line it ends up on, so there's no line number or span. A `glue` that reads `ctx.isLastLine` has the paragraph glued twice, once for its last line.
+Its `ctx` has only `text`, `style`, `measure`, `shape` and `hyphenationPoints` (demo only) and `isLastLine`: a space is glued once, whatever line it ends up on, so there's no line number or span. A `glue` that reads `ctx.isLastLine` has the paragraph glued twice, once for its last line.
 
 ### A line tried, for `rag`, `align` and `pins`
 
@@ -205,6 +207,40 @@ export default {
 
 `Array.from` counts characters, not UTF-16 code units, so an emoji counts once.
 
+### On some of the text: character styles
+
+A modifier can be applied to some of a paragraph's text, by a character style, as well as to paragraphs. In the demo's Character styles panel, Add a modifier lists those with `ranged: true`; it's given to the text selected, its settings changed there, as a paragraph's are. The engine puts it in the paragraph's stack after the paragraph style's modifiers, once for each set of settings, and gives it `params.ranges`: the `{ start, end }` in `ctx.text` it's applied to, in order. A ranged modifier works on those alone; without `params.ranges` (in a paragraph style's stack), on the whole paragraph. `inRanges(params.ranges, char)` in util.js says whether a character is in them, true without ranges.
+
+```js
+import { inRanges } from "public-typesetting-system/util.js";
+
+// Spaces in the text it's applied to don't stretch.
+export default {
+  id: "rigid-spaces",
+  name: "Rigid spaces",
+  ranged: true,
+  glue(space, ctx, params) {
+    if (space.kind === "space" && inRanges(params.ranges, space.char)) space.stretch = 0;
+  },
+};
+```
+
+The built-in ranged modifiers are listed in `character.js`, not `index.js`: Highlight (or a box), Marks (kenten, over or under letters, words or syllables, or between syllables, drawn over or under the text), Label (a chord over a lyric, a gloss under a word, or a tag left or right of the text, with room made), Gradient (across the column or along the text), Color by place (each line's first letter or word, its last word, the letter on the column's middle), Hide (a blank to fill in, redacted, or nothing, the text's room kept), Jitter (letters turned, raised and sized at random, seeded), Wave and Tornado (letters up and down a wave, or round a circle, by where they are across the column, as Godot's RichTextLabel effects, still), Humane title and Humane body (Humane Type's: letters set a little off by hand, and lines on hand-drawn paths), FlowType (size, tracking, scale, baseline and skew flowing in waves, after Beetroot's script), Ramp (a size or axis changing across the text), Sperrsatz (German letterspaced emphasis), Monospace (each character in a cell of one width: full or half width, the widest's, or a width given; wider ones squeezed to it, or all scaled to it), Fit to width (scaled or tracked to a width), Keep together (a penalty for a break inside), Exempt from justification, Warichu (the text in lines of its own inside the line, engine.js's `warichu` run attribute). The engine takes a run's modifiers as `run.modifiers`, each `{ id, params }`.
+
+### Drawing with a line: decorate
+
+`decorate(line, ctx, params)` returns shapes drawn with a kept line, once its items are where they're drawn: x on the page as the items' are, y in points up from the line's baseline, so a shape moves with its line. Each is one of
+
+- `{ kind: "rect", x, y, width, height, radius }`: `y` its bottom, `radius` its corners', optional;
+- `{ kind: "path", d }`: SVG path data, y up;
+- `{ kind: "glyph", font, gid, size, x, y }`: a glyph, `y` its baseline; `ctx.shape(text, { font, fontSize })` gives the glyphs of some text, each with its `font`, `gid`, `size`, `width`, `dx` and `dy`;
+
+with, all optional, `fill` (a CSS color or `"none"`; black by default), `stroke`, `strokeWidth` (points; 1), `opacity` (0 to 1) and `layer` (`"under"` the text, or `"over"` it, the default). Compose keeps them as `line.decorations`, so they're kept with the paragraph between composes, and the renderers draw them. They don't change the line's height or anything set: a shape that needs room asks for it some other way, as Marks does between syllables with `gaps` and `glue`.
+
+`decorate` may also set an item's paint, `item.paint`: render.js's Paint (`fill`, `tint`, `stroke`, `strokeWeight`, `underline`, `skew`, `verticalScale`, `rotate`, degrees counterclockwise about the middle of the glyph's advance; `offsetX` and `offsetY`, points it's drawn moved right and up, the line set as it was), drawn over what the text's own formatting paints it. So Gradient and Color by place color letters by where they are, Hide draws them with `fill: "none"`, Jitter turns them, and Wave and Tornado move them. An item with no character of the text (a line's hyphen, a list marker) is drawn with the paint set on the letter's item before it (at the line's start, after it), so a hyphen moves and turns with its letter. Merge with what's there, `item.paint = { ...item.paint, fill }`, so modifiers before yours keep theirs. The line's items are its own copies, so this changes no other line.
+
+util.js helps: `stretchesIn(line, ranges)` gives the items in ranges next to each other as drawn, each `{ items, x0, x1, start, end }`, and `extentOf(items, { ink })` how far they reach above and below the baseline, by their ascent and descent, or by their glyphs' ink.
+
 ### ctx
 
 | Field | |
@@ -217,6 +253,8 @@ export default {
 | `span` | The line's span (also `line.span`) |
 | `frame` | `{ x, y, width, height }`: the frame (or column) the text is in. Lines are narrower by the paragraph's indents: a line's own room is `ctx.span` |
 | `style` | The paragraph's `fontSize` and `leading` (a number, or `"auto"`); its Justification settings: `wordSpacing`, `letterSpacing` and `glyphScaling`, each `{ min, desired, max }`, in fractions (word spacing 0.8, 1, 1.33 is 80%, 100%, 133%); and its `indents`, below |
+| `hyphenationPoints()` | In `gaps`, `glue` and `decorate`: where the hyphenator would break the text, in its runs' languages, whatever the hyphenation settings: the starts of syllables after the first, as Marks uses them. Demo only |
+| `shape(text, run)` | The glyphs of some text, in the paragraph's style with `run`'s attributes over it (`{ font, fontSize }`, or a run as `styleRuns` gets it), each with its `char` in that text and its `width`: so `styleRuns` can measure text in its runs, as Fit to width does. Demo only |
 | `measure(text)` | The width of some text in the paragraph's font and size, for checking whether something fits. Spaces are at their plain width and letters unspaced and unscaled, so it matches the line only while desired word spacing is 100%, letter spacing 0% and glyph scaling 100% |
 | `lineState` | What the line before returned from `lineEnd`; `{}` on a paragraph's first line |
 | `state` | What the paragraph before returned from `paragraphEnd`; `{}` at the story's start |
@@ -271,6 +309,8 @@ Name the keys after your modifier: every modifier's results are merged into the 
 | `axisOf(line, params)`, `AXIS_POSITION` | A position across the span from `params.position` (0 to 100%) as `{ fraction, x }`, and the setting for it, as the axis modifiers use |
 | `restyle(runs, start, end, attributes)` | For `styleRuns`: the runs with the text from `start` to `end` given `attributes`, such as `{ fontSize: 24 }` |
 | `RUN_LEADING`, `leadingFor(params)` | For `styleRuns`: a setting for the leading of resized text, auto or the paragraph's, and the attributes it gives |
+| `inRanges(ranges, char)` | For a ranged modifier: whether `ctx.text[char]` is in `params.ranges`; true without them |
+| `stretchesIn(line, ranges)`, `extentOf(items, { ink })` | For `decorate`: the items in ranges next to each other on a line, as drawn, and how far items reach above and below the baseline (above) |
 
 ## Building on a built-in modifier
 
@@ -318,6 +358,7 @@ The same file runs in both. PTS for InDesign gives hooks a little less, for now:
 - `ctx.style` has the size, leading, Justification settings and indents; the demo's also has the font, hyphenation, composer settings and Single Word Justification (`singleWord`), so in InDesign a line of one word is set as with Align Left. There's no `ctx.paragraphIndex`.
 - `ctx.measure` doesn't kern, and measures in the paragraph's first font.
 - `paragraphStart` and `fitsLine` aren't called; a file with them is left out.
+- `decorate` isn't called, a `"color"` setting has no field, and there are no character styles' modifiers: `params.ranges` is never given, so a ranged modifier in a paragraph style's stack works on the whole paragraph. `ctx.hyphenationPoints` and `ctx.shape` aren't there.
 - `styleRuns` changes the size text is set and drawn at, not its own attributes: the Character panel still shows its size.
 - A move of `firstBaseline` up, onto lines already used, is ignored.
 - A `baselineShift` on `lineStart` text is left out: that text moves with the line's first character. A hyphen PTS added moves with the character before it.
