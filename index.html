@@ -43,7 +43,8 @@
   #characterPanel label.mixed > span { font-style: italic; color: #777; }
   /* Editing a named style: what changes isn't the selection. */
   #characterPanel.editing-style { background: #f6e3a8; }
-  #csStyleList { list-style: none; padding: 0; margin: 0.25em 0; }
+  #csStyleList, #psList { list-style: none; padding: 0; margin: 0.25em 0; }
+  #psList .here { color: #777; margin-left: 0.3em; }
   #csStyleList button { padding: 0 0.3em; margin-left: 0.3em; }
   #characterPanel.editing-style .text-only, #characterPanel:not(.editing-style) .style-only { display: none; }
   #characterPanel details { margin: 0.25rem 0; }
@@ -188,6 +189,16 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   </fieldset>
 
   <fieldset>
+    <legend id="paragraphLegend">Paragraph styles</legend>
+    <ul id="psList" title="The one checked is the one the settings below edit"></ul>
+    <label class="field"><span>Name</span><input type="text" id="psName" size="16"></label>
+    <button type="button" id="psApply">Apply to the selected paragraphs</button>
+    <button type="button" id="psNew">New style</button>
+    <button type="button" id="psDelete">Delete style</button>
+    <output id="psNote"></output>
+  </fieldset>
+
+  <fieldset class="paragraph">
     <legend>Font</legend>
     <label class="field"><span>Bundled</span>
       <select id="bundledFont">
@@ -246,7 +257,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     </label>
   </fieldset>
 
-  <fieldset>
+  <fieldset class="paragraph">
     <legend>Type</legend>
     <label class="field"><span>Font size (pt)</span><input type="number" id="fontSize" value="12" min="1" step="0.1"></label>
     <label class="field"><span>Leading (pt)</span><input type="number" id="leading" value="15" min="1" step="0.1"></label>
@@ -266,7 +277,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <label class="field"><span>Last line right indent (pt)</span><input type="number" id="indentLastLineRight" value="0" min="0" step="0.1"></label>
   </fieldset>
 
-  <fieldset>
+  <fieldset class="paragraph">
     <legend>Justification</legend>
     <div class="justification">
       <span></span><span>Min</span><span>Desired</span><span>Max</span>
@@ -298,7 +309,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <output id="axisNote"></output>
   </fieldset>
 
-  <fieldset>
+  <fieldset class="paragraph">
     <legend>Composer</legend>
     <label class="field"><span>Composer</span>
       <select id="composer">
@@ -309,7 +320,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <label class="field"><span>Tolerance</span><input type="number" id="tolerance" value="200" min="0" step="10"></label>
   </fieldset>
 
-  <fieldset>
+  <fieldset class="paragraph">
     <legend>Hyphenation</legend>
     <label class="field"><span>Hyphenate</span><input type="checkbox" id="hyphenate" checked></label>
     <label class="field"><span>Words with at least (letters)</span><input type="number" id="hyphenMinWord" value="5" min="1" step="1"></label>
@@ -323,7 +334,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <label class="field"><span>Hyphenation zone (pt, single-line)</span><input type="number" id="hyphenZone" value="0" min="0" step="0.1"></label>
   </fieldset>
 
-  <fieldset>
+  <fieldset class="paragraph">
     <legend>Tabs</legend>
     <label class="field"><span>Stops (pt from the frame's edge)</span><input type="text" id="tabStops" value="" placeholder='36, 120 R, 200 C, 260 .' size="16"></label>
     <label class="field"><span>Default stops every (pt)</span><input type="number" id="tabInterval" value="36" min="0" step="0.1"></label>
@@ -332,7 +343,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <button type="button" id="tabsExample">Try a table of contents</button>
   </fieldset>
 
-  <fieldset>
+  <fieldset class="paragraph">
     <legend>Bullets and numbering</legend>
     <label class="field"><span>List type</span>
       <select id="listType">
@@ -404,6 +415,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       <button type="button" id="newStyle" title="A new character style: with the selection's formatting if text is selected (and, editing text, given to it), else empty; then edited">New style</button>
       <button type="button" id="redefineStyle" class="text-only" title="The selection's style takes its formatting, and so does all text with it">Redefine</button>
       <button type="button" id="clearOverrides" class="text-only" title="The selection's own formatting goes; its style stays">Clear overrides</button>
+      <button type="button" id="clearStyles" class="text-only" title="The selection's styles go; its own formatting stays">Clear styles</button>
       <button type="button" id="duplicateStyle" class="style-only" title="A copy of the style, after it in the list, to edit">Duplicate</button>
       <button type="button" id="deleteStyle" class="style-only" title="The style goes; text with it keeps its look">Delete style</button>
     </p>
@@ -517,10 +529,11 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   import characterModifiers from "./modifiers/character.js";
   import { caretAt, hit, lineAt, lineEdges, lineSide, moveHorizontally, junctionAt, moveVertically, selectionRects, wordAt } from "./demo/caret.js";
   import {
-    boundaryAt, clearOverrides, flattened, followEdit, formatRange, formattingIn, formattingOf, MIXED, newStyle, normalized,
+    boundaryAt, clearOverrides, clearStyles, flattened, followEdit, formatRange, formattingIn, formattingOf, MIXED, newStyle, normalized,
     pinDirections, runsIn, setAttribute, setAxis, setModifier, setModifierParam, setOwn, setStyle, styleLook, withoutStyle, withStyles,
   } from "./demo/formatting.js";
   import { SAMPLES } from "./demo/samples.js";
+  import { copyStack, engineStyleOf, followParagraphs, newParagraphStyle, paragraphsIn } from "./demo/paragraph-styles.js";
   import { loadModifierFiles } from "./src/modifier-files.js";
 
   // A text box breaks a line only at a newline, so a forced line break shows
@@ -593,7 +606,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       showTimes(data.times);
     } else if (data.type === "error") {
       $("message").textContent = data.message;
-    } else if (data.type === "font" || data.type === "namedFont" || data.type === "fontAxes" || data.type === "svg") {
+    } else if (data.type === "namedFont" || data.type === "fontAxes" || data.type === "svg") {
       const key = data.type === "svg" ? "svg" : data.id;
       waiting.get(key)?.(data);
       waiting.delete(key);
@@ -603,7 +616,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     $("timing").value = `composed in ${compose.toFixed(1)} ms, drawn in ${draw.toFixed(1)} ms`;
   }
 
-  // The font in use, as the worker loaded it: { name, axes }.
+  // The paragraph style edited's font, as the worker loaded it: { name, axes }.
   let font = null;
   let stack = modifiers.map((modifier) => ({
     id: modifier.id,
@@ -651,84 +664,44 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     return { side: $("wrapSide").value, wraps: [{ points, offset: Math.max(offset || 0, 0) }] };
   }
 
-  // Sends the worker the text and settings to set.
+  // Sends the worker the text and settings to set: the paragraph styles,
+  // the one edited as the sidebar shows it, and each paragraph's.
   function update() {
-    if (!font) return;
-    const numbers = ["frameWidth", "frameHeight", "fontSize", "leading"].map((id) => $(id).valueAsNumber);
-    if (numbers.some((value) => !(value > 0))) return;
-    const [width, height, fontSize] = numbers;
-    const leading = $("autoLeading").checked ? "auto" : numbers[3];
+    keepParagraphStyle();
+    const [width, height] = ["frameWidth", "frameHeight"].map((id) => $(id).valueAsNumber);
+    if (!(width > 0 && height > 0)) return;
+    // The sidebar's notes on the style edited.
     $("leading").disabled = $("autoLeading").checked;
-    // Min, desired and max from three inputs, as fractions of their percent.
-    const triple = (prefix, scale = 100) => {
-      const [min, desired, max] = ["Min", "Desired", "Max"].map((suffix) => $(prefix + suffix).valueAsNumber / scale);
-      return { min, desired, max };
-    };
-    const wordSpacing = triple("wordSpace");
-    const letterSpacing = triple("letterSpace");
-    const glyphScaling = triple("glyphScale");
-    const widthAxis = { enabled: $("widthAxis").checked, ...triple("wdth", 1) };
-    if (![wordSpacing, letterSpacing, glyphScaling].every((t) => Object.values(t).every(Number.isFinite))) return;
-    if (!(wordSpacing.desired > 0) || wordSpacing.min < 0 || !(glyphScaling.min > 0)) return;
-    const counts = ["tolerance", "hyphenMinWord", "hyphenMinBefore", "hyphenMinAfter", "hyphenLimit", "hyphenPenalty"]
-      .map((id) => $(id).valueAsNumber);
-    if (counts.some((value) => !(value >= 0))) return;
-    const [tolerance, minWord, minBefore, minAfter, limit, penalty] = counts;
-    const [left, right, firstLine, lastLineRight] = ["indentLeft", "indentRight", "indentFirstLine", "indentLastLineRight"].map((id) => $(id).valueAsNumber || 0);
     const weight = $("hyphenWeight").valueAsNumber;
     const factor = hyphenFactor(weight);
     $("hyphenWeightShown").value = `×${factor < 1 ? factor.toFixed(2) : factor < 10 ? factor.toFixed(1) : factor.toFixed(0)}`
-      + ` (a hyphen costs ${Math.round(penalty * factor)})`;
-    const { stops: tabs, bad: badTabs } = parseTabStops($("tabStops").value);
+      + ` (a hyphen costs ${Math.round(($("hyphenPenalty").valueAsNumber || 0) * factor)})`;
+    const { bad: badTabs } = parseTabStops($("tabStops").value);
     $("tabsNote").value = badTabs.length ? `Not a stop: ${badTabs.join(", ")}` : "";
-    const tabInterval = Math.max($("tabInterval").valueAsNumber || 0, 0);
     $("text").dir = $("direction").value; // the text box reads as the text is set
 
-    const style = {
-      fontSize, leading,
-      direction: $("direction").value,
-      ...($("language").value.trim() ? { language: $("language").value.trim() } : {}),
-      features: $("features").value.split(/[\s,]+/u).filter(Boolean),
-      wordSpacing, letterSpacing, glyphScaling, widthAxis,
-      singleWord: $("singleWord").value,
-      indents: { left, right, firstLine, lastLineRight },
-      composer: $("composer").value,
-      tolerance,
-      hyphenation: {
-        enabled: $("hyphenate").checked, minWord, minBefore, minAfter, limit, penalty, weight,
-        capitalized: $("hyphenCapitalized").checked,
-        lastWord: $("hyphenLastWord").checked,
-        zone: Math.max($("hyphenZone").valueAsNumber || 0, 0),
-      },
-      tabs, tabInterval,
-      list: {
-        type: $("listType").value,
-        bullet: $("listBullet").value,
-        format: $("listFormat").value,
-        numbers: $("listNumbers").value,
-        start: Number.isFinite($("listStart").valueAsNumber) ? $("listStart").valueAsNumber : 1,
-        align: $("listAlign").value,
-        after: { tab: "\t", space: " ", en: "\u2002", none: "" }[$("listAfter").value] ?? "\t",
-        tab: Number.isFinite($("listTab").valueAsNumber) ? $("listTab").valueAsNumber : null,
-      },
-      opticalMargin: $("opticalMargin").checked ? Math.max($("opticalMarginSize").valueAsNumber || 0, 0) : 0,
-      modifiers: stack.map((use) => withStyleParams({ ...use, params: { ...use.params } })),
-    };
+    // Optical margin alignment is the story's, in every paragraph's style.
+    const opticalMargin = $("opticalMargin").checked ? Math.max($("opticalMarginSize").valueAsNumber || 0, 0) : 0;
+    const styles = paragraphStyles.map((each) => engineStyleOf(each.controls, each.stack.map((use) => withStyleParams({ ...use, params: { ...use.params } }))));
+    // A number being typed that can't be set: nothing's set till it can.
+    const edited = styles[paragraphStyles.indexOf(editedParagraphStyle())];
+    if (!edited) return;
+    const posted = styles.map((style) => ({ ...(style ?? edited), opticalMargin }));
     // Anchored objects: each object character in the text, all at one size.
     const object = { width: Math.max($("objectWidth").valueAsNumber || 0, 0), height: Math.max($("objectHeight").valueAsNumber || 0, 0) };
     const objectsIn = (text) => [...text.matchAll(new RegExp(OBJECT_CHARACTER, "g"))].map((m) => ({ char: m.index, ...object }));
     const storyText = fromTextBox($("text").value).replace(/\r\n?/g, "\n");
     followEdits(storyText);
     let paragraphStart = 0;
-    const paragraphs = storyText.split("\n").map((text) => {
-      const styled = { text, objects: objectsIn(text), ...stylesIn(paragraphStart, text.length) };
+    const paragraphs = storyText.split("\n").map((text, k) => {
+      const styled = { text, style: paragraphStyleIndex(k), objects: objectsIn(text), ...stylesIn(paragraphStart, text.length) };
       paragraphStart += text.length + 1;
       return styled;
     });
     post({
       type: "compose",
       paragraphs,
-      style,
+      styles: posted,
       frame: { x: MARGIN, y: MARGIN, width, height, ...wrapOptions() },
       overlays: overlaysHidden ? [] : [...enabledOverlays],
       pixelRatio: window.devicePixelRatio || 1,
@@ -745,6 +718,26 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   let formatting = [];
   // The named character styles, each { id, name, layout, paint, modifiers }.
   let namedStyles = [];
+  // Paragraph styles: each paragraph has one, the first unless set (its id
+  // in paragraphStyleIds, by the paragraph's index); the sidebar's
+  // paragraph settings and modifier stack are the one edited's, kept in it
+  // as they change (keepParagraphStyle).
+  let paragraphStyles = [];
+  let editedParagraph = null;
+  let paragraphStyleIds = [];
+  const PARAGRAPH_CONTROLS = [...form.querySelectorAll("fieldset.paragraph :is(input, select)[id]")].filter((element) => element.type !== "file");
+  // A control's value as settings keep it: numbers as numbers (null for
+  // none), checkboxes as true or false, the rest as strings.
+  const controlValue = (element) => (element.type === "checkbox" ? element.checked
+    : element.type === "number" ? (Number.isFinite(element.valueAsNumber) ? element.valueAsNumber : null)
+    : element.value);
+  const paragraphControls = () => Object.fromEntries(PARAGRAPH_CONTROLS.map((element) => [element.id, controlValue(element)]));
+  // As the page opens, for a style saved before a control was added.
+  const PARAGRAPH_DEFAULTS = paragraphControls();
+  const editedParagraphStyle = () => paragraphStyles.find((each) => each.id === editedParagraph) ?? paragraphStyles[0];
+  // A paragraph's style, by the paragraph's index: its index in paragraphStyles.
+  const paragraphStyleIndex = (k) => Math.max(paragraphStyles.findIndex((each) => each.id === paragraphStyleIds[k]), 0);
+  const paragraphStyleAt = (offset) => paragraphStyles[paragraphStyleIndex(paragraphsIn(currentText(), offset, offset).first)];
   // The runs as they look: each one's style under its own formatting.
   const looks = () => withStyles(formatting, namedStyles);
   // The Character panel's fonts: the bundled ones, by their file, and the
@@ -782,6 +775,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     const old = formattedText;
     formattedText = text;
     if (old !== null && text !== old) {
+      paragraphStyleIds = followParagraphs(paragraphStyleIds, old, text, typedHint?.at ?? null);
       formatting = followEdit(formatting, old, text, typedHint);
       typedHint = null;
       showFormattedRuns();
@@ -904,6 +898,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     const key = `${start},${end},${after},${formattedText}`;
     if (!force && key === shownSelection) return;
     shownSelection = key;
+    showParagraphStyles();
     const style = panelMode === "style" ? editedStyle() : null;
     const shown = style ? { ...formattingIn([styleAsRun(style)], 0, 1), styles: { [style.id]: true } } : formattingIn(looks(), start, after ? start + 1 : end);
     showNamedStyles(shown.styles);
@@ -1018,8 +1013,9 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       weight.placeholder = "the font's";
       return;
     }
-    const name = fontName ?? "";
-    let axes = name ? axesOf.get(name) : font?.axes;
+    // No font of its own: its paragraph's.
+    const name = fontName || (panelMode === "style" ? editedParagraphStyle() : paragraphStyleAt(selection().start))?.controls.bundledFont || "";
+    let axes = name ? axesOf.get(name) : null;
     if (name && !axesOf.has(name)) {
       axesOf.set(name, null);
       ask({ type: "fontAxes", name }).then((answer) => {
@@ -1048,12 +1044,13 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     }));
   }
 
-  // A font the text or a style names in the Font menu, so it can show it.
-  function showFontOption(value) {
+  // A font the text or a style names in a Font menu (the Character
+  // panel's, or the paragraph's), so it can show it.
+  function showFontOption(value, menu = $("csFont")) {
     if (typeof value !== "string" || !value) return;
-    const option = [...$("csFont").options].find((each) => each.value === value);
+    const option = [...menu.options].find((each) => each.value === value);
     if (option) option.textContent = fontLabel(value);
-    else $("csFont").append(new Option(fontLabel(value), value));
+    else menu.append(new Option(fontLabel(value), value));
   }
   // A font file loaded in the worker, then chosen in the Font menu, so the
   // selection (or the style edited) takes it.
@@ -1061,15 +1058,11 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     const file = event.target.files[0];
     event.target.value = "";
     if (!file) return;
-    const name = `file:${file.name}`;
-    const data = await file.arrayBuffer();
-    const answer = await ask({ type: "namedFont", name, data }, [data]);
-    if (answer.error) {
-      $("characterStyleNote").value = `Could not load ${file.name}: ${answer.error}`;
+    const { name, error } = await loadFontFile(file);
+    if (error) {
+      $("characterStyleNote").value = `Could not load ${file.name}: ${error}`;
       return;
     }
-    loadedFonts.add(name);
-    showFontOption(name);
     $("csFont").value = name;
     $("csFont").dispatchEvent(new Event("input", { bubbles: true }));
   });
@@ -1127,6 +1120,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     const { start, end } = selection();
     $("redefineStyle").disabled = editing || !shownSelectionStyle() || end <= start;
     $("clearOverrides").disabled = editing || end <= start;
+    $("clearStyles").disabled = editing || end <= start;
     $("clearSelectionFormatting").disabled = editing;
   }
   // The selection's styles: each on all of it (true) or some (MIXED).
@@ -1190,6 +1184,9 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     namedStyles = namedStyles.map((each) => (each === style ? { ...each, ...formattingOf(looks(), start, end) } : each));
     formatting = clearOverrides(formatting, start, end);
     stylesChanged();
+  });
+  $("clearStyles").addEventListener("click", () => {
+    if (formatSelection((runs, start, end) => clearStyles(runs, start, end))) showSelection(true);
   });
   $("clearOverrides").addEventListener("click", () => {
     if (formatSelection((runs, start, end) => clearOverrides(runs, start, end))) showSelection(true);
@@ -1654,9 +1651,12 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     for (const { modifier, file } of loaded) {
       registry[modifier.id] = modifier;
       userFiles.set(modifier.id, file);
-      const use = stack.find((entry) => entry.id === modifier.id);
-      if (use) use.params = { ...paramDefaults(modifier.params), ...use.params };
-      else stack.push({ id: modifier.id, enabled: false, params: paramDefaults(modifier.params) });
+      // In every paragraph style's stack.
+      for (const each of new Set([stack, ...paragraphStyles.map((style) => style.stack)])) {
+        const use = each.find((entry) => entry.id === modifier.id);
+        if (use) use.params = { ...paramDefaults(modifier.params), ...use.params };
+        else each.push({ id: modifier.id, enabled: false, params: paramDefaults(modifier.params) });
+      }
     }
     const note = loaded.length > 0 ? [`Loaded ${loaded.map(({ modifier }) => modifier.name ?? modifier.id).join(", ")}.`] : [];
     $("modifierFilesNote").value = [...note, ...problems].join(" ");
@@ -1705,23 +1705,38 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 
   // Fonts.
 
-  // The worker loads the font; the page keeps its name and axes.
-  async function useFont(data, name) {
-    const answer = await ask({ type: "font", data, name }, [data]);
-    if (answer.error) {
-      $("fontName").value = `Could not load ${name}: ${answer.error}`;
-      return;
-    }
-    font = { name: answer.name, axes: answer.axes };
-    $("fontName").value = name;
+  // A font file of the user's own, loaded in the worker by "file:" and its
+  // name, for paragraph styles and character formatting to name, in both
+  // Font menus: { name } or { error }.
+  async function loadFontFile(file) {
+    const name = `file:${file.name}`;
+    const data = await file.arrayBuffer();
+    const answer = await ask({ type: "namedFont", name, data }, [data]);
+    if (answer.error) return { error: answer.error };
+    loadedFonts.add(name);
+    axesOf.delete(name);
+    showFontOption(name);
+    showFontOption(name, $("bundledFont"));
+    return { name };
+  }
+
+  // The paragraph style edited's font, as the worker loads it: its axes
+  // for the width axis controls, their values its range if reset (a font
+  // newly chosen), else as they are.
+  async function showParagraphFont(reset) {
+    const name = $("bundledFont").value;
+    const answer = await ask({ type: "fontAxes", name });
+    if ($("bundledFont").value !== name) return; // another chosen meanwhile
+    font = { name: fontLabel(name), axes: answer.error ? {} : answer.axes };
+    $("fontName").value = answer.error ? (name.startsWith("file:") ? `${name.slice(5)} isn't loaded: choose its file again.` : answer.error) : "";
+    showWidthAxis(font.axes.wdth, reset);
     showSelection(true);
-    showWidthAxis(font.axes.wdth);
     scheduleUpdate();
   }
 
   // The width axis controls take the font's own range, or are off for a
   // font without one.
-  function showWidthAxis(axis) {
+  function showWidthAxis(axis, reset) {
     const ids = ["widthAxis", "wdthMin", "wdthDesired", "wdthMax"];
     for (const id of ids) $(id).disabled = !axis;
     if (!axis) {
@@ -1729,23 +1744,114 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       return;
     }
     for (const id of ids.slice(1)) Object.assign($(id), { min: axis.min, max: axis.max });
-    $("wdthMin").value = axis.min;
-    $("wdthDesired").value = axis.default;
-    $("wdthMax").value = axis.max;
+    if (reset || !Number.isFinite($("wdthMin").valueAsNumber)) {
+      $("wdthMin").value = axis.min;
+      $("wdthDesired").value = axis.default;
+      $("wdthMax").value = axis.max;
+    }
     $("axisNote").value = `Width axis ${axis.min}–${axis.max}, default ${axis.default}.`;
-  }
-
-  async function useBundledFont(url) {
-    const response = await fetch(url);
-    if (response.ok) await useFont(await response.arrayBuffer(), url.split("/").pop());
-    else $("fontName").value = `Could not fetch ${url}`;
   }
 
   $("font").addEventListener("change", async (event) => {
     const file = event.target.files[0];
-    if (file) await useFont(await file.arrayBuffer(), file.name);
+    event.target.value = "";
+    if (!file) return;
+    const { name, error } = await loadFontFile(file);
+    if (error) {
+      $("fontName").value = `Could not load ${file.name}: ${error}`;
+      return;
+    }
+    $("bundledFont").value = name;
+    await showParagraphFont(true);
   });
-  $("bundledFont").addEventListener("change", (event) => useBundledFont(event.target.value));
+  $("bundledFont").addEventListener("change", () => showParagraphFont(true));
+
+  function keepParagraphStyle() {
+    const style = editedParagraphStyle();
+    if (!style) return;
+    style.controls = paragraphControls();
+    style.stack = stack;
+  }
+
+  // The sidebar set to edit a paragraph style; keep: the one edited kept
+  // first, as the sidebar has it (not one being deleted).
+  function editParagraphStyle(id, keep = true) {
+    if (keep) keepParagraphStyle();
+    editedParagraph = id;
+    const style = editedParagraphStyle();
+    showFontOption(style.controls.bundledFont, $("bundledFont"));
+    applyControls(style.controls);
+    stack = style.stack;
+    buildStack();
+    showParagraphStyles();
+    showParagraphFont(false);
+  }
+
+  // The list, the style edited checked; ¶ after those of the paragraphs
+  // selected. The name field renames the one edited.
+  function showParagraphStyles() {
+    const edited = editedParagraphStyle();
+    const text = currentText();
+    const { start, end } = selection();
+    const { first, last } = paragraphsIn(text, start, end);
+    const here = new Set();
+    for (let k = first; k <= last; k++) here.add(paragraphStyles[paragraphStyleIndex(k)]);
+    $("psList").replaceChildren(...paragraphStyles.map((each) => {
+      const item = document.createElement("li");
+      const label = document.createElement("label");
+      const radio = Object.assign(document.createElement("input"), { type: "radio", name: "psEdited", checked: each === edited });
+      radio.addEventListener("input", () => {
+        editParagraphStyle(each.id);
+        scheduleUpdate();
+      });
+      label.append(radio, ` ${each.name}`);
+      item.append(label);
+      if (here.has(each)) item.append(Object.assign(document.createElement("span"), { className: "here", textContent: "¶", title: "The selected paragraphs' style" }));
+      return item;
+    }));
+    $("paragraphLegend").textContent = `Paragraph styles: editing ${edited?.name ?? ""}`;
+    if (document.activeElement !== $("psName")) $("psName").value = edited?.name ?? "";
+    $("psDelete").disabled = paragraphStyles.length < 2;
+  }
+
+  $("psName").addEventListener("input", () => {
+    const style = editedParagraphStyle();
+    const name = $("psName").value.trim();
+    if (!style || !name) return;
+    style.name = name;
+    showParagraphStyles();
+  });
+  $("psName").addEventListener("change", () => showParagraphStyles());
+  $("psApply").addEventListener("click", () => {
+    followEdits(currentText());
+    const { start, end } = selection();
+    const { first, last } = paragraphsIn(currentText(), start, end);
+    const id = editedParagraphStyle().id;
+    paragraphStyleIds = followParagraphs(paragraphStyleIds, currentText(), currentText());
+    for (let k = first; k <= last; k++) paragraphStyleIds[k] = id;
+    showParagraphStyles();
+    scheduleUpdate();
+  });
+  // A new style, a copy of the one edited, then edited.
+  $("psNew").addEventListener("click", () => {
+    keepParagraphStyle();
+    const style = newParagraphStyle(paragraphStyles, paragraphControls(), stack);
+    paragraphStyles.push(style);
+    editParagraphStyle(style.id);
+    scheduleUpdate();
+  });
+  // Its paragraphs take the first style left.
+  $("psDelete").addEventListener("click", () => {
+    const style = editedParagraphStyle();
+    if (paragraphStyles.length < 2) return;
+    followEdits(currentText());
+    const index = paragraphStyles.indexOf(style);
+    paragraphStyles.splice(index, 1);
+    const instead = paragraphStyles[0].id;
+    paragraphStyleIds = followParagraphs(paragraphStyleIds, currentText(), currentText()).map((id, k) => (paragraphStyleIndex(k) === 0 && id !== instead ? instead : id));
+    editParagraphStyle(paragraphStyles[Math.min(index, paragraphStyles.length - 1)].id, false);
+    scheduleUpdate();
+  });
 
   // Wiring. Control listeners update state first; the form listener redraws.
 
@@ -1835,11 +1941,13 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   // A table of contents: chapter numbers on a left stop, titles after them,
   // page numbers on a right stop at the frame's end with a dot leader.
   // New text in the text box, from a sample or an example: the character
-  // styles over the old text go.
+  // styles over the old text go, and its paragraphs take the paragraph
+  // style edited.
   function replaceText(value) {
     $("text").value = value;
     formatting = [];
     formattedText = null;
+    paragraphStyleIds = currentText().split("\n").map(() => editedParagraphStyle()?.id ?? null);
     showFormattedRuns();
     showSelection(true);
   }
@@ -1880,7 +1988,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       $("language").value = sample.language;
       if ($("bundledFont").value !== sample.font) {
         $("bundledFont").value = sample.font;
-        await useBundledFont(sample.font);
+        await showParagraphFont(true);
       }
       scheduleUpdate();
     });
@@ -1910,26 +2018,32 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 
   // The text and every setting, as JSON on the clipboard: each control by its
   // id (numbers as numbers, checkboxes as true or false), the font in use, the
-  // modifier stack in order, and the overlays shown. A font or modifier file
-  // of your own is named, not included.
+  // modifier stack in order, the overlays shown, the character formatting and
+  // styles, and the paragraph styles and each paragraph's. The paragraph
+  // settings and modifier stack are the paragraph style edited's. A font or
+  // modifier file of your own is named, not included.
   function settingsJSON() {
     // The runs as they are over the text saved, an edit not yet composed too.
     followEdits(currentText());
+    keepParagraphStyle();
     const controls = {};
     for (const element of forms.flatMap((each) => [...each.querySelectorAll("input[id], select[id], textarea[id]")])) {
-      // The character controls show the selection's formatting, saved as runs.
-      if (element.type === "file" || element.id === "text" || element.id.startsWith("cs")) continue;
-      controls[element.id] = element.type === "checkbox" ? element.checked
-        : element.type === "number" ? (Number.isFinite(element.valueAsNumber) ? element.valueAsNumber : null)
-        : element.value;
+      // The character controls show the selection's formatting, saved as
+      // runs; the paragraph style's name is saved with it.
+      if (element.type === "file" || element.id === "text" || element.id.startsWith("cs") || element.id.startsWith("ps")) continue;
+      controls[element.id] = controlValue(element);
     }
+    const savedStack = (uses) => uses.map(({ id, enabled, params }) => ({
+      id, enabled, params, ...(userFiles.has(id) ? { file: userFiles.get(id) } : {}),
+    }));
     return JSON.stringify({
       text: fromTextBox($("text").value),
-      font: $("fontName").value,
+      font: fontLabel($("bundledFont").value),
       controls,
-      modifiers: stack.map(({ id, enabled, params }) => ({
-        id, enabled, params, ...(userFiles.has(id) ? { file: userFiles.get(id) } : {}),
-      })),
+      modifiers: savedStack(stack),
+      paragraphStyles: paragraphStyles.map(({ id, name, controls: values, stack: uses }) => ({ id, name, controls: values, stack: savedStack(uses) })),
+      paragraphStyle: editedParagraphStyle()?.id ?? null,
+      paragraphStyleIds: followParagraphs(paragraphStyleIds, currentText(), currentText()),
       overlays: OVERLAYS.filter((o) => enabledOverlays.has(o.id)).map((o) => o.id),
       formatting,
       namedStyles,
@@ -1999,6 +2113,19 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     }
   }
 
+  // A saved modifier stack, the modifiers not loaded left out, and built-in
+  // ones newer than the settings joining at the end, off.
+  function restoredStack(uses) {
+    const kept = uses.filter((use) => registry[use?.id]).map((use) => ({
+      id: use.id,
+      enabled: Boolean(use.enabled),
+      params: { ...paramDefaults(registry[use.id].params), ...use.params },
+    }));
+    const added = modifiers.filter((modifier) => !kept.some((use) => use.id === modifier.id))
+      .map((modifier) => ({ id: modifier.id, enabled: false, params: paramDefaults(modifier.params) }));
+    return [...kept, ...added];
+  }
+
   function restoreSettings(saved) {
     if (typeof saved.text === "string") $("text").value = toTextBox(saved.text);
     // Formatting runs, or the overlapping character styles saved before them.
@@ -2022,15 +2149,21 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       showFormattedRuns();
     }
     applyControls(saved.controls);
-    if (Array.isArray(saved.modifiers)) {
-      const kept = saved.modifiers.filter((use) => registry[use.id]).map((use) => ({
-        id: use.id,
-        enabled: Boolean(use.enabled),
-        params: { ...paramDefaults(registry[use.id].params), ...use.params },
+    if (Array.isArray(saved.modifiers)) stack = restoredStack(saved.modifiers);
+    // Paragraph styles; settings saved before them, one of the paragraph
+    // settings saved, which every paragraph has.
+    const styles = (Array.isArray(saved.paragraphStyles) ? saved.paragraphStyles : [])
+      .filter((style) => typeof style?.id === "string" && typeof style.name === "string" && style.controls && typeof style.controls === "object");
+    if (styles.length > 0) {
+      paragraphStyles = styles.map(({ id, name, controls, stack: uses }) => ({
+        id, name, controls: { ...PARAGRAPH_DEFAULTS, ...controls }, stack: Array.isArray(uses) ? restoredStack(uses) : copyStack(stack),
       }));
-      // Built-in modifiers newer than the saved settings join at the end, off.
-      const added = stack.filter((use) => !kept.some((k) => k.id === use.id)).map((use) => ({ ...use, enabled: false }));
-      stack = [...kept, ...added];
+      editedParagraph = paragraphStyles.some((style) => style.id === saved.paragraphStyle) ? saved.paragraphStyle : paragraphStyles[0].id;
+      if (Array.isArray(saved.paragraphStyleIds)) paragraphStyleIds = saved.paragraphStyleIds.map((id) => (typeof id === "string" ? id : null));
+      const edited = editedParagraphStyle();
+      showFontOption(edited.controls.bundledFont, $("bundledFont"));
+      applyControls(edited.controls);
+      stack = edited.stack;
     }
     if (Array.isArray(saved.overlays)) {
       enabledOverlays.clear();
@@ -2049,15 +2182,14 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   showModifierChoice();
   const saved = savedSettings();
   if (saved) restoreSettings(saved);
+  // Without saved paragraph styles, one, the settings as they are.
+  if (paragraphStyles.length === 0) {
+    paragraphStyles = [{ id: "ps0", name: "Basic Paragraph", controls: paragraphControls(), stack }];
+    editedParagraph = "ps0";
+  }
   buildStack();
   showSelection(true);
-  await useBundledFont($("bundledFont").value);
-  // Loading the font set the width axis controls to its range: the saved
-  // values go back over it.
-  if (saved) {
-    applyControls(saved.controls);
-    scheduleUpdate();
-  }
+  await showParagraphFont(!saved);
 </script>
 </body>
 </html>

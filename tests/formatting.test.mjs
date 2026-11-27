@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  boundaryAt, clearOverrides, directionPins, engineLayout, flattened, followEdit, formatRange, formattingIn, formattingOf, MIXED, newStyle,
+  boundaryAt, clearOverrides, clearStyles, directionPins, engineLayout, flattened, followEdit, formatRange, formattingIn, formattingOf, MIXED, newStyle,
   normalized, pinDirections, runsIn, setAttribute, setModifier, setAxis, setModifierParam, setOwn, setStyle, styleLook, withoutStyle, withStyles,
 } from "../demo/formatting.js";
 import { caretAt, caretMap, hit, hitTest, lineAt, lineEdges, lineSide, moveHorizontally, junctionAt, moveVertically, selectionRects, wordAt } from "../demo/caret.js";
@@ -539,6 +539,10 @@ test("named character styles: text looks as its style, its own formatting over i
   assert.deepEqual(clearOverrides(runs, 0, 10), [{ start: 2, end: 6, styles: ["cs1"], layout: {}, paint: {}, modifiers: [] }]);
   // A style taken off: its own formatting stays.
   assert.deepEqual(setStyle(runs, 0, 10, "cs1", false), [{ start: 4, end: 6, layout: { tracking: 50 }, paint: {}, modifiers: [] }]);
+  // Clear Styles: all its styles go, stacked ones too, its own formatting stays; only over the selection.
+  const stackedRuns = setStyle(runs, 0, 10, "cs2", true);
+  assert.deepEqual(clearStyles(stackedRuns, 0, 10), [{ start: 4, end: 6, layout: { tracking: 50 }, paint: {}, modifiers: [] }]);
+  assert.deepEqual(clearStyles(stackedRuns, 0, 3).map((run) => [run.start, run.end, run.styles]), [[3, 4, ["cs1", "cs2"]], [4, 6, ["cs1", "cs2"]], [6, 10, ["cs2"]]]);
   // Saved before styles stacked: one style, as a list of one.
   assert.deepEqual(normalized([{ start: 0, end: 2, style: "cs1", layout: {}, paint: {}, modifiers: [] }])[0].styles, ["cs1"]);
 });

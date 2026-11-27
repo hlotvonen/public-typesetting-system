@@ -525,6 +525,15 @@ export function clearOverrides(runs, start, end) {
   });
 }
 
+// The text from start to end with no named styles, its own formatting kept
+// (the opposite of clearOverrides).
+export function clearStyles(runs, start, end) {
+  return formatRange(runs, start, end, (run) => {
+    delete run.styles;
+    delete run.style;
+  });
+}
+
 // An attribute set from start to end as the Character panel sets it: value,
 // or the attribute's value with nothing set (plain), which takes it off,
 // unless the text's named styles set it, so it's set to plain over them.

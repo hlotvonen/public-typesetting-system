@@ -6,24 +6,26 @@
 //
 // Messages in, each { type, ... }, handled in order:
 //   canvas    { canvas }: the OffscreenCanvas to draw on
-//   font      { id, data, name }: the font to set the text in; answered with
-//             font { id, name, axes } or { id, error }
-//   namedFont { id, data, name }: a font of the user's own for runs to name
-//             (name, "file:" and its file's name), as bundled ones are;
-//             answered with namedFont { id, name } or { id, error }
-//   fontAxes  { id, name }: a font's variation axes, a named one's (loaded
-//             first if it's a bundled one not loaded yet), or with name ""
-//             the font the text is set in; answered with fontAxes { id, axes }
-//             ({ tag: { min, default, max } }) or { id, error }
+//   namedFont { id, data, name }: a font of the user's own for paragraph
+//             styles and runs to name (name, "file:" and its file's name),
+//             as bundled ones are; answered with namedFont { id, name } or
+//             { id, error }
+//   fontAxes  { id, name }: a named font's variation axes (loaded first if
+//             it's a bundled one not loaded yet); answered with fontAxes
+//             { id, axes } ({ tag: { min, default, max } }) or { id, error }
 //   modifiers { files, taken }: users' modifier files (modifier-files.js),
 //             loaded as the page loaded them
-//   compose   { paragraphs, style, frame, overlays, pixelRatio }: what to
-//             set, each paragraph { text, objects, runs, paints }, paints
-//             [{ start, end, paint }] for render.js's paintOf. Only the
-//             latest is composed when several are waiting. A bundled font
-//             named in it ("font": "fonts/EBGaramond.ttf", a run's or a
-//             modifier's) is loaded when first named, and the text set again
-//             in it once it is; till then, in the paragraph's.
+//   compose   { paragraphs, styles, frame, overlays, pixelRatio }: what to
+//             set, each paragraph { text, style, objects, runs, paints },
+//             style its index in styles, the paragraph styles, each with its
+//             font by name; paints [{ start, end, paint }] for render.js's
+//             paintOf. Only the latest is composed when several are waiting.
+//             A bundled font named in it ("font": "fonts/EBGaramond.ttf", a
+//             style's, a run's or a modifier's) is loaded when first named,
+//             and the text set again once it is: a run's in the paragraph's
+//             font till then, nothing till a style's is. A style's font that
+//             isn't loaded and can't be (a font file of the user's not chosen
+//             again since the page opened) is EB Garamond.
 //   svg       {}: answered with svg { markup }, the page last drawn as SVG
 // Messages out: ready {} once loaded (messages sent before then may be lost),
 // frame { size, overlays, caret, times } after drawing on the canvas, page
@@ -63,12 +65,15 @@ const registry = Object.fromEntries([...modifiers, ...characterModifiers].map((m
 // Shaping and break candidates kept between composes (compose's options.cache).
 const cache = {};
 let canvas = null;
-let font = null;
 let fallbackFonts = [];
-// Bundled fonts by their file ("fonts/EBGaramond.ttf"), for runs naming
-// theirs (the paragraph style's fonts); those being fetched.
+// Fonts by name, bundled ones by their file ("fonts/EBGaramond.ttf"), the
+// user's by "file:" and theirs, for paragraph styles and runs naming
+// theirs; bundled ones being fetched, and those that couldn't be.
 const fontsByName = {};
 const fetching = new Set();
+const failed = new Set();
+const BUNDLED = /^fonts\/[\w.-]+\.(?:ttf|otf)$/u;
+const DEFAULT_FONT = "fonts/EBGaramond.ttf";
 let hyphenate = null;
 let last = null; // the last page drawn, for svg
 let requested = null; // the last compose request, to compose again when something arrives
@@ -116,13 +121,6 @@ postMessage({ type: "ready" });
 async function handle(message) {
   if (message.type === "canvas") {
     canvas = message.canvas;
-  } else if (message.type === "font") {
-    try {
-      font = loadFont(message.data, message.name);
-      postMessage({ type: "font", id: message.id, name: font.name, axes: font.axes });
-    } catch (error) {
-      postMessage({ type: "font", id: message.id, error: error.message ?? String(error) });
-    }
   } else if (message.type === "namedFont") {
     try {
       fontsByName[message.name] = loadFont(message.data, message.name.replace(/^file:/u, ""));
@@ -132,7 +130,7 @@ async function handle(message) {
     }
   } else if (message.type === "fontAxes") {
     try {
-      const named = message.name ? fontsByName[message.name] ?? await loadBundled(message.name) : font;
+      const named = fontsByName[message.name] ?? await loadBundled(message.name);
       if (!named) throw new Error(`${message.name || "No font"} isn't loaded`);
       postMessage({ type: "fontAxes", id: message.id, axes: named.axes ?? {} });
     } catch (error) {
@@ -150,11 +148,16 @@ async function handle(message) {
   }
 }
 
-function composeAndDraw({ paragraphs, style, frame: frameOptions, overlays: shown, pixelRatio }) {
-  if (!font) return;
-  loadNamedFonts(paragraphs);
-  const paragraphStyle = { ...style, font, fallbackFonts, fonts: fontsByName };
-  const story = { paragraphs: paragraphs.map(({ text, objects, runs }) => ({ text, style: paragraphStyle, objects, runs })) };
+function composeAndDraw({ paragraphs, styles, frame: frameOptions, overlays: shown, pixelRatio }) {
+  loadNamedFonts({ paragraphs, styles });
+  // A style's bundled font still loading: nothing's drawn till it's loaded.
+  const loading = (name) => BUNDLED.test(name ?? "") && !fontsByName[name] && !failed.has(name);
+  if (styles.some((style) => loading(style.font))) return;
+  const paragraphStyles = styles.map((style) => ({
+    ...style, font: fontsByName[style.font] ?? fontsByName[DEFAULT_FONT] ?? fallbackFonts[0], fallbackFonts, fonts: fontsByName,
+  }));
+  if (paragraphStyles.some((style) => !style.font)) return; // EB Garamond, wanted, still loading
+  const story = { paragraphs: paragraphs.map(({ text, style, objects, runs }) => ({ text, style: paragraphStyles[style] ?? paragraphStyles[0], objects, runs })) };
   const paintOf = paintsOf(paragraphs);
   const { x, y, width, height, ...wrap } = frameOptions;
   const frame = createFrame(x, y, width, height, wrap);
@@ -183,24 +186,29 @@ function composeAndDraw({ paragraphs, style, frame: frameOptions, overlays: show
 
 // A bundled font by its file, loaded now if it isn't; null for another name.
 async function loadBundled(name) {
-  if (!/^fonts\/[\w.-]+\.(?:ttf|otf)$/u.test(name)) return null;
+  if (!BUNDLED.test(name)) return null;
   fontsByName[name] ??= loadFont(await fetched(name, "arrayBuffer"), name.split("/").pop());
   return fontsByName[name];
 }
 
-// The bundled fonts the paragraphs name and aren't loaded or being fetched,
-// fetched; each sets the text again when it's loaded.
-function loadNamedFonts(paragraphs) {
-  const named = JSON.stringify(paragraphs).match(/"font":"fonts\/[\w.-]+\.(?:ttf|otf)"/gu) ?? [];
-  for (const name of new Set(named.map((found) => found.slice(8, -1)))) {
-    if (fontsByName[name] || fetching.has(name)) continue;
+// The bundled fonts named (in the paragraphs and their styles, and the
+// default) and not loaded or being fetched, fetched; each sets the text
+// again when it's loaded, or couldn't be.
+function loadNamedFonts(named) {
+  const found = JSON.stringify(named).match(/"font":"fonts\/[\w.-]+\.(?:ttf|otf)"/gu) ?? [];
+  for (const name of new Set([DEFAULT_FONT, ...found.map((each) => each.slice(8, -1))])) {
+    if (fontsByName[name] || fetching.has(name) || failed.has(name)) continue;
     fetching.add(name);
     fetched(name, "arrayBuffer")
       .then((data) => {
         fontsByName[name] = loadFont(data, name.split("/").pop());
         composeAgain();
       })
-      .catch((error) => console.warn(`Could not load ${name}:`, error));
+      .catch((error) => {
+        console.warn(`Could not load ${name}:`, error);
+        failed.add(name);
+        composeAgain();
+      });
   }
 }
 
