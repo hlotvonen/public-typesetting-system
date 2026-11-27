@@ -14,8 +14,8 @@ export default {
       options: [{ value: "size", label: "Size" }, { value: "axis", label: "An axis" }],
     },
     axis: { type: "text", default: "wght", label: "Axis (for Ramp: An axis)" },
-    from: { type: "number", default: 8, step: 1, label: "From" },
-    to: { type: "number", default: 24, step: 1, label: "To" },
+    from: { type: "number", default: 8, step: 0.1, label: "From" },
+    to: { type: "number", default: 24, step: 0.1, label: "To" },
     each: {
       type: "select", default: "letter", label: "Changing at",
       options: [{ value: "letter", label: "Each letter" }, { value: "word", label: "Each word" }],

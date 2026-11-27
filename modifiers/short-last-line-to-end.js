@@ -14,7 +14,7 @@ export default {
   name: "Short last line to end",
 
   params: {
-    shorter: { type: "number", default: 50, min: 0, max: 100, step: 5, label: "Shorter than (% of width)" },
+    shorter: { type: "number", default: 50, min: 0, max: 100, step: 1, label: "Shorter than (% of width)" },
   },
 
   align(line, ctx, params) {

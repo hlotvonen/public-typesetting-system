@@ -52,8 +52,8 @@ export default {
     omission: { type: "boolean", default: true, label: "Keep – – together" },
     suffixes: { type: "boolean", default: true, label: "No break before a suffix (New York -lennolle)" },
     pattern: { type: "text", default: "", label: "Your own (regular expression)" },
-    thin: { type: "number", default: 0.5, min: 0, max: 1, step: 0.05, label: "Thin space (× word space)" },
-    hair: { type: "number", default: 0.2, min: 0, max: 1, step: 0.05, label: "Hair space (× word space), at dashes" },
+    thin: { type: "number", default: 0.5, min: 0, max: 1, step: 0.01, label: "Thin space (× word space)" },
+    hair: { type: "number", default: 0.2, min: 0, max: 1, step: 0.01, label: "Hair space (× word space), at dashes" },
   },
 
   ...spotHooks(spotsOf),

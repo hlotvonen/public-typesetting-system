@@ -35,7 +35,7 @@ export default {
   name: "Soft justify",
 
   params: {
-    zone: { type: "number", default: 6, min: 0, max: 24, step: 0.5, unit: "length", label: "Tolerance zone" },
+    zone: { type: "number", default: 6, min: 0, max: 24, step: 0.1, unit: "length", label: "Tolerance zone" },
     lastLine: { type: "boolean", default: false, label: "Last line too" },
   },
 

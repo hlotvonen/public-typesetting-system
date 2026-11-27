@@ -21,7 +21,7 @@ export default {
   id: "headline",
   name: "Headline (Devanagari)",
   params: {
-    max: { type: "number", default: 0.25, min: 0, max: 2, step: 0.05, label: "Max per join (em)" },
+    max: { type: "number", default: 0.25, min: 0, max: 2, step: 0.01, label: "Max per join (em)" },
     order: {
       type: "select", default: "before",
       options: [

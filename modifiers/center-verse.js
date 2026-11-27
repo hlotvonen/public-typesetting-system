@@ -16,7 +16,7 @@ export default {
   name: "Center verse",
   params: {
     width: {
-      type: "number", default: 288, min: 0, max: 5000, step: 1,
+      type: "number", default: 288, min: 0, max: 5000, step: 0.1,
       unit: "length", label: "Center on width",
     },
   },

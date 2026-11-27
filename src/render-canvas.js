@@ -49,6 +49,16 @@ export function drawCanvas(canvas, result, frame, scale, { paintOf } = {}) {
     ctx.globalAlpha = painted.opacity;
     return painted.color;
   };
+  // Paint's rotateAbout (render.js's Paint), on a line whose baseline is
+  // at y: the context turned about its point.
+  const turnAbout = (paint, baseline) => {
+    const angle = Number(paint?.rotateAbout?.angle) || 0;
+    if (angle === 0) return;
+    const [px, py] = [Number(paint.rotateAbout.x) || 0, baseline - (Number(paint.rotateAbout.y) || 0)];
+    ctx.translate(px, py);
+    ctx.rotate((-angle * Math.PI) / 180);
+    ctx.translate(-px, -py);
+  };
   const drawItem = (item, lineBaseline, paint) => {
     const baseline = lineBaseline - (item.baselineShift ?? 0);
     if (item.kind === "box") {
@@ -71,6 +81,7 @@ export function drawCanvas(canvas, result, frame, scale, { paintOf } = {}) {
     if (item.kind === "rule") {
       // A bar: Devanagari's headline across a gap the line stretched.
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      turnAbout(paint, lineBaseline);
       ctx.fillStyle = use(paint?.fill, paint?.tint);
       if (paint?.fill !== "none") ctx.fillRect(item.x, baseline - item.top, item.drawnWidth ?? item.width, item.top - item.bottom);
       ctx.globalAlpha = 1;
@@ -83,8 +94,11 @@ export function drawCanvas(canvas, result, frame, scale, { paintOf } = {}) {
     // dx and dy: the shaper's offset from the pen, y up (marks on their base).
     const x = item.x + (item.dx ?? 0) + offsetX;
     const y = baseline - (item.dy ?? 0) - offsetY;
-    // Skewed about the baseline, the glyph's top to the right.
-    ctx.setTransform(scale, 0, 0, scale, scale * x, scale * y);
+    // Turned with its word (rotateAbout), then skewed about the baseline,
+    // the glyph's top to the right.
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    turnAbout(paint, lineBaseline);
+    ctx.translate(x, y);
     if (rotate !== 0) {
       ctx.translate(pivot, 0);
       ctx.rotate((-rotate * Math.PI) / 180);

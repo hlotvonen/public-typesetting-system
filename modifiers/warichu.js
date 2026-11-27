@@ -16,8 +16,8 @@ export default {
   ranged: true,
   params: {
     lines: { type: "number", default: 2, min: 1, max: 4, step: 1, label: "Lines" },
-    size: { type: "number", default: 50, min: 10, max: 100, step: 5, label: "Size (% of the text's)" },
-    gap: { type: "number", default: 0, min: -12, max: 24, step: 0.25, unit: "length", label: "Line spacing" },
+    size: { type: "number", default: 50, min: 10, max: 100, step: 1, label: "Size (% of the text's)" },
+    gap: { type: "number", default: 0, min: -12, max: 24, step: 0.1, unit: "length", label: "Line spacing" },
     align: {
       type: "select", default: "justify", label: "Alignment",
       options: [
@@ -27,8 +27,8 @@ export default {
     },
     minBefore: { type: "number", default: 2, min: 1, max: 20, step: 1, label: "Fewest characters before a break" },
     minAfter: { type: "number", default: 2, min: 1, max: 20, step: 1, label: "Fewest characters after a break" },
-    paddingStart: { type: "number", default: 0, min: 0, max: 24, step: 0.25, unit: "length", label: "Space at its start (inside the bracket)" },
-    paddingEnd: { type: "number", default: 0, min: 0, max: 24, step: 0.25, unit: "length", label: "Space at its end (inside the bracket)" },
+    paddingStart: { type: "number", default: 0, min: 0, max: 24, step: 0.1, unit: "length", label: "Space at its start (inside the bracket)" },
+    paddingEnd: { type: "number", default: 0, min: 0, max: 24, step: 0.1, unit: "length", label: "Space at its end (inside the bracket)" },
     brackets: { type: "boolean", default: true, label: "Brackets as tall as its lines" },
   },
 

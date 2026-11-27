@@ -19,9 +19,9 @@ export default {
   name: "Humane body",
   ranged: true,
   params: {
-    droop: { type: "number", default: 15, min: 0, max: 45, step: 1, unit: "length", label: "Droop at the frame's edge" },
-    shift: { type: "number", default: 5, min: 0, max: 45, step: 1, unit: "length", label: "Shift left or right" },
-    drift: { type: "number", default: 3, min: 0, max: 30, step: 1, unit: "length", label: "Drift down, each line" },
+    droop: { type: "number", default: 15, min: 0, max: 45, step: 0.1, unit: "length", label: "Droop at the frame's edge" },
+    shift: { type: "number", default: 5, min: 0, max: 45, step: 0.1, unit: "length", label: "Shift left or right" },
+    drift: { type: "number", default: 3, min: 0, max: 30, step: 0.1, unit: "length", label: "Drift down, each line" },
     follow: { type: "boolean", default: true, label: "Letters turn with the line" },
     seed: { type: "number", default: 1, min: 0, max: 9999, step: 1, label: "Seed" },
   },

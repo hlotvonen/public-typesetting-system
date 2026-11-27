@@ -11,7 +11,7 @@ export default {
   name: "Fit to width",
   ranged: true,
   params: {
-    width: { type: "number", default: 72, min: 1, max: 1000, step: 1, unit: "length", label: "Width" },
+    width: { type: "number", default: 72, min: 1, max: 1000, step: 0.1, unit: "length", label: "Width" },
     by: {
       type: "select", default: "scale", label: "By",
       options: [{ value: "scale", label: "Horizontal scale" }, { value: "tracking", label: "Tracking" }],

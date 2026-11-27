@@ -22,6 +22,7 @@ export function render(result, story, frame, overlayMarkup = "", { paintOf } = {
   // without changing the line.
   const drawItem = (item, lineBaseline, paint) => {
     const baseline = lineBaseline - (item.baselineShift ?? 0);
+    const turned = turnedAbout(paint, lineBaseline);
     if (item.kind === "box") {
       // An anchored object: its frame, crossed, as InDesign draws an empty graphic frame.
       const [x0, y0] = [item.x, baseline - item.ascent];
@@ -32,7 +33,7 @@ export function render(result, story, frame, overlayMarkup = "", { paintOf } = {
     }
     if (item.kind === "rule") {
       // A bar: Devanagari's headline across a gap the line stretched.
-      marks.push(`<rect x="${n(item.x)}" y="${n(baseline - item.top)}" width="${n(item.drawnWidth ?? item.width)}" height="${n(item.top - item.bottom)}"${svgPaint(paint, 1)}/>`);
+      marks.push(`<rect x="${n(item.x)}" y="${n(baseline - item.top)}" width="${n(item.drawnWidth ?? item.width)}" height="${n(item.top - item.bottom)}"${turned ? ` transform="${turned}"` : ""}${svgPaint(paint, 1)}/>`);
       return;
     }
     // Each set of axis values (a width-axis instance) gets its own paths.
@@ -47,7 +48,7 @@ export function render(result, story, frame, overlayMarkup = "", { paintOf } = {
     const y = baseline - (item.dy ?? 0) - offsetY;
     const rotated = rotate !== 0 ? ` rotate(${n4(-rotate)} ${n4(pivot)} 0)` : "";
     const skewed = skew !== 0 ? ` skewX(${n4(-skew)})` : "";
-    marks.push(`<use href="#${id}" transform="translate(${n(x)} ${n(y)})${rotated}${skewed} scale(${n4(scaleX)} ${n4(-scaleY)})"${svgPaint(paint, item.size / item.font.upem)}/>`);
+    marks.push(`<use href="#${id}" transform="${turned ? `${turned} ` : ""}translate(${n(x)} ${n(y)})${rotated}${skewed} scale(${n4(scaleX)} ${n4(-scaleY)})"${svgPaint(paint, item.size / item.font.upem)}/>`);
   };
   // A glyph's path, in defs once for each font, glyph and axis values.
   const glyphId = (item, path, instance) => {
@@ -118,6 +119,11 @@ export function render(result, story, frame, overlayMarkup = "", { paintOf } = {
 //   rotate           degrees, counterclockwise, about the middle of the
 //                    glyph's advance on its baseline; InDesign's Character
 //                    Rotation
+//   rotateAbout      { angle, x, y }: the glyph (or rule) turned angle
+//                    degrees counterclockwise about a point of its line, x
+//                    as items' are, y points up from the line's baseline,
+//                    after all else, so the glyphs given one turn as one
+//                    (Word rotate)
 //   offsetX, offsetY points the glyph is drawn moved, right and up, where
 //                    it's set unchanged (Wave, Tornado)
 
@@ -194,6 +200,15 @@ export function glyphTransform(item, paint) {
     rotate, pivot: (item.drawnWidth ?? item.width) / 2 - (item.dx ?? 0),
     offsetX: Number(paint?.offsetX) || 0, offsetY: Number(paint?.offsetY) || 0,
   };
+}
+
+// Paint's rotateAbout as an SVG transform, on a line whose baseline is at
+// y: "" if it has none.
+function turnedAbout(paint, baseline) {
+  const about = paint?.rotateAbout;
+  const angle = Number(about?.angle) || 0;
+  if (angle === 0) return "";
+  return `rotate(${n4(-angle)} ${n4(Number(about.x) || 0)} ${n4(baseline - (Number(about.y) || 0))})`;
 }
 
 // A color at a tint: { color, opacity }. A hex or rgb() color is mixed with

@@ -36,7 +36,7 @@ export default {
   id: "kashida",
   name: "Kashida (Arabic)",
   params: {
-    max: { type: "number", default: 1, min: 0, max: 5, step: 0.25, label: "Max (em)" },
+    max: { type: "number", default: 1, min: 0, max: 5, step: 0.05, label: "Max (em)" },
     ligatures: {
       type: "select", default: "keep",
       options: [

@@ -11,9 +11,9 @@ export default {
   name: "Tornado",
   ranged: true,
   params: {
-    radius: { type: "number", default: 2, min: 0, max: 48, step: 0.25, unit: "length", label: "Radius" },
-    wavelength: { type: "number", default: 30, min: 2, max: 1000, step: 1, unit: "length", label: "A turn every" },
-    phase: { type: "number", default: 0, min: -360, max: 360, step: 5, label: "Phase (°)" },
+    radius: { type: "number", default: 2, min: 0, max: 48, step: 0.1, unit: "length", label: "Radius" },
+    wavelength: { type: "number", default: 30, min: 2, max: 1000, step: 0.1, unit: "length", label: "A turn every" },
+    phase: { type: "number", default: 0, min: -360, max: 360, step: 1, label: "Phase (°)" },
     move: {
       type: "select", default: "letter", label: "Move",
       options: [{ value: "letter", label: "Each letter" }, { value: "word", label: "Each word, as one" }],

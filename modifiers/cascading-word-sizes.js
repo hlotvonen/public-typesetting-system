@@ -6,7 +6,7 @@ export default {
   id: "cascading-word-sizes",
   name: "Cascading word sizes",
   params: {
-    largest: { type: "number", default: 36, min: 1, max: 200, step: 1, unit: "size", label: "First word" },
+    largest: { type: "number", default: 36, min: 1, max: 200, step: 0.1, unit: "size", label: "First word" },
     factor: { type: "number", default: 80, min: 10, max: 99, step: 1, label: "Each next word (%)" },
     leading: RUN_LEADING,
   },

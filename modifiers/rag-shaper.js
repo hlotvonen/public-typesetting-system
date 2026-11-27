@@ -41,11 +41,11 @@ export default {
         { value: "hourglass", label: "Hourglass" },
       ],
     },
-    endZone: { type: "number", default: 48, min: 0, max: 1000, step: 1, unit: "length", label: "Zone at the ends" },
+    endZone: { type: "number", default: 48, min: 0, max: 1000, step: 0.1, unit: "length", label: "Zone at the ends" },
     ramp: { type: "number", default: 30, min: 1, max: 100, step: 1, label: "Ramp (% of lines)" },
     start: { type: "boolean", default: true, label: "At the start" },
     end: { type: "boolean", default: true, label: "At the end" },
-    shape: { type: "number", default: 50, min: 0, max: 100, step: 5, label: "Shape (%)" },
+    shape: { type: "number", default: 50, min: 0, max: 100, step: 1, label: "Shape (%)" },
     lastLine: { type: "boolean", default: false, label: "Last line too" },
   },
 

@@ -26,7 +26,7 @@ export default {
 
   params: {
     pattern: { type: "text", default: "0 12", label: "Pattern (pt short)" },
-    strength: { type: "number", default: 50, min: 0, max: 100, step: 5, label: "Strength (%)" },
+    strength: { type: "number", default: 50, min: 0, max: 100, step: 1, label: "Strength (%)" },
     lastLine: { type: "boolean", default: false, label: "Last line too" },
   },
 

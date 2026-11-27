@@ -22,7 +22,7 @@ export default {
 
   params: {
     looseness: { type: "number", default: 0, min: -5, max: 5, step: 1, label: "Looseness (lines)" },
-    emergencyStretch: { type: "number", default: 0, min: 0, max: 72, step: 1, label: "Emergency stretch (pt)" },
+    emergencyStretch: { type: "number", default: 0, min: 0, max: 72, step: 0.1, label: "Emergency stretch (pt)" },
     linePenalty: { type: "number", default: 10, min: 0, max: 100, step: 1, label: "Line penalty" },
     adjacent: { type: "number", default: 10000, min: 0, max: 100000, step: 1000, label: "Adjacent demerits" },
     doubleHyphen: { type: "number", default: 1250, min: 0, max: 100000, step: 250, label: "Double hyphen demerits" },

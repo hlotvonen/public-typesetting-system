@@ -12,7 +12,7 @@ export default {
   name: "Word gaps (Thai)",
 
   params: {
-    max: { type: "number", default: 0.25, min: 0, max: 1, step: 0.05, label: "Between words, max (em)" },
+    max: { type: "number", default: 0.25, min: 0, max: 1, step: 0.01, label: "Between words, max (em)" },
     distribute: { type: "boolean", default: false, label: "Distributed (between letters too)" },
   },
 

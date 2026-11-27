@@ -22,7 +22,7 @@ export default {
         { value: "widest", label: "The widest character's" }, { value: "custom", label: "Width below" },
       ],
     },
-    width: { type: "number", default: 60, min: 10, max: 300, step: 5, label: "Width (% of the size)" },
+    width: { type: "number", default: 60, min: 10, max: 300, step: 1, label: "Width (% of the size)" },
     align: {
       type: "select", default: "center", label: "In its cell",
       options: [{ value: "center", label: "Centered" }, { value: "start", label: "At its start" }],

@@ -12,7 +12,7 @@ export default {
   name: "Relative indent",
   params: {
     offset: {
-      type: "number", default: 0, min: 0, max: 72, step: 1,
+      type: "number", default: 0, min: 0, max: 72, step: 0.1,
       unit: "length", label: "Offset from previous end",
     },
   },

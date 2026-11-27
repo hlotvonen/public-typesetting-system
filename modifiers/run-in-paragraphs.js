@@ -25,7 +25,7 @@ export default {
   name: "Run-in paragraphs",
   params: {
     mark: { type: "text", default: "¶", label: "Mark" },
-    indent: { type: "number", default: 12, min: 0, max: 72, step: 1, unit: "length", label: "Shared line indent, both sides" },
+    indent: { type: "number", default: 12, min: 0, max: 72, step: 0.1, unit: "length", label: "Shared line indent, both sides" },
   },
 
   // The last line, if the next paragraph will run into it, starts one indent

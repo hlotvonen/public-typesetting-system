@@ -35,8 +35,8 @@ export default {
       type: "select", default: "over", label: "Side",
       options: [{ value: "over", label: "Over" }, { value: "under", label: "Under" }, { value: "inline", label: "On the line" }],
     },
-    size: { type: "number", default: 25, min: 5, max: 100, step: 5, label: "Size (% of the text's)" },
-    offset: { type: "number", default: 1, min: -12, max: 12, step: 0.5, unit: "length", label: "Distance" },
+    size: { type: "number", default: 25, min: 5, max: 100, step: 1, label: "Size (% of the text's)" },
+    offset: { type: "number", default: 1, min: -12, max: 12, step: 0.1, unit: "length", label: "Distance" },
     color: { type: "color", default: "#000000", label: "Color" },
     layer: {
       type: "select", default: "over", label: "Drawn",

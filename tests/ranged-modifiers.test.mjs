@@ -234,6 +234,9 @@ test("Sperrsatz: spaced between its letters, not after, and the spaces around it
   const [line] = set(text, [{ start: 3, end: 5, modifiers: [use("sperrsatz", { spacing: 100 })] }]).lines;
   // A tenth of an em (1) after c, and on each space beside it.
   assert.deepEqual(glyphsOf(line).map((item) => item.x), [0, 10, 20, 26, 37, 47, 53, 63]);
+  // Word spaces tracked too: each space beside it twice as much wider.
+  const [both] = set(text, [{ start: 3, end: 5, modifiers: [use("sperrsatz", { spacing: 100, spaces: true })] }]).lines;
+  assert.deepEqual(glyphsOf(both).map((item) => item.x), [0, 10, 20, 27, 38, 48, 55, 65]);
 });
 
 test("Gradient, Color by place and Hide: paints on items, drawn over the text's own", () => {
@@ -462,4 +465,27 @@ test("Label: left or right of its text, on its baseline, with room made for it",
   const inside = beside("abcdef", 2, 4, "right");
   assert.deepEqual([inside.x.d, inside.x.e], [30, 48]);
   assert.deepEqual(inside.label, [[41, 0]]);
+});
+
+test("Word rotate: its text turned as one about a point of it, spaces at its ends left out", () => {
+  const text = "ab cd ef";
+  const turn = (pivotX, pivotY, ranges = [{ start: 3, end: 6 }]) => set(text, ranges.map((range) => ({
+    ...range, modifiers: [use("word-rotate", { angle: 15, pivotX, pivotY })],
+  }))).lines[0];
+  // c at 25, d at 35 to 45; the space after d doesn't count.
+  const line = turn("center", "baseline");
+  const about = (char) => line.items.find((item) => item.char === char).paint?.rotateAbout;
+  assert.deepEqual(about(3), { angle: 15, x: 35, y: 0 });
+  assert.deepEqual(about(4), { angle: 15, x: 35, y: 0 });
+  assert.equal(about(6), undefined);
+  assert.equal(about(0), undefined);
+  const at = (pivotX, pivotY) => turn(pivotX, pivotY).items.find((item) => item.char === 3).paint.rotateAbout;
+  assert.equal(at("left", "baseline").x, 25);
+  assert.equal(at("right", "baseline").x, 45);
+  // Halfway from the descent (2 below) to the ascent (8 above).
+  assert.equal(at("center", "center").y, 3);
+  // Drawn turned about that point, from the line's baseline.
+  const svg = render({ lines: [line], items: [] }, null, createFrame(0, 0, 100, 100));
+  const baseline = line.baseline;
+  assert.ok(svg.includes(`rotate(-15 35 ${baseline})`), "turned about its middle on the baseline");
 });

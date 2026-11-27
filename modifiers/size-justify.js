@@ -10,7 +10,7 @@ export default {
   name: "Size justify",
 
   params: {
-    maxSize: { type: "number", default: 200, min: 1, max: 5000, step: 1, unit: "size", label: "Largest size" },
+    maxSize: { type: "number", default: 200, min: 1, max: 5000, step: 0.1, unit: "size", label: "Largest size" },
     lastLine: { type: "boolean", default: true, label: "Last line too" },
     leading: RUN_LEADING,
   },

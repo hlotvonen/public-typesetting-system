@@ -32,7 +32,7 @@ export default {
   params: {
     lastLine: { type: "boolean", default: false, label: "Last line too" },
     rag: { type: "boolean", default: true, label: "Rag overstretched lines" },
-    ragPast: { type: "number", default: 800, min: 150, max: 2000, step: 10, label: "Rag past word spaces of (%)" },
+    ragPast: { type: "number", default: 800, min: 150, max: 2000, step: 1, label: "Rag past word spaces of (%)" },
   },
 
   glue(space, ctx) {

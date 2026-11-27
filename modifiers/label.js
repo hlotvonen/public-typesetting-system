@@ -27,8 +27,8 @@ export default {
       type: "select", default: "start", label: "Align (over or under)",
       options: [{ value: "start", label: "At its start" }, { value: "center", label: "Centered on it" }, { value: "end", label: "At its end" }],
     },
-    size: { type: "number", default: 70, min: 10, max: 200, step: 5, label: "Size (% of the text's)" },
-    offset: { type: "number", default: 1, min: -12, max: 24, step: 0.5, unit: "length", label: "Distance" },
+    size: { type: "number", default: 70, min: 10, max: 200, step: 1, label: "Size (% of the text's)" },
+    offset: { type: "number", default: 1, min: -12, max: 24, step: 0.1, unit: "length", label: "Distance" },
     color: { type: "color", default: "#000000", label: "Color" },
   },
 

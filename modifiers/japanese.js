@@ -49,7 +49,7 @@ export default {
       label: "Kinsoku",
     },
     mixedSpacing: { type: "boolean", default: true, label: "Japanese–Western spacing" },
-    gapMax: { type: "number", default: 0.25, min: 0, max: 1, step: 0.05, label: "Between characters, max (em)" },
+    gapMax: { type: "number", default: 0.25, min: 0, max: 1, step: 0.01, label: "Between characters, max (em)" },
     lineHead: {
       type: "select", default: "solid",
       options: [

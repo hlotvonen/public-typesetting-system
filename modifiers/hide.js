@@ -13,9 +13,9 @@ export default {
       options: [{ value: "blank", label: "A blank to fill in" }, { value: "redacted", label: "Redacted" }, { value: "nothing", label: "Nothing" }],
     },
     color: { type: "color", default: "#000000", label: "Color" },
-    weight: { type: "number", default: 0.5, min: 0.1, max: 6, step: 0.1, unit: "length", label: "Rule weight" },
-    offset: { type: "number", default: 2, min: -12, max: 12, step: 0.5, unit: "length", label: "Rule below the baseline" },
-    padding: { type: "number", default: 0.5, min: 0, max: 6, step: 0.5, unit: "length", label: "Bar padding" },
+    weight: { type: "number", default: 0.5, min: 0.1, max: 6, step: 0.05, unit: "length", label: "Rule weight" },
+    offset: { type: "number", default: 2, min: -12, max: 12, step: 0.1, unit: "length", label: "Rule below the baseline" },
+    padding: { type: "number", default: 0.5, min: 0, max: 6, step: 0.1, unit: "length", label: "Bar padding" },
   },
 
   decorate(line, ctx, params) {

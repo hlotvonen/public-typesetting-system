@@ -15,8 +15,10 @@ import gradient from "./gradient.js";
 import colorByPlace from "./color-by-place.js";
 import hide from "./hide.js";
 import jitter from "./jitter.js";
+import wordRotate from "./word-rotate.js";
 import label from "./label.js";
 import warichu from "./warichu.js";
+import ruby from "./ruby.js";
 import wave from "./wave.js";
 import tornado from "./tornado.js";
 import humaneTitle from "./humane-title.js";
@@ -25,5 +27,5 @@ import flowType from "./flow-type.js";
 import monospace from "./monospace.js";
 
 export default [
-  highlight, marks, label, gradient, colorByPlace, hide, jitter, wave, tornado, humaneTitle, humaneBody, flowType, ramp, sperrsatz, monospace, fitToWidth, keepTogether, exemptFromJustification, warichu,
+  highlight, marks, label, gradient, colorByPlace, hide, jitter, wordRotate, wave, tornado, humaneTitle, humaneBody, flowType, ramp, sperrsatz, monospace, fitToWidth, keepTogether, exemptFromJustification, warichu, ruby,
 ];

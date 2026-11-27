@@ -214,7 +214,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   <fieldset>
     <legend>Story</legend>
     <label class="field"><span>Optical margin alignment</span><input type="checkbox" id="opticalMargin"></label>
-    <label class="field"><span>Size (pt)</span><input type="number" id="opticalMarginSize" value="12" min="0.1" step="0.5"></label>
+    <label class="field"><span>Size (pt)</span><input type="number" id="opticalMarginSize" value="12" min="0.1" step="0.1"></label>
   </fieldset>
 
   <fieldset>
@@ -230,7 +230,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <label class="field"><span>Y in frame (pt)</span><input type="number" id="wrapY" value="40" step="1"></label>
     <label class="field"><span>Width (pt)</span><input type="number" id="wrapWidth" value="100" min="1" step="1"></label>
     <label class="field"><span>Height (pt)</span><input type="number" id="wrapHeight" value="110" min="1" step="1"></label>
-    <label class="field"><span>Offset (pt)</span><input type="number" id="wrapOffset" value="6" min="0" step="1"></label>
+    <label class="field"><span>Offset (pt)</span><input type="number" id="wrapOffset" value="6" min="0" step="0.1"></label>
     <label class="field"><span>Wrap to</span>
       <select id="wrapSide">
         <option value="both" selected>Both sides</option>
@@ -243,8 +243,8 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 
   <fieldset>
     <legend>Type</legend>
-    <label class="field"><span>Font size (pt)</span><input type="number" id="fontSize" value="12" min="1" step="0.5"></label>
-    <label class="field"><span>Leading (pt)</span><input type="number" id="leading" value="15" min="1" step="0.5"></label>
+    <label class="field"><span>Font size (pt)</span><input type="number" id="fontSize" value="12" min="1" step="0.1"></label>
+    <label class="field"><span>Leading (pt)</span><input type="number" id="leading" value="15" min="1" step="0.1"></label>
     <label class="field"><span>Auto leading (120%)</span><input type="checkbox" id="autoLeading"></label>
     <label class="field"><span>Direction</span>
       <select id="direction">
@@ -255,10 +255,10 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     </label>
     <label class="field"><span>Language (BCP 47)</span><input type="text" id="language" value="" placeholder="e.g. en, ar, ja" size="6"></label>
     <label class="field"><span>OpenType features</span><input type="text" id="features" value="" placeholder="e.g. onum, smcp, -liga" size="12"></label>
-    <label class="field"><span>Left indent (pt)</span><input type="number" id="indentLeft" value="0" step="1"></label>
-    <label class="field"><span>Right indent (pt)</span><input type="number" id="indentRight" value="0" step="1"></label>
-    <label class="field"><span>First line indent (pt)</span><input type="number" id="indentFirstLine" value="0" step="1"></label>
-    <label class="field"><span>Last line right indent (pt)</span><input type="number" id="indentLastLineRight" value="0" min="0" step="1"></label>
+    <label class="field"><span>Left indent (pt)</span><input type="number" id="indentLeft" value="0" step="0.1"></label>
+    <label class="field"><span>Right indent (pt)</span><input type="number" id="indentRight" value="0" step="0.1"></label>
+    <label class="field"><span>First line indent (pt)</span><input type="number" id="indentFirstLine" value="0" step="0.1"></label>
+    <label class="field"><span>Last line right indent (pt)</span><input type="number" id="indentLastLineRight" value="0" min="0" step="0.1"></label>
   </fieldset>
 
   <fieldset>
@@ -270,17 +270,17 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       <input type="number" id="wordSpaceDesired" value="100" min="1" step="1">
       <input type="number" id="wordSpaceMax" value="150" min="0" step="1">
       <span>Letter spacing (%)</span>
-      <input type="number" id="letterSpaceMin" value="0" step="1">
-      <input type="number" id="letterSpaceDesired" value="0" step="1">
-      <input type="number" id="letterSpaceMax" value="0" step="1">
+      <input type="number" id="letterSpaceMin" value="0" step="0.1">
+      <input type="number" id="letterSpaceDesired" value="0" step="0.1">
+      <input type="number" id="letterSpaceMax" value="0" step="0.1">
       <span>Glyph scaling (%)</span>
-      <input type="number" id="glyphScaleMin" value="100" min="1" step="1">
-      <input type="number" id="glyphScaleDesired" value="100" min="1" step="1">
-      <input type="number" id="glyphScaleMax" value="100" min="1" step="1">
+      <input type="number" id="glyphScaleMin" value="100" min="1" step="0.1">
+      <input type="number" id="glyphScaleDesired" value="100" min="1" step="0.1">
+      <input type="number" id="glyphScaleMax" value="100" min="1" step="0.1">
       <label><input type="checkbox" id="widthAxis"> Width axis</label>
-      <input type="number" id="wdthMin" step="0.5">
-      <input type="number" id="wdthDesired" step="0.5">
-      <input type="number" id="wdthMax" step="0.5">
+      <input type="number" id="wdthMin" step="0.1">
+      <input type="number" id="wdthDesired" step="0.1">
+      <input type="number" id="wdthMax" step="0.1">
     </div>
     <label class="field"><span>Single word</span>
       <select id="singleWord">
@@ -315,13 +315,13 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <label class="field range"><span>Better spacing ↔ Fewer hyphens</span><output id="hyphenWeightShown">×1</output><input type="range" id="hyphenWeight" min="0" max="10" step="1" value="5"></label>
     <label class="field"><span>Hyphenate capitalized words</span><input type="checkbox" id="hyphenCapitalized" checked></label>
     <label class="field"><span>Hyphenate last word</span><input type="checkbox" id="hyphenLastWord" checked></label>
-    <label class="field"><span>Hyphenation zone (pt, single-line)</span><input type="number" id="hyphenZone" value="0" min="0" step="1"></label>
+    <label class="field"><span>Hyphenation zone (pt, single-line)</span><input type="number" id="hyphenZone" value="0" min="0" step="0.1"></label>
   </fieldset>
 
   <fieldset>
     <legend>Tabs</legend>
     <label class="field"><span>Stops (pt from the frame's edge)</span><input type="text" id="tabStops" value="" placeholder='36, 120 R, 200 C, 260 .' size="16"></label>
-    <label class="field"><span>Default stops every (pt)</span><input type="number" id="tabInterval" value="36" min="0" step="1"></label>
+    <label class="field"><span>Default stops every (pt)</span><input type="number" id="tabInterval" value="36" min="0" step="0.1"></label>
     <output id="tabsNote"></output>
     <p class="hint">After a position: <b>L</b>, <b>R</b> or <b>C</b> for left, right or center, or a character to align on (<b>.</b> for decimals); then a leader in quotes, as <code>300 R "."</code>. Tab in the text box types a tab; press Esc first to leave the box with Tab.</p>
     <button type="button" id="tabsExample">Try a table of contents</button>
@@ -364,7 +364,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
         <option value="none">Nothing</option>
       </select>
     </label>
-    <label class="field"><span>Tab position (pt, empty: none)</span><input type="number" id="listTab" value="" min="0" step="1"></label>
+    <label class="field"><span>Tab position (pt, empty: none)</span><input type="number" id="listTab" value="" min="0" step="0.1"></label>
     <p class="hint">Each paragraph is an item; an empty one has no marker. The marker sits where the first line starts, set by the first line indent; a tab after it goes to the first stop past it: the tab position, or the left indent, as in InDesign, so a negative first line indent hangs it.</p>
     <button type="button" id="listExample">Try a list</button>
   </fieldset>
@@ -387,7 +387,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   <fieldset>
     <legend>Character styles</legend>
     <p class="hint">Select text on the page (drag, Shift-click, double-click a word, triple-click a paragraph) or in the text box: these show its formatting, and change it as you set them. Typing on the page types in the text box.</p>
-    <label class="field"><span>Tracking (1/1000 em)</span><input type="number" id="csTracking" value="0" step="10"></label>
+    <label class="field"><span>Tracking (1/1000 em)</span><input type="number" id="csTracking" value="0" step="1"></label>
     <label class="field"><span>Horizontal scale (%)</span><input type="number" id="csHorizontalScale" value="100" min="1" step="1"></label>
     <label class="field"><span>Language (BCP 47)</span><input type="text" id="csLanguage" value="" placeholder="the paragraph's" size="8"></label>
     <label class="field"><span>All caps</span><input type="checkbox" id="csAllCaps"></label>
@@ -414,12 +414,12 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
         <option value="rtl">Right to left</option>
       </select>
     </label>
-    <label class="field"><span>Baseline shift (pt)</span><input type="number" id="csBaselineShift" value="0" step="0.5"></label>
+    <label class="field"><span>Baseline shift (pt)</span><input type="number" id="csBaselineShift" value="0" step="0.1"></label>
     <label class="field"><span>Fill</span><input type="color" id="csFill" value="#000000"></label>
-    <label class="field"><span>Tint (%)</span><input type="number" id="csTint" value="100" min="0" max="100" step="5"></label>
+    <label class="field"><span>Tint (%)</span><input type="number" id="csTint" value="100" min="0" max="100" step="1"></label>
     <label class="field"><span>Stroke</span><input type="checkbox" id="csStroke"></label>
     <label class="field"><span>Stroke color</span><input type="color" id="csStrokeColor" value="#000000"></label>
-    <label class="field"><span>Stroke weight (pt)</span><input type="number" id="csStrokeWeight" value="0.5" min="0" step="0.05"></label>
+    <label class="field"><span>Stroke weight (pt)</span><input type="number" id="csStrokeWeight" value="0.1" min="0" step="0.01"></label>
     <label class="field"><span>Faux bold</span><input type="checkbox" id="csFauxBold"></label>
     <label class="field"><span>Underline</span><input type="checkbox" id="csUnderline"></label>
     <label class="field"><span>Underline style</span>
@@ -437,9 +437,9 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
         <option value="double">Double</option><option value="wavy">Wavy</option>
       </select>
     </label>
-    <label class="field"><span>Skew (°)</span><input type="number" id="csSkew" value="0" step="0.5"></label>
+    <label class="field"><span>Skew (°)</span><input type="number" id="csSkew" value="0" step="0.1"></label>
     <label class="field"><span>Vertical scale (%)</span><input type="number" id="csVerticalScale" value="100" min="1" step="1"></label>
-    <label class="field"><span>Character rotation (°)</span><input type="number" id="csRotate" value="0" step="1"></label>
+    <label class="field"><span>Character rotation (°)</span><input type="number" id="csRotate" value="0" step="0.1"></label>
     <label class="field"><span>No hyphenation</span><input type="checkbox" id="csNoHyphenation"></label>
     <details>
       <summary>OpenType</summary>
@@ -853,7 +853,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     showValue($("csStroke"), stroke !== undefined, stroke === MIXED);
     showValue($("csStrokeColor"), typeof stroke === "string" ? stroke : "#000000", stroke === MIXED);
     const weight = shown.paint.strokeWeight;
-    showValue($("csStrokeWeight"), typeof weight === "number" ? weight : 0.5, weight === MIXED);
+    showValue($("csStrokeWeight"), typeof weight === "number" ? weight : 0.1, weight === MIXED);
     $("characterStyleNote").value = end > start ? "" : "Select some text, on the page or in the text box, to change it.";
     showSelectionModifiers(shown.modifiers);
   }

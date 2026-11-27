@@ -7,7 +7,7 @@ export default {
   id: "hanging-indent",
   name: "Hanging indent",
   params: {
-    indent: { type: "number", default: 18, min: -144, max: 144, step: 1, unit: "length", label: "Indent (negative: from the end)" },
+    indent: { type: "number", default: 18, min: -144, max: 144, step: 0.1, unit: "length", label: "Indent (negative: from the end)" },
     after: { type: "number", default: 1, min: -20, max: 20, step: 1, label: "After lines (negative: the first lines)" },
   },
 

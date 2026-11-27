@@ -30,7 +30,7 @@ export default {
   name: "Rag, no word on air",
 
   params: {
-    support: { type: "number", default: 0, min: 0, max: 100, step: 5, label: "Support needed (%)" },
+    support: { type: "number", default: 0, min: 0, max: 100, step: 1, label: "Support needed (%)" },
     penalty: { type: "number", default: 10000, min: 0, max: 10000, step: 50, label: "Penalty (10000: never)" },
   },
 

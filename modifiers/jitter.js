@@ -11,9 +11,9 @@ export default {
   name: "Jitter",
   ranged: true,
   params: {
-    rotate: { type: "number", default: 6, min: 0, max: 45, step: 1, label: "Turn (degrees, at most)" },
-    baseline: { type: "number", default: 0, min: 0, max: 12, step: 0.25, unit: "length", label: "Baseline (at most)" },
-    size: { type: "number", default: 0, min: 0, max: 50, step: 1, label: "Size (% at most)" },
+    rotate: { type: "number", default: 6, min: 0, max: 45, step: 0.1, label: "Turn (degrees, at most)" },
+    baseline: { type: "number", default: 0, min: 0, max: 12, step: 0.1, unit: "length", label: "Baseline (at most)" },
+    size: { type: "number", default: 0, min: 0, max: 50, step: 0.1, label: "Size (% at most)" },
     seed: { type: "number", default: 1, min: 0, max: 9999, step: 1, label: "Seed" },
     leading: RUN_LEADING,
   },

@@ -407,7 +407,7 @@ export function compose(story, frame, options) {
     // font, and the anchored objects. Items aren't changed after shaping.
     const shapeKey = [
       textKey, cache.id(shape), style.language, JSON.stringify(style.widthAxis), cache.id(style.font),
-      shaped.map((run, r) => `${run.start},${run.end},${cache.id(run.font)},${run.fontSize},${run.leading},${shapedGiven[r].leading},${run.features.join(" ")},${JSON.stringify(run.variations)},${CHAR_ATTRIBUTES.map((key) => run[key]).join(",")},${JSON.stringify(run.warichu ?? null)}`).join(";"),
+      shaped.map((run, r) => `${run.start},${run.end},${cache.id(run.font)},${run.fontSize},${run.leading},${shapedGiven[r].leading},${run.features.join(" ")},${JSON.stringify(run.variations)},${CHAR_ATTRIBUTES.map((key) => run[key]).join(",")},${JSON.stringify(run.warichu ?? null)},${JSON.stringify(run.ruby ?? null)}`).join(";"),
       JSON.stringify(paragraph.objects ?? []),
     ].join("|");
     const items = cache.remember(`items|${shapeKey}`, () => warichuItems(markAki(
@@ -1251,6 +1251,7 @@ export function compose(story, frame, options) {
       if (line.kashidas) spreadKashidas(line);
       if (joins) insertHeadlines(line, joins);
       expandWarichu(line, (item) => (bidiLevels ? bidiLevels.levels[item.char] % 2 === 1 : rtl));
+      expandRuby(line);
     }
     // What decorate hooks draw with each line, now its items are where
     // they're drawn; and the paints they set on its items (item.paint), on
@@ -2194,6 +2195,7 @@ function coverRuns(text, given = [], style) {
     ...(run.noHyphenation ? { noHyphenation: true } : {}),
     ...(DIRECTIONS.includes(run.characterDirection) ? { characterDirection: run.characterDirection } : {}),
     ...(run.warichu ? { warichu: warichuOf(run.warichu) } : {}),
+    ...(rubyOf(run.ruby) ? { ruby: rubyOf(run.ruby) } : {}),
   });
   // Each character's run, by its index in given; -1 for the style.
   const owner = new Array(text.length).fill(-1);
@@ -2221,7 +2223,8 @@ function coverRuns(text, given = [], style) {
 function sameShaping(a, b) {
   return a.font === b.font && a.fontSize === b.fontSize && a.leading === b.leading
     && a.features.join() === b.features.join() && JSON.stringify(a.variations) === JSON.stringify(b.variations)
-    && CHAR_ATTRIBUTES.every((key) => a[key] === b[key]) && JSON.stringify(a.warichu ?? null) === JSON.stringify(b.warichu ?? null);
+    && CHAR_ATTRIBUTES.every((key) => a[key] === b[key]) && JSON.stringify(a.warichu ?? null) === JSON.stringify(b.warichu ?? null)
+    && JSON.stringify(a.ruby ?? null) === JSON.stringify(b.ruby ?? null);
 }
 
 // The character attributes a run may have besides its font, size, leading,
@@ -2257,7 +2260,8 @@ function sameShaping(a, b) {
 // hyphenation point in it, as InDesign's [No Language] has),
 // characterDirection ("ltr" or "rtl": its characters with no direction of
 // their own, spaces and punctuation, are set as if they had that one;
-// letters and digits keep theirs; bidi.js's forced) and warichu (warichuOf).
+// letters and digits keep theirs; bidi.js's forced), warichu (warichuOf)
+// and ruby (rubyOf).
 const CHAR_ATTRIBUTES = ["tracking", "glyphShift", "horizontalScale", "language", "allCaps", "position", "baselineShift", "smallCaps"];
 
 // Small capitals made of capitals, without the font's own: a fraction of
@@ -2296,6 +2300,60 @@ export function warichuOf(given) {
     brackets: value.brackets !== false,
     paddingStart: Number.isFinite(Number(value.paddingStart)) ? Math.max(Number(value.paddingStart), 0) : 0,
     paddingEnd: Number.isFinite(Number(value.paddingEnd)) ? Math.max(Number(value.paddingEnd), 0) : 0,
+  };
+}
+
+// Ruby: a reading or gloss set over (or under) a run's text, its base,
+// smaller, as Japanese sets furigana, for text in any script. Its
+// settings, each its default if left out: text, the ruby's (none, or only
+// spaces: no ruby); kind, "group", one ruby over the whole base, never
+// broken across lines, or "mono", a reading for each of its characters
+// (grapheme clusters, not spaces), the readings parted by spaces in text,
+// a line free to break between them (as group ruby, if the readings and
+// characters don't match in number); position, "over" or "under"; size, a
+// fraction of the base's; gap, points between the base's ascent (descent,
+// under) and the ruby; align, how the ruby sits over a wider base:
+// "center", "start", "end", "1-2-1" (spread across it with half a share at
+// each end, JIS X 4051's 1:2:1), "1-1-1" (equal spaces between its
+// characters and at its ends) or "justify" (its ends at the base's);
+// spread, how a base narrower than its ruby is spaced to its width:
+// "1-2-1", "1-1-1", "justify", "sides" (its characters kept together, the
+// room at its ends) or "none" (the ruby wider than it, over the text
+// beside it); overhang, how far the ruby may reach over kana beside the
+// base (hiragana, katakana, the long vowel mark: JLReq 3.3), so the base
+// is spaced less: "none", "ruby" (one of the ruby's characters, its em),
+// "ruby-half", "base" (one of the base's), "base-half" or "any" (as far as
+// the kana goes); tracking, the ruby's, in thousandths of an em; paint,
+// how the ruby is drawn (render.js's Paint), else as its base. The line
+// makes room for the ruby as for any taller text.
+export const RUBY = {
+  text: "", kind: "group", position: "over", size: 0.5, gap: 0, align: "center", spread: "1-2-1", overhang: "ruby",
+  tracking: 0, paint: null,
+};
+const RUBY_KINDS = ["group", "mono"];
+const RUBY_POSITIONS = ["over", "under"];
+const RUBY_ALIGN = ["center", "start", "end", "1-2-1", "1-1-1", "justify"];
+const RUBY_SPREAD = ["1-2-1", "1-1-1", "justify", "sides", "none"];
+const RUBY_OVERHANG = ["none", "ruby", "ruby-half", "base", "base-half", "any"];
+
+// A run's ruby, its settings checked (RUBY), or null for none.
+export function rubyOf(given) {
+  if (!given || typeof given !== "object") return null;
+  const value = { ...RUBY, ...given };
+  const text = typeof value.text === "string" ? value.text : "";
+  if (!/\S/u.test(text)) return null;
+  const one = (list, key) => (list.includes(value[key]) ? value[key] : RUBY[key]);
+  return {
+    text,
+    kind: one(RUBY_KINDS, "kind"),
+    position: one(RUBY_POSITIONS, "position"),
+    size: Number(value.size) > 0 ? Math.min(Number(value.size), 4) : RUBY.size,
+    gap: Number.isFinite(Number(value.gap)) ? Number(value.gap) : RUBY.gap,
+    align: one(RUBY_ALIGN, "align"),
+    spread: one(RUBY_SPREAD, "spread"),
+    overhang: one(RUBY_OVERHANG, "overhang"),
+    tracking: Number.isFinite(Number(value.tracking)) ? Number(value.tracking) : 0,
+    paint: value.paint && typeof value.paint === "object" ? value.paint : null,
   };
 }
 
@@ -2605,7 +2663,7 @@ function shapeSegments({ text, scripts, levels, direction }, start, end, runStyl
 // for whether it's auto.
 function shapeRuns(paragraph, info, runs, style, shape, given) {
   const spans = warichuSpans(runs);
-  return runs.flatMap((run, r) => {
+  return withRuby(paragraph, info, runs, style, shape, runs.flatMap((run, r) => {
     if (run.end === run.start) return [];
     const runStyle = shapingStyleOf(paragraph.style, run);
     // A warichu run's text at its size, each item knowing its warichu's
@@ -2656,7 +2714,204 @@ function shapeRuns(paragraph, info, runs, style, shape, given) {
     }
     shapeText(start, run.end);
     return items;
+  }));
+}
+
+// Each ruby group, { start, end, ruby, run }: runs side by side with the
+// same ruby are one, run the first of them; mono ruby, a group for each of
+// its base's characters (grapheme clusters, not spaces), each with its
+// reading (the ruby's text parted by spaces), run the one it's in; as one
+// group if they don't match in number.
+function rubySpans(text, runs) {
+  const spans = [];
+  for (const run of runs) {
+    if (!run.ruby || run.end <= run.start) continue;
+    const last = spans[spans.length - 1];
+    if (last && last.end === run.start && JSON.stringify(last.ruby) === JSON.stringify(run.ruby)) last.end = run.end;
+    else spans.push({ start: run.start, end: run.end, ruby: run.ruby, run });
+  }
+  return spans.flatMap((span) => {
+    if (span.ruby.kind !== "mono") return [span];
+    const readings = span.ruby.text.split(/\s+/u).filter(Boolean);
+    const characters = clustersOf(text, span.start, Math.min(span.end, text.length)).filter((c) => /\S/u.test(text.slice(c.start, c.end)));
+    if (readings.length !== characters.length) return [span];
+    return characters.map((c, k) => ({
+      start: c.start, end: c.end, ruby: { ...span.ruby, text: readings[k] },
+      run: runs.find((run) => run.start <= c.start && c.start < run.end) ?? span.run,
+    }));
   });
+}
+
+// text's grapheme clusters from start to end, { start, end } (Intl.Segmenter's,
+// else a character and the marks after it).
+function clustersOf(text, start, end) {
+  const part = text.slice(start, end);
+  const Segmenter = globalThis.Intl?.Segmenter;
+  const pieces = Segmenter
+    ? [...new Segmenter(undefined, { granularity: "grapheme" }).segment(part)].map((piece) => ({ at: piece.index, text: piece.segment }))
+    : [...part.matchAll(/\P{M}\p{M}*/gu)].map((match) => ({ at: match.index, text: match[0] }));
+  return pieces.map((piece) => ({ start: start + piece.at, end: start + piece.at + piece.text.length }));
+}
+
+// Where room past a text's width goes, for its n characters: room before
+// each and after the last, g[0..n], by how it's spread (RUBY's align and
+// spread). Less than none: half of it before, half after, so the text is
+// centered over what's narrower.
+function rubyGaps(kind, n, extra) {
+  const gaps = new Array(n + 1).fill(0);
+  if (n === 0 || Math.abs(extra) < 1e-9) return gaps;
+  if (extra < 0 || kind === "center" || kind === "sides" || kind === "none" || (kind === "justify" && n === 1)) {
+    gaps[0] = extra / 2;
+    gaps[n] = extra / 2;
+  } else if (kind === "start") gaps[n] = extra;
+  else if (kind === "end") gaps[0] = extra;
+  else if (kind === "1-1-1") gaps.fill(extra / (n + 1));
+  else if (kind === "justify") for (let k = 1; k < n; k++) gaps[k] = extra / (n - 1);
+  else for (let k = 0; k <= n; k++) gaps[k] = k === 0 || k === n ? extra / n / 2 : extra / n; // 1-2-1
+  return gaps;
+}
+
+// Kana a ruby may reach over (JLReq 3.3): hiragana, katakana and the long
+// vowel mark.
+const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}ーｰ]/u;
+
+// The paragraph's items with each ruby group's (rubyOf) ruby: its text
+// shaped at its size, in its base's font, in its first letter's direction
+// (else its base's); a base narrower than it spaced to its width by its
+// spread, less what it may reach over kana beside it (its overhang); the
+// base's items taller (or deeper, under) by the ruby and its gap, so the
+// line makes room for it. Each base item has rubyGroup, its group's start;
+// the first has rubyText, the ruby's items and how to set them, which
+// expandRuby sets on the line.
+const RTL_LETTER = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Samaritan}\p{Script=Mandaic}\p{Script=Adlam}\p{Script=Hanifi_Rohingya}\p{Script=Yezidi}]/u;
+
+function withRuby(paragraph, info, runs, style, shape, items) {
+  const spans = rubySpans(info.text, runs);
+  if (spans.length === 0) return items;
+  const out = items.slice();
+  const inRuby = new Uint8Array(info.text.length);
+  for (const span of spans) inRuby.fill(1, span.start, Math.min(span.end, info.text.length));
+  const levelAt = (k) => (info.levels ? info.levels[k] : info.direction === "rtl" ? 1 : 0);
+  for (const { start, end, ruby, run } of spans) {
+    const at = [];
+    out.forEach((item, k) => {
+      if (item.char >= start && item.char < end && (item.kind ?? "glyph") === "glyph") at.push(k);
+    });
+    if (at.length === 0) continue;
+    const rubyStyle = shapingStyleOf(paragraph.style, {
+      ...run, fontSize: run.fontSize * ruby.size, tracking: ruby.tracking, horizontalScale: 1, baselineShift: 0, glyphShift: 0,
+      position: null, smallCaps: null, allCaps: false,
+    });
+    // Its direction: its first letter's, else its base's.
+    const letter = /\p{L}/u.exec(ruby.text)?.[0];
+    const baseRtl = levelAt(start) % 2 === 1;
+    const rtl = letter ? RTL_LETTER.test(letter) : baseRtl;
+    const glyphs = shapeSpan(textInfo(ruby.text, rtl ? "rtl" : "ltr", null), 0, ruby.text.length, rubyStyle, style, shape, run.font === style.font);
+    if (glyphs.length === 0) continue;
+    // Its width, without the tracking after its last letter.
+    const width = glyphs.reduce((sum, glyph) => sum + glyph.width, 0) - (ruby.tracking / 1000) * rubyStyle.fontSize;
+    const baseWidth = at.reduce((sum, k) => sum + out[k].width, 0);
+    const extra = width - baseWidth;
+    // How far it reaches over kana before and after its base, at most its
+    // overhang, and the kana's width.
+    const hang = { before: 0, after: 0 };
+    if (extra > 0) {
+      const limit = { none: 0, ruby: rubyStyle.fontSize, "ruby-half": rubyStyle.fontSize / 2, base: run.fontSize, "base-half": run.fontSize / 2, any: Infinity }[ruby.overhang];
+      // Half of that, if another ruby's base is on its far side.
+      const room = (char, far) => {
+        if (char < 0 || char >= info.text.length || inRuby[char] || !KANA.test(info.text[char])) return 0;
+        const kana = out.filter((item) => item.char === char).reduce((sum, item) => sum + item.width, 0);
+        return Math.min(limit, kana) / (far >= 0 && far < info.text.length && inRuby[far] ? 2 : 1);
+      };
+      const can = { before: room(start - 1, start - 2), after: room(end, end + 1) };
+      hang.before = Math.min(can.before, extra / 2);
+      hang.after = Math.min(can.after, extra / 2);
+      // A side that may reach further takes what the other can't.
+      const more = Math.min(can.before - hang.before, extra - hang.before - hang.after);
+      hang.before += more;
+      hang.after += Math.min(can.after - hang.after, extra - hang.before - hang.after);
+      if (ruby.spread === "none") {
+        const rest = extra - hang.before - hang.after;
+        hang.before += rest / 2;
+        hang.after += rest / 2;
+      }
+    }
+    // A narrower base spaced to the rest: each character's glyphs moved by
+    // the room on its left, and one of them wider by the room on both
+    // sides: its last, or right to left (its cell drawn mirrored), its
+    // first, so a mark stays on its letter.
+    const spread = extra - hang.before - hang.after;
+    if (spread > 1e-9) {
+      const chars = [...new Set(at.map((k) => out[k].char))];
+      const gaps = rubyGaps(ruby.spread, chars.length, spread);
+      chars.forEach((char, n) => {
+        const lead = n === 0 ? gaps[0] : gaps[n] / 2;
+        const trail = n === chars.length - 1 ? gaps[n + 1] : gaps[n + 1] / 2;
+        const own = at.filter((k) => out[k].char === char);
+        const rtlChar = levelAt(char) % 2 === 1;
+        for (const k of own) out[k] = { ...out[k], dx: (out[k].dx ?? 0) + (rtlChar ? trail : lead) };
+        const wide = rtlChar ? own[0] : own[own.length - 1];
+        out[wide] = { ...out[wide], width: out[wide].width + lead + trail };
+      });
+    }
+    // Where it sits: over the base's ascent, or under its descent.
+    const ascent = Math.max(...glyphs.map((glyph) => glyph.ascent ?? 0));
+    const descent = Math.max(...glyphs.map((glyph) => glyph.descent ?? 0));
+    const over = ruby.position === "over";
+    const baseAscent = Math.max(...at.map((k) => out[k].ascent ?? 0));
+    const baseDescent = Math.max(...at.map((k) => out[k].descent ?? 0));
+    const dy = over ? baseAscent + ruby.gap + descent : -(baseDescent + ruby.gap + ascent);
+    for (const k of at) {
+      out[k] = over
+        ? { ...out[k], rubyGroup: start, ascent: Math.max(out[k].ascent ?? 0, dy + ascent) }
+        : { ...out[k], rubyGroup: start, descent: Math.max(out[k].descent ?? 0, -dy + descent) };
+    }
+    out[at[0]] = {
+      ...out[at[0]],
+      rubyText: { group: start, items: glyphs, width, rtl, baseRtl, hang, align: ruby.align, dy, paint: ruby.paint },
+    };
+  }
+  return out;
+}
+
+// A line's ruby (withRuby) as items of their own, after its base's last
+// item, over its base where the base is drawn and the kana it reaches over
+// (but not past the line's ends: moved in, at its start or end), set by
+// its align when the base is wider, right to left for a ruby set so,
+// raised (or lowered) by its dy. Not the text's (char -1), so the caret
+// and selection pass them by; drawn in the ruby's paint, else its base's.
+function expandRuby(line) {
+  if (!line.items.some((item) => item.rubyText)) return;
+  const items = line.items.slice();
+  const text = items.filter((item) => item.char >= 0);
+  const lineLeft = Math.min(...text.map((item) => item.x));
+  const lineRight = Math.max(...text.map((item) => item.x + (item.drawnWidth ?? item.width)));
+  for (const head of line.items.filter((item) => item.rubyText)) {
+    const { group, items: glyphs, width, rtl, baseRtl, hang, align, dy, paint } = head.rubyText;
+    const base = items.filter((item) => item.rubyGroup === group);
+    let left = Math.min(...base.map((item) => item.x)) - (baseRtl ? hang.after : hang.before);
+    let right = Math.max(...base.map((item) => item.x + (item.drawnWidth ?? item.width))) + (baseRtl ? hang.before : hang.after);
+    const shift = left < lineLeft ? lineLeft - left : right > lineRight ? lineRight - right : 0;
+    left += shift;
+    right += shift;
+    // Its characters, and the room past its width before each.
+    const chars = [...new Set(glyphs.map((glyph) => glyph.char))];
+    const gaps = rubyGaps(align, chars.length, right - left - width);
+    let n = -1;
+    let pen = 0;
+    const placed = glyphs.map((glyph, k) => {
+      if (k === 0 || glyphs[k - 1].char !== glyph.char) pen += gaps[++n];
+      const at = pen;
+      pen += glyph.width;
+      return {
+        ...glyph, char: -1, ruby: true, x: rtl ? right - at - glyph.width : left + at,
+        dy: (glyph.dy ?? 0) + dy, rise: (glyph.rise ?? 0) + dy, ...(paint ? { paint } : {}),
+      };
+    });
+    const last = items.reduce((found, item, k) => (item.rubyGroup === group ? k : found), -1);
+    items.splice(last + 1, 0, ...placed);
+  }
+  line.items = items;
 }
 
 // Each warichu run's warichu, { start, end }: its text and that of the
@@ -3039,14 +3294,17 @@ function hyphenationPointsOf(text, runs, hyphenate) {
   return languages.flatMap((language) => hyphenate(text, language).filter((k) => languageAt(k) === language)).sort((a, b) => a - b);
 }
 
-// For text with No Break runs: whether a break at k, between text[k - 1] and
-// text[k], has No Break text on both sides, so may not be taken. Null
-// without any.
+// For text with No Break runs or ruby: whether a break at k, between
+// text[k - 1] and text[k], has No Break text on both sides, or one ruby
+// group's base (rubySpans), so may not be taken. Null without either.
 function noBreakBetween(text, runs) {
-  if (!runs.some((run) => run.noBreak)) return null;
+  const spans = rubySpans(text, runs);
+  if (!runs.some((run) => run.noBreak) && spans.length === 0) return null;
   const held = new Uint8Array(text.length);
   for (const run of runs) if (run.noBreak) held.fill(1, run.start, run.end);
-  return (k) => k > 0 && k < text.length && held[k - 1] === 1 && held[k] === 1;
+  const group = new Int32Array(text.length);
+  spans.forEach((span, n) => group.fill(n + 1, span.start, Math.min(span.end, text.length)));
+  return (k) => k > 0 && k < text.length && ((held[k - 1] === 1 && held[k] === 1) || (group[k] > 0 && group[k - 1] === group[k]));
 }
 
 const SOFT_HYPHEN = "\u00AD";

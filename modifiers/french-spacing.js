@@ -19,11 +19,11 @@ export default {
   name: "French punctuation spacing",
   params: {
     thin: {
-      type: "number", default: 0.5, min: 0, max: 1, step: 0.05,
+      type: "number", default: 0.5, min: 0, max: 1, step: 0.01,
       label: "Before ; ! ? (× word space)",
     },
     wide: {
-      type: "number", default: 1, min: 0, max: 1, step: 0.05,
+      type: "number", default: 1, min: 0, max: 1, step: 0.01,
       label: "Before : and inside « » (× word space)",
     },
     guillemets: { type: "boolean", default: true, label: "Inside « »" },
