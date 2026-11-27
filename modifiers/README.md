@@ -63,6 +63,7 @@ params: {
   lastLine: { type: "boolean", default: false, label: "Last line too" },
   mark: { type: "text", default: "¶", label: "Mark" },
   color: { type: "color", default: "#ffe066", label: "Color" }, // demo only: a CSS hex color
+  look: { type: "characterStyle", default: "", label: "Character style" }, // demo only: a named character style
   side: {
     type: "select", default: "left", label: "Side",
     options: [{ value: "left", label: "Left" }, { value: "right", label: "Right" }],
@@ -73,6 +74,8 @@ align(line, ctx, params) {
   return params.side === "right" ? 1 : 0;
 },
 ```
+
+A `"characterStyle"` setting (demo only) is a choice of the demo's named character styles. The hook gets the chosen one as it looks, its run attributes as the engine takes them and its paint: `{ font, fontSize, variations, features, tracking, ..., paint }` (a font by its name in the paragraph style's `fonts`), or null for none. Ruby uses it for its reading's font.
 
 A number with a `unit` is in points: `"length"` for a horizontal distance, `"size"` for a type size. InDesign shows it in a measurement field, in the document's units (Preferences › Units & Increments: Horizontal, or Text Size), and takes any unit typed there, so "20pt" or "7mm" both work; the hook still gets points. The demo adds "(pt)" to its label. `min`, `max` and `step` are in points too.
 

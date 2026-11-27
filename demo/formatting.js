@@ -1,25 +1,40 @@
-// The demo's local formatting, as InDesign keeps it: runs over the story's
-// text (its paragraphs joined by newlines), none overlapping, in order, each
-// { start, end, layout, paint, modifiers }: the engine's run attributes
-// (layout), render.js's paint, and the ranged modifiers on it, each
-// { id, params }. Text no run covers is plain. Pure functions: each returns
-// new runs, normalized, the ones given unchanged.
+// The demo's formatting, as InDesign keeps it: runs over the story's text
+// (its paragraphs joined by newlines), none overlapping, in order, each
+// { start, end, styles?, layout, paint, modifiers }: the named character
+// styles it has (their ids), stacked, and its local formatting, over
+// theirs: the engine's run attributes (layout), render.js's paint, and the
+// ranged modifiers on it, each { id, params }. Text no run covers is
+// plain. A named character style is { id, name, layout, paint, modifiers };
+// stacked, where two set the same, the later in the list of styles wins.
+// Pure functions: each returns new runs, normalized, the ones given
+// unchanged.
 
 const EMPTY = () => ({ layout: {}, paint: {}, modifiers: [] });
 
 // Every attribute's value, or MIXED where the text has more than one.
 export const MIXED = Symbol("mixed");
 
+const copyUses = (uses) => (uses ?? []).map((use) => ({ id: use.id, params: { ...use.params } }));
+
+// A run's styles, sorted, each once (a single style, as saved before
+// styles stacked, too).
+const stylesOf = (run) => [...new Set(Array.isArray(run.styles) ? run.styles : run.style ? [run.style] : [])].sort();
+
 function copy(run) {
-  return { start: run.start, end: run.end, layout: { ...run.layout }, paint: { ...run.paint }, modifiers: (run.modifiers ?? []).map((use) => ({ id: use.id, params: { ...use.params } })) };
+  const styles = stylesOf(run);
+  return {
+    start: run.start, end: run.end, ...(styles.length > 0 ? { styles } : {}),
+    layout: { ...run.layout }, paint: { ...run.paint }, modifiers: copyUses(run.modifiers),
+  };
 }
 
-const isPlain = (run) => Object.keys(run.layout).length === 0 && Object.keys(run.paint).length === 0 && run.modifiers.length === 0;
+const isPlain = (run) => stylesOf(run).length === 0 && Object.keys(run.layout).length === 0 && Object.keys(run.paint).length === 0
+  && run.modifiers.length === 0;
 
-// What a run sets, for telling runs apart: its attributes in key order.
+// What a run sets, for telling runs apart: its styles and attributes in key order.
 function contentKey(run) {
   const sorted = (object) => Object.keys(object).sort().map((key) => [key, object[key]]);
-  return JSON.stringify([sorted(run.layout), sorted(run.paint), run.modifiers.map((use) => [use.id, sorted(use.params)])]);
+  return JSON.stringify([stylesOf(run), sorted(run.layout), sorted(run.paint), run.modifiers.map((use) => [use.id, sorted(use.params)])]);
 }
 
 // Runs in order, without plain ones, neighbors that set the same joined.
@@ -98,10 +113,13 @@ export function setModifierParam(runs, start, end, id, key, value, others) {
 }
 
 // The formatting of the text from start to end, as the Character panel
-// shows a selection's: { layout, paint } with each attribute some text
-// there has, its value, or MIXED; and modifiers, each { id, params,
-// everywhere }, the params of the first text with it. An empty selection
-// shows the character before it (the first, at the start).
+// shows a selection's: styles, each named style some of it has, by id,
+// true if all of it has it, else MIXED;
+// { layout, paint } with each attribute some text there has, its value, or
+// MIXED; and modifiers, each { id, params, everywhere }, the params of the
+// first text with it. An empty selection shows the character before it
+// (the first, at the start). Given runs with their styles (withStyles),
+// what the text looks like; else its local formatting.
 export function formattingIn(runs, start, end) {
   if (!(end > start)) [start, end] = start > 0 ? [start - 1, start] : [0, 1];
   // The pieces of the text there: runs and the plain text between them.
@@ -115,6 +133,8 @@ export function formattingIn(runs, start, end) {
   }
   if (at < end || pieces.length === 0) pieces.push(EMPTY());
   const shown = { layout: {}, paint: {}, modifiers: [] };
+  const named = new Set(pieces.flatMap(stylesOf));
+  shown.styles = Object.fromEntries([...named].map((id) => [id, pieces.every((piece) => stylesOf(piece).includes(id)) ? true : MIXED]));
   for (const group of ["layout", "paint"]) {
     const keys = new Set(pieces.flatMap((piece) => Object.keys(piece[group])));
     for (const key of keys) {
@@ -194,7 +214,7 @@ export function followEdit(runs, old, text, hint = null) {
     if (k < oldEnd) return newEnd;
     return k + delta;
   };
-  const onlyDirection = (run) => Object.keys(run.layout).join() === "directionPin"
+  const onlyDirection = (run) => stylesOf(run).length === 0 && Object.keys(run.layout).join() === "directionPin"
     && Object.keys(run.paint).length === 0 && (run.modifiers ?? []).length === 0;
   return normalized(runs.map((run) => {
     const pin = onlyDirection(run);
@@ -375,13 +395,23 @@ export const OPENTYPE = {
 };
 
 // A run's layout as the engine takes it: its OpenType settings a list of
-// features; a direction pin its characterDirection, unless it has its own.
+// features; a direction pin its characterDirection, unless it has its own;
+// its weight the wght axis's value (variations); an empty value (""),
+// none, the paragraph's, as it's set over a style. Its font, a bundled
+// font's file ("fonts/EBGaramond.ttf"), the engine finds by name
+// (ParagraphStyle's fonts).
 export function engineLayout(layout) {
   const out = {};
   const features = [];
   for (const [key, value] of Object.entries(layout)) {
+    // Empty: the paragraph's (set over a style that sets it).
+    if (value === "" || value === null) continue;
     if (key === "directionPin") {
       if (!layout.characterDirection) out.characterDirection = value;
+    } else if (key === "weight") {
+      if (Number.isFinite(value)) out.variations = { ...out.variations, wght: value };
+    } else if (key === "variations") {
+      out.variations = { ...value, ...out.variations };
     } else if (OPENTYPE[key]) {
       if (value) features.push(...OPENTYPE[key](value));
     } else {
@@ -431,4 +461,146 @@ export function flattened(styles) {
     });
   }
   return normalized(runs);
+}
+
+// Named character styles. A run's styles in the order they stack: the
+// order of styles (the list of them), those not in it (gone) left out.
+function stackOf(run, styles) {
+  const own = stylesOf(run);
+  return styles.filter((style) => own.includes(style.id));
+}
+
+// A run's styles' formatting, stacked: each one's layout and paint over the
+// one's before; a modifier on two, the later's params.
+function stacked(stack) {
+  const modifiers = new Map();
+  for (const style of stack) for (const use of style.modifiers) modifiers.set(use.id, { id: use.id, params: { ...use.params } });
+  return {
+    layout: Object.assign({}, ...stack.map((style) => style.layout)),
+    paint: Object.assign({}, ...stack.map((style) => style.paint)),
+    modifiers: [...modifiers.values()],
+  };
+}
+
+// Runs as they look: their styles' formatting, stacked, under their own (its
+// layout and paint winning; a modifier on both, the run's params), each
+// keeping its styles.
+export function withStyles(runs, styles = []) {
+  if (styles.length === 0 || !runs.some((run) => stylesOf(run).length > 0)) return runs;
+  return runs.map((run) => {
+    const stack = stackOf(run, styles);
+    if (stack.length === 0) return run;
+    const under = stacked(stack);
+    const own = new Set(run.modifiers.map((use) => use.id));
+    return {
+      ...copy(run),
+      layout: { ...under.layout, ...run.layout },
+      paint: { ...under.paint, ...run.paint },
+      modifiers: [...under.modifiers.filter((use) => !own.has(use.id)), ...copyUses(run.modifiers)],
+    };
+  });
+}
+
+// The text from start to end with a named style (its id) added to its
+// styles (on) or taken off, its own formatting kept over them.
+export function setStyle(runs, start, end, id, on) {
+  return formatRange(runs, start, end, (run) => {
+    const styles = stylesOf(run).filter((each) => each !== id);
+    if (on) styles.push(id);
+    if (styles.length > 0) run.styles = styles.sort();
+    else delete run.styles;
+    delete run.style;
+  });
+}
+
+// The text from start to end with no formatting of its own over its named
+// styles (InDesign's Clear Overrides): its layout, paint and modifiers go,
+// but not a direction pin, which editing sets. Text without a style keeps its own.
+export function clearOverrides(runs, start, end) {
+  return formatRange(runs, start, end, (run) => {
+    if (stylesOf(run).length === 0) return;
+    run.layout = run.layout.directionPin ? { directionPin: run.layout.directionPin } : {};
+    run.paint = {};
+    run.modifiers = [];
+  });
+}
+
+// An attribute set from start to end as the Character panel sets it: value,
+// or the attribute's value with nothing set (plain), which takes it off,
+// unless the text's named styles set it, so it's set to plain over them.
+// group is "layout" or "paint".
+export function setOwn(runs, styles, start, end, group, key, value, plain) {
+  return formatRange(runs, start, end, (run) => {
+    const fromStyle = stacked(stackOf(run, styles ?? []))[group][key];
+    if (value === undefined || value === plain) {
+      if (fromStyle !== undefined && fromStyle !== plain) run[group][key] = plain;
+      else delete run[group][key];
+    } else {
+      run[group][key] = value;
+    }
+  });
+}
+
+// One of a font's axes set from start to end (layout's variations, by
+// tag), the others each piece has kept; value undefined takes it off.
+export function setAxis(runs, start, end, tag, value) {
+  return formatRange(runs, start, end, (run) => {
+    const variations = { ...run.layout.variations };
+    if (value === undefined) delete variations[tag];
+    else variations[tag] = value;
+    if (Object.keys(variations).length > 0) run.layout.variations = variations;
+    else delete run.layout.variations;
+  });
+}
+
+// A named style's formatting from the text from start to end as it looks
+// (runs withStyles): each attribute all of it has alike, the modifiers on
+// all of it (the first text's params), not a direction pin.
+export function formattingOf(runs, start, end) {
+  const shown = formattingIn(runs, start, end);
+  const kept = (object) => Object.fromEntries(Object.entries(object).filter(([key, value]) => value !== MIXED && key !== "directionPin"));
+  return {
+    layout: kept(shown.layout),
+    paint: kept(shown.paint),
+    modifiers: shown.modifiers.filter((use) => use.everywhere).map((use) => ({ id: use.id, params: { ...use.params } })),
+  };
+}
+
+// A new named style: an id not in styles, and a name not taken, "Style 1",
+// "Style 2" and on (or base, then base 2 and on).
+export function newStyle(styles, formatting, base = "Style") {
+  const ids = new Set(styles.map((style) => style.id));
+  const names = new Set(styles.map((style) => style.name));
+  let n = 1;
+  while (ids.has(`cs${n}`)) n++;
+  const id = `cs${n}`;
+  let name = base === "Style" ? `${base} 1` : base;
+  for (let k = 2; names.has(name); k++) name = `${base} ${k}`;
+  return { id, name, layout: { ...formatting.layout }, paint: { ...formatting.paint }, modifiers: copyUses(formatting.modifiers) };
+}
+
+// The runs with a named style deleted (styles, the list it was in): text
+// with it keeps its look, what it set its own, but for what its own
+// formatting or a later style of its sets.
+export function withoutStyle(runs, style, styles = [style]) {
+  return normalized(runs.map((run) => {
+    if (!stylesOf(run).includes(style.id)) return run;
+    const later = stacked(stackOf(run, styles.slice(styles.findIndex((each) => each.id === style.id) + 1)));
+    const kept = (group) => Object.fromEntries(Object.entries(style[group]).filter(([key]) => !(key in later[group])));
+    const out = { ...copy(run), layout: { ...kept("layout"), ...run.layout }, paint: { ...kept("paint"), ...run.paint } };
+    const taken = new Set([...run.modifiers, ...later.modifiers].map((use) => use.id));
+    out.modifiers = [...copyUses(style.modifiers).filter((use) => !taken.has(use.id)), ...copyUses(run.modifiers)];
+    const left = stylesOf(run).filter((id) => id !== style.id);
+    if (left.length > 0) out.styles = left;
+    else delete out.styles;
+    return out;
+  }));
+}
+
+// A named style as a modifier's characterStyle param gives it: its layout as
+// the engine takes it (engineLayout: a font by name, a weight as wght) and
+// its paint as render.js does, { ...layout, paint }; null for none.
+export function styleLook(styles, id) {
+  const style = (styles ?? []).find((each) => each.id === id);
+  return style ? { ...engineLayout(style.layout), paint: renderPaint(style.paint) } : null;
 }

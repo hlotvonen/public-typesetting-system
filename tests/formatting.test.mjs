@@ -4,7 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  boundaryAt, directionPins, engineLayout, flattened, followEdit, formatRange, formattingIn, MIXED, normalized, pinDirections, runsIn, setAttribute, setModifier, setModifierParam,
+  boundaryAt, clearOverrides, directionPins, engineLayout, flattened, followEdit, formatRange, formattingIn, formattingOf, MIXED, newStyle,
+  normalized, pinDirections, runsIn, setAttribute, setModifier, setAxis, setModifierParam, setOwn, setStyle, styleLook, withoutStyle, withStyles,
 } from "../demo/formatting.js";
 import { caretAt, caretMap, hit, hitTest, lineAt, lineEdges, lineSide, moveHorizontally, junctionAt, moveVertically, selectionRects, wordAt } from "../demo/caret.js";
 import { compose, createFrame } from "../src/engine.js";
@@ -41,7 +42,7 @@ test("the selection's formatting: each attribute's value, or mixed; the caret's 
   assert.equal(formattingIn(runs, 6, 10).layout.tracking, MIXED);
   assert.equal(formattingIn(runs, 3, 3).paint.fill, "#f00");
   assert.equal(formattingIn(runs, 0, 0).paint.fill, "#f00");
-  assert.deepEqual(formattingIn(runs, 9, 9), { layout: {}, paint: {}, modifiers: [] });
+  assert.deepEqual(formattingIn(runs, 9, 9), { styles: {}, layout: {}, paint: {}, modifiers: [] });
 });
 
 test("modifiers: added over the selection, one setting changed across it, taken off", () => {
@@ -517,4 +518,103 @@ test("pinDirections: a pin that changes nothing goes; what's typed takes no pin 
   // The Character panel's direction isn't a pin: never dropped.
   const set = [{ start: 2, end: 3, layout: { characterDirection: "rtl" }, paint: {}, modifiers: [] }];
   assert.deepEqual(pinDirections(set, arabic, typed + arabic.slice(15), 15, "rtl", rules, "rtl")[0].layout, { characterDirection: "rtl" });
+});
+
+test("named character styles: text looks as its style, its own formatting over it", () => {
+  const styles = [{ id: "cs1", name: "Bold", layout: { weight: 700, tracking: 20 }, paint: { fill: "#f00" }, modifiers: [{ id: "marks", params: { size: 30 } }] }];
+  let runs = setStyle([], 2, 6, "cs1", true);
+  assert.deepEqual(runs, [{ start: 2, end: 6, styles: ["cs1"], layout: {}, paint: {}, modifiers: [] }]);
+  runs = setAttribute(runs, 4, 6, "layout", "tracking", 50);
+  const looks = withStyles(runs, styles);
+  assert.deepEqual(looks.map((run) => [run.start, run.end, run.layout]), [[2, 4, { weight: 700, tracking: 20 }], [4, 6, { weight: 700, tracking: 50 }]]);
+  assert.deepEqual(looks[0].modifiers, [{ id: "marks", params: { size: 30 } }]);
+  // The panel shows its styles: on all of it, or on some (mixed).
+  assert.deepEqual(formattingIn(looks, 2, 6).styles, { cs1: true });
+  assert.deepEqual(formattingIn(looks, 0, 6).styles, { cs1: MIXED });
+  // The engine gets the looks: the weight as the wght axis.
+  assert.deepEqual(runsIn(looks, 0, 10).runs[0].variations, { wght: 700 });
+  // Where the style starts, the caret has two places.
+  assert.equal(boundaryAt(runs, "abcdefghij", 2), "after");
+  // Clear Overrides: the text's own formatting goes, its style stays.
+  assert.deepEqual(clearOverrides(runs, 0, 10), [{ start: 2, end: 6, styles: ["cs1"], layout: {}, paint: {}, modifiers: [] }]);
+  // A style taken off: its own formatting stays.
+  assert.deepEqual(setStyle(runs, 0, 10, "cs1", false), [{ start: 4, end: 6, layout: { tracking: 50 }, paint: {}, modifiers: [] }]);
+  // Saved before styles stacked: one style, as a list of one.
+  assert.deepEqual(normalized([{ start: 0, end: 2, style: "cs1", layout: {}, paint: {}, modifiers: [] }])[0].styles, ["cs1"]);
+});
+
+test("a setting taken off text with a style that sets it is set plain, so the style's doesn't show", () => {
+  const styles = [{ id: "cs1", name: "Spaced", layout: { tracking: 20, allCaps: true }, paint: {}, modifiers: [] }];
+  let runs = setStyle([], 0, 4, "cs1", true);
+  runs = setOwn(runs, styles, 0, 2, "layout", "tracking", 0, 0);
+  assert.equal(withStyles(runs, styles)[0].layout.tracking, 0);
+  runs = setOwn(runs, styles, 0, 2, "layout", "allCaps", undefined, false);
+  assert.equal(withStyles(runs, styles)[0].layout.allCaps, false);
+  // One the style doesn't set: taken off.
+  runs = setOwn(runs, styles, 0, 4, "paint", "fill", "#000000", "#000000");
+  assert.ok(runs.every((run) => run.paint.fill === undefined));
+  runs = setOwn(runs, styles, 0, 4, "paint", "fill", "#ff0000", "#000000");
+  assert.ok(runs.every((run) => run.paint.fill === "#ff0000"));
+});
+
+test("a new style from the selection; a style deleted, its text keeps its look", () => {
+  const runs = normalized([
+    { start: 0, end: 4, layout: { tracking: 20, directionPin: "rtl" }, paint: { fill: "#f00" }, modifiers: [] },
+    { start: 4, end: 6, layout: { tracking: 20 }, paint: {}, modifiers: [] },
+  ]);
+  // What all of it has alike, not a direction pin.
+  const formatting = formattingOf(runs, 0, 6);
+  assert.deepEqual(formatting, { layout: { tracking: 20 }, paint: {}, modifiers: [] });
+  const style = newStyle([{ id: "cs1", name: "Style 1" }], formatting);
+  assert.deepEqual([style.id, style.name], ["cs2", "Style 2"]);
+  // Applied with its overrides cleared, its direction pin kept.
+  const styled = clearOverrides(setStyle(runs, 0, 6, style.id, true), 0, 6);
+  assert.deepEqual(styled.map((run) => [run.start, run.end, run.styles, run.layout]), [[0, 4, ["cs2"], { directionPin: "rtl" }], [4, 6, ["cs2"], {}]]);
+  const gone = withoutStyle(styled, style);
+  assert.deepEqual(gone.map((run) => [run.start, run.end, run.styles, run.layout]), [
+    [0, 4, undefined, { tracking: 20, directionPin: "rtl" }], [4, 6, undefined, { tracking: 20 }],
+  ]);
+  // As a modifier's characterStyle param has it.
+  assert.deepEqual(styleLook([{ ...style, layout: { font: "fonts/EBGaramond.ttf", weight: 600, swash: true } }], "cs2"),
+    { font: "fonts/EBGaramond.ttf", variations: { wght: 600 }, features: ["swsh"], paint: {} });
+  assert.equal(styleLook([style], "cs9"), null);
+});
+
+test("named styles stacked: the later in the list wins where two set the same; one taken off, the rest stay", () => {
+  const styles = [
+    { id: "cs1", name: "Caps", layout: { smallCaps: "all", tracking: 50 }, paint: {}, modifiers: [{ id: "marks", params: { size: 30 } }] },
+    { id: "cs2", name: "Blue", layout: { tracking: 100 }, paint: { fill: "#00f" }, modifiers: [{ id: "marks", params: { size: 60 } }] },
+  ];
+  let runs = setStyle(setStyle([], 0, 6, "cs2", true), 2, 4, "cs1", true);
+  assert.deepEqual(runs.map((run) => [run.start, run.end, run.styles]), [[0, 2, ["cs2"]], [2, 4, ["cs1", "cs2"]], [4, 6, ["cs2"]]]);
+  const [, both] = withStyles(runs, styles);
+  // Blue after Caps: its tracking and its marks' params.
+  assert.deepEqual(both.layout, { smallCaps: "all", tracking: 100 });
+  assert.deepEqual(both.paint, { fill: "#00f" });
+  assert.deepEqual(both.modifiers, [{ id: "marks", params: { size: 60 } }]);
+  // The list's order decides, not the order they were given in.
+  assert.equal(withStyles(runs, [styles[1], styles[0]])[1].layout.tracking, 50);
+  // The panel: Blue on all of it, Caps on some.
+  assert.deepEqual(formattingIn(withStyles(runs, styles), 0, 6).styles, { cs2: true, cs1: MIXED });
+  // Caps deleted: its small caps its text's own, not its tracking, which Blue sets after it.
+  const gone = withoutStyle(runs, styles[0], styles);
+  assert.deepEqual(gone.map((run) => [run.start, run.end, run.styles, run.layout]), [[0, 2, ["cs2"], {}], [2, 4, ["cs2"], { smallCaps: "all" }], [4, 6, ["cs2"], {}]]);
+  // Taken off the middle: one run again.
+  assert.deepEqual(setStyle(runs, 0, 6, "cs1", false).map((run) => [run.start, run.end, run.styles]), [[0, 6, ["cs2"]]]);
+  // Set plain over the stack: where the later sets it.
+  const plain = setOwn(runs, styles, 2, 4, "layout", "tracking", 0, 0);
+  assert.equal(withStyles(plain, styles)[1].layout.tracking, 0);
+});
+
+test("a font's axis set on the selection, the others kept; with the weight, the engine's variations", () => {
+  let runs = setAxis([], 0, 4, "wdth", 80);
+  runs = setAxis(runs, 2, 6, "opsz", 12);
+  assert.deepEqual(runs.map((run) => [run.start, run.end, run.layout.variations]), [
+    [0, 2, { wdth: 80 }], [2, 4, { wdth: 80, opsz: 12 }], [4, 6, { opsz: 12 }],
+  ]);
+  runs = setAxis(runs, 0, 6, "opsz", undefined);
+  assert.deepEqual(runs.map((run) => [run.start, run.end, run.layout.variations]), [[0, 4, { wdth: 80 }]]);
+  assert.deepEqual(setAxis(runs, 0, 6, "wdth", undefined), []);
+  // The weight its wght, over a wght among them.
+  assert.deepEqual(engineLayout({ variations: { wdth: 80, wght: 300 }, weight: 700 }).variations, { wdth: 80, wght: 700 });
 });

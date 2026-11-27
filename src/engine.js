@@ -407,7 +407,7 @@ export function compose(story, frame, options) {
     // font, and the anchored objects. Items aren't changed after shaping.
     const shapeKey = [
       textKey, cache.id(shape), style.language, JSON.stringify(style.widthAxis), cache.id(style.font),
-      shaped.map((run, r) => `${run.start},${run.end},${cache.id(run.font)},${run.fontSize},${run.leading},${shapedGiven[r].leading},${run.features.join(" ")},${JSON.stringify(run.variations)},${CHAR_ATTRIBUTES.map((key) => run[key]).join(",")},${JSON.stringify(run.warichu ?? null)},${JSON.stringify(run.ruby ?? null)}`).join(";"),
+      shaped.map((run, r) => `${run.start},${run.end},${cache.id(run.font)},${run.fontSize},${run.leading},${shapedGiven[r].leading},${run.features.join(" ")},${JSON.stringify(run.variations)},${CHAR_ATTRIBUTES.map((key) => run[key]).join(",")},${JSON.stringify(run.warichu ?? null)},${rubyKey(run.ruby, cache.id)}`).join(";"),
       JSON.stringify(paragraph.objects ?? []),
     ].join("|");
     const items = cache.remember(`items|${shapeKey}`, () => warichuItems(markAki(
@@ -2185,7 +2185,7 @@ function forcedDirections(text, given = []) {
 // paragraph has one empty run.
 function coverRuns(text, given = [], style) {
   const attributes = (run = {}) => ({
-    font: run.font ?? style.font,
+    font: fontNamed(run.font, style) ?? style.font,
     fontSize: run.fontSize ?? style.fontSize,
     leading: run.leading ?? style.leading,
     features: featureList([...(style.features ?? []), ...(run.features ?? [])]),
@@ -2224,7 +2224,14 @@ function sameShaping(a, b) {
   return a.font === b.font && a.fontSize === b.fontSize && a.leading === b.leading
     && a.features.join() === b.features.join() && JSON.stringify(a.variations) === JSON.stringify(b.variations)
     && CHAR_ATTRIBUTES.every((key) => a[key] === b[key]) && JSON.stringify(a.warichu ?? null) === JSON.stringify(b.warichu ?? null)
-    && JSON.stringify(a.ruby ?? null) === JSON.stringify(b.ruby ?? null);
+    && rubyKey(a.ruby) === rubyKey(b.ruby);
+}
+
+// A font given by name, a key of the style's fonts (ParagraphStyle's), or
+// as itself; null for one it hasn't.
+function fontNamed(font, style) {
+  if (typeof font === "string") return style.fonts?.[font] ?? null;
+  return font ?? null;
 }
 
 // The character attributes a run may have besides its font, size, leading,
@@ -2323,12 +2330,19 @@ export function warichuOf(given) {
 // base (hiragana, katakana, the long vowel mark: JLReq 3.3), so the base
 // is spaced less: "none", "ruby" (one of the ruby's characters, its em),
 // "ruby-half", "base" (one of the base's), "base-half" or "any" (as far as
-// the kana goes); tracking, the ruby's, in thousandths of an em; paint,
-// how the ruby is drawn (render.js's Paint), else as its base. The line
-// makes room for the ruby as for any taller text.
+// the kana goes); tracking, the ruby's, in thousandths of an em; font, its
+// own (a Font, or a name in the paragraph style's fonts), else its base's,
+// and if that lacks its characters, the first of the base's and the
+// fallback fonts that has them; variations, its axis values (its base's,
+// without a font of its own); features, OpenType features added to its
+// base's; allCaps, smallCaps, horizontalScale and language, as a run's
+// (its own, not its base's; language, else its base's); paint, how the
+// ruby is drawn (render.js's Paint), else as its base. The line makes
+// room for the ruby as for any taller text.
 export const RUBY = {
   text: "", kind: "group", position: "over", size: 0.5, gap: 0, align: "center", spread: "1-2-1", overhang: "ruby",
-  tracking: 0, paint: null,
+  tracking: 0, font: null, variations: null, features: [], allCaps: false, smallCaps: null, horizontalScale: 1, language: null,
+  paint: null,
 };
 const RUBY_KINDS = ["group", "mono"];
 const RUBY_POSITIONS = ["over", "under"];
@@ -2353,8 +2367,21 @@ export function rubyOf(given) {
     spread: one(RUBY_SPREAD, "spread"),
     overhang: one(RUBY_OVERHANG, "overhang"),
     tracking: Number.isFinite(Number(value.tracking)) ? Number(value.tracking) : 0,
+    font: typeof value.font === "string" || (value.font && typeof value.font === "object") ? value.font : null,
+    variations: variationsOf(value.variations),
+    features: featureList(value.features),
+    allCaps: value.allCaps === true,
+    smallCaps: SMALL_CAPS_KINDS.includes(value.smallCaps) ? value.smallCaps : null,
+    horizontalScale: Number(value.horizontalScale) > 0 ? Number(value.horizontalScale) : 1,
+    language: typeof value.language === "string" && value.language !== "" ? value.language : null,
     paint: value.paint && typeof value.paint === "object" ? value.paint : null,
   };
+}
+
+// A ruby as a string, for telling rubies apart: a Font in it by its id
+// (id(font), a cache's) or name.
+function rubyKey(ruby, id = (font) => font.name ?? "") {
+  return JSON.stringify(ruby ?? null, (key, value) => (key === "font" && value && typeof value === "object" ? `#${id(value)}` : value));
 }
 
 // Superscript and subscript set without the font's own glyphs, as InDesign's
@@ -2727,7 +2754,7 @@ function rubySpans(text, runs) {
   for (const run of runs) {
     if (!run.ruby || run.end <= run.start) continue;
     const last = spans[spans.length - 1];
-    if (last && last.end === run.start && JSON.stringify(last.ruby) === JSON.stringify(run.ruby)) last.end = run.end;
+    if (last && last.end === run.start && rubyKey(last.ruby) === rubyKey(run.ruby)) last.end = run.end;
     else spans.push({ start: run.start, end: run.end, ruby: run.ruby, run });
   }
   return spans.flatMap((span) => {
@@ -2798,15 +2825,21 @@ function withRuby(paragraph, info, runs, style, shape, items) {
       if (item.char >= start && item.char < end && (item.kind ?? "glyph") === "glyph") at.push(k);
     });
     if (at.length === 0) continue;
+    // Its font: its own, or its base's; else one that has its characters.
+    const own = fontNamed(ruby.font, paragraph.style);
+    const has = (font) => font && (!font.covers || font.covers(ruby.text));
+    const rubyFont = [own ?? run.font, run.font, ...(paragraph.style.fallbackFonts ?? [])].find(has) ?? own ?? run.font;
     const rubyStyle = shapingStyleOf(paragraph.style, {
-      ...run, fontSize: run.fontSize * ruby.size, tracking: ruby.tracking, horizontalScale: 1, baselineShift: 0, glyphShift: 0,
-      position: null, smallCaps: null, allCaps: false,
+      ...run, font: rubyFont, fontSize: run.fontSize * ruby.size, tracking: ruby.tracking, horizontalScale: ruby.horizontalScale,
+      baselineShift: 0, glyphShift: 0, position: null, smallCaps: ruby.smallCaps, allCaps: ruby.allCaps, language: ruby.language ?? run.language,
+      features: ruby.features.length > 0 ? featureList([...run.features, ...ruby.features]) : run.features,
+      variations: ruby.variations ?? (rubyFont === run.font ? run.variations : null),
     });
     // Its direction: its first letter's, else its base's.
     const letter = /\p{L}/u.exec(ruby.text)?.[0];
     const baseRtl = levelAt(start) % 2 === 1;
     const rtl = letter ? RTL_LETTER.test(letter) : baseRtl;
-    const glyphs = shapeSpan(textInfo(ruby.text, rtl ? "rtl" : "ltr", null), 0, ruby.text.length, rubyStyle, style, shape, run.font === style.font);
+    const glyphs = shapeSpan(textInfo(ruby.text, rtl ? "rtl" : "ltr", null), 0, ruby.text.length, rubyStyle, style, shape, rubyFont === style.font);
     if (glyphs.length === 0) continue;
     // Its width, without the tracking after its last letter.
     const width = glyphs.reduce((sum, glyph) => sum + glyph.width, 0) - (ruby.tracking / 1000) * rubyStyle.fontSize;

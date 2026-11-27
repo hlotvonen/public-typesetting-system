@@ -31,7 +31,8 @@ test("rubyOf: its settings checked; no text, no ruby", () => {
   assert.equal(rubyOf(null), null);
   assert.equal(rubyOf({ text: "  " }), null);
   assert.deepEqual(rubyOf({ text: "ab" }), {
-    text: "ab", kind: "group", position: "over", size: 0.5, gap: 0, align: "center", spread: "1-2-1", overhang: "ruby", tracking: 0, paint: null,
+    text: "ab", kind: "group", position: "over", size: 0.5, gap: 0, align: "center", spread: "1-2-1", overhang: "ruby", tracking: 0,
+    font: null, variations: null, features: [], allCaps: false, smallCaps: null, horizontalScale: 1, language: null, paint: null,
   });
   assert.deepEqual(rubyOf({ text: "ab", kind: "?", position: "sideways", align: "?", spread: "?", overhang: "?", size: -1 }), rubyOf({ text: "ab" }));
 });
@@ -202,4 +203,48 @@ test("a right-to-left base spaced: a mark stays on its letter", () => {
   for (const spread of ["1-2-1", "sides", "justify"]) {
     assert.equal(draw([{ start: 0, end: 2, ruby: { text: "abcdefgh", spread } }]), draw([]), spread);
   }
+});
+
+test("a run's font by name, from the paragraph style's fonts; a ruby's own font, else one that has its letters", () => {
+  const fonted = (segment) => shape(segment).map((item) => ({ ...item, font: segment.style.font }));
+  const other = { ...font, name: "other" };
+  const latin = { ...font, name: "latin", covers: (text) => /^[a-z ]*$/u.test(text) };
+  const draw = (runs) => {
+    const story = { paragraphs: [{ text: "a xy b", runs, style: { font, fontSize: 10, leading: 12, fonts: { other, latin } } }] };
+    return compose(story, createFrame(0, 0, 1000, 1000), { shape: fonted, bidi, modifiers: { ruby } }).lines[0];
+  };
+  const line = draw([{ start: 0, end: 1, font: "other" }, { start: 5, end: 6, font: "missing" }, { start: 2, end: 4, ruby: { text: "ab", font: "other" } }]);
+  assert.equal(line.items.find((item) => item.char === 0).font, other);
+  assert.equal(line.items.find((item) => item.char === 2).font, font);
+  // A name it hasn't: the paragraph's font.
+  assert.equal(line.items.find((item) => item.char === 5).font, font);
+  assert.ok(rubyOn(line).every((item) => item.font === other));
+  // A font without the ruby's letters: its base's.
+  assert.ok(rubyOn(draw([{ start: 2, end: 4, ruby: { text: "かな", font: "latin" } }])).every((item) => item.font === font));
+  assert.ok(rubyOn(draw([{ start: 2, end: 4, ruby: { text: "ab", font: "latin" } }])).every((item) => item.font === latin));
+});
+
+test("the Ruby modifier's character style: its font, weight, features and paint, its own color over it", () => {
+  const look = { font: "fonts/EBGaramond.ttf", variations: { wght: 700 }, features: ["smcp"], tracking: 30, paint: { fill: "#0000ff", skew: 10 } };
+  const params = { text: "ab", style: look, colored: false, color: "#ff0000", ranges: [{ start: 0, end: 2 }] };
+  const [run] = ruby.styleRuns([{ start: 0, end: 2 }], { text: "xy" }, params);
+  assert.deepEqual([run.ruby.font, run.ruby.variations, run.ruby.features, run.ruby.paint, run.ruby.tracking],
+    ["fonts/EBGaramond.ttf", { wght: 700 }, ["smcp"], { fill: "#0000ff", skew: 10 }, 30]);
+  // Its small caps, all caps, horizontal scale and language too.
+  const caps = ruby.styleRuns([{ start: 0, end: 2 }], { text: "xy" }, { ...params, style: { smallCaps: "faux", allCaps: true, horizontalScale: 0.8, language: "ja" } })[0].ruby;
+  assert.deepEqual([caps.smallCaps, caps.allCaps, caps.horizontalScale, caps.language], ["faux", true, 0.8, "ja"]);
+  assert.deepEqual(ruby.styleRuns([{ start: 0, end: 2 }], { text: "xy" }, { ...params, colored: true })[0].ruby.paint, { fill: "#ff0000", skew: 10 });
+  // None: none of them.
+  assert.equal(ruby.styleRuns([{ start: 0, end: 2 }], { text: "xy" }, { ...params, style: null })[0].ruby.font, undefined);
+});
+
+test("ruby in small caps or all caps, scaled: shaped so, as a run would be", () => {
+  const draw = (extra) => rubyOn(set("a xy b", [{ start: 2, end: 4, ruby: { text: "ab", ...extra } }]).result.lines[0]);
+  const plain = draw({});
+  // Faux small caps: capitals at 70% of the ruby's size.
+  assert.ok(draw({ smallCaps: "faux" }).every((item, k) => item.size < plain[k].size));
+  // All caps: capitals.
+  assert.deepEqual(draw({ allCaps: true }).map((item) => item.gid), ["A", "B"].map((char) => char.charCodeAt(0)));
+  // Horizontal scale: narrower.
+  assert.ok(draw({ horizontalScale: 0.5 }).every((item, k) => item.width === plain[k].width / 2));
 });

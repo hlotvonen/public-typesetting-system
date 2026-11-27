@@ -41,6 +41,11 @@
   #characterStyles button.run { font: inherit; text-align: start; background: none; border: none; padding: 0; cursor: pointer; }
   #characterStyles button.run:hover { text-decoration: underline; }
   #characterPanel label.mixed > span { font-style: italic; color: #777; }
+  /* Editing a named style: what changes isn't the selection. */
+  #characterPanel.editing-style { background: #f6e3a8; }
+  #csStyleList { list-style: none; padding: 0; margin: 0.25em 0; }
+  #csStyleList button { padding: 0 0.3em; margin-left: 0.3em; }
+  #characterPanel.editing-style .text-only, #characterPanel:not(.editing-style) .style-only { display: none; }
   #characterPanel details { margin: 0.25rem 0; }
   #characterPanel summary { cursor: pointer; }
 
@@ -385,8 +390,28 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 
 <form id="characterPanel">
   <fieldset>
-    <legend>Character styles</legend>
-    <p class="hint">Select text on the page (drag, Shift-click, double-click a word, triple-click a paragraph) or in the text box: these show its formatting, and change it as you set them. Typing on the page types in the text box.</p>
+    <legend id="characterLegend">Character styles</legend>
+    <div class="field">
+      <span>Edit</span>
+      <div>
+        <label><input type="radio" name="csMode" id="csModeText" value="text" checked> Text</label>
+        <label><input type="radio" name="csMode" id="csModeStyle" value="style"> Style</label>
+      </div>
+    </div>
+    <ul id="csStyleList" title="Styles stack in this order: where two set the same, the later wins"></ul>
+    <label class="field style-only"><span>Its name</span><input type="text" id="csStyleName" size="12"></label>
+    <p class="buttons">
+      <button type="button" id="newStyle" title="A new character style: with the selection's formatting if text is selected (and, editing text, given to it), else empty; then edited">New style</button>
+      <button type="button" id="redefineStyle" class="text-only" title="The selection's style takes its formatting, and so does all text with it">Redefine</button>
+      <button type="button" id="clearOverrides" class="text-only" title="The selection's own formatting goes; its style stays">Clear overrides</button>
+      <button type="button" id="duplicateStyle" class="style-only" title="A copy of the style, after it in the list, to edit">Duplicate</button>
+      <button type="button" id="deleteStyle" class="style-only" title="The style goes; text with it keeps its look">Delete style</button>
+    </p>
+    <label class="field"><span>Font</span><select id="csFont"><option value="">The paragraph's</option></select></label>
+    <label class="field"><span>Font file</span><input type="file" id="csFontFile" accept=".otf,.ttf,font/otf,font/ttf"></label>
+    <label class="field"><span>Weight</span><input type="number" id="csWeight" value="" min="1" max="1000" step="1" placeholder="the font's"></label>
+    <div id="csAxes"></div>
+    <label class="field"><span>Size (pt)</span><input type="number" id="csFontSize" value="" min="0.1" step="0.1" placeholder="the paragraph's"></label>
     <label class="field"><span>Tracking (1/1000 em)</span><input type="number" id="csTracking" value="0" step="1"></label>
     <label class="field"><span>Horizontal scale (%)</span><input type="number" id="csHorizontalScale" value="100" min="1" step="1"></label>
     <label class="field"><span>Language (BCP 47)</span><input type="text" id="csLanguage" value="" placeholder="the paragraph's" size="8"></label>
@@ -492,8 +517,8 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   import characterModifiers from "./modifiers/character.js";
   import { caretAt, hit, lineAt, lineEdges, lineSide, moveHorizontally, junctionAt, moveVertically, selectionRects, wordAt } from "./demo/caret.js";
   import {
-    boundaryAt, flattened, followEdit, formatRange, formattingIn, MIXED, normalized, pinDirections, runsIn, setAttribute, setModifier,
-    setModifierParam,
+    boundaryAt, clearOverrides, flattened, followEdit, formatRange, formattingIn, formattingOf, MIXED, newStyle, normalized,
+    pinDirections, runsIn, setAttribute, setAxis, setModifier, setModifierParam, setOwn, setStyle, styleLook, withoutStyle, withStyles,
   } from "./demo/formatting.js";
   import { SAMPLES } from "./demo/samples.js";
   import { loadModifierFiles } from "./src/modifier-files.js";
@@ -568,7 +593,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       showTimes(data.times);
     } else if (data.type === "error") {
       $("message").textContent = data.message;
-    } else if (data.type === "font" || data.type === "svg") {
+    } else if (data.type === "font" || data.type === "namedFont" || data.type === "fontAxes" || data.type === "svg") {
       const key = data.type === "svg" ? "svg" : data.id;
       waiting.get(key)?.(data);
       waiting.delete(key);
@@ -687,7 +712,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
         tab: Number.isFinite($("listTab").valueAsNumber) ? $("listTab").valueAsNumber : null,
       },
       opticalMargin: $("opticalMargin").checked ? Math.max($("opticalMarginSize").valueAsNumber || 0, 0) : 0,
-      modifiers: stack.map((use) => ({ ...use, params: { ...use.params } })),
+      modifiers: stack.map((use) => withStyleParams({ ...use, params: { ...use.params } })),
     };
     // Anchored objects: each object character in the text, all at one size.
     const object = { width: Math.max($("objectWidth").valueAsNumber || 0, 0), height: Math.max($("objectHeight").valueAsNumber || 0, 0) };
@@ -715,7 +740,22 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   // each with the engine's run attributes (layout), render.js's paint and
   // ranged modifiers (formatting.js), as InDesign keeps local formatting.
   // The Character styles sidebar shows the selection's and changes it.
+  // A run may have a named character style (its style, an id), its own
+  // formatting over the style's.
   let formatting = [];
+  // The named character styles, each { id, name, layout, paint, modifiers }.
+  let namedStyles = [];
+  // The runs as they look: each one's style under its own formatting.
+  const looks = () => withStyles(formatting, namedStyles);
+  // The Character panel's fonts: the bundled ones, by their file, and the
+  // user's own, loaded with Font file, by "file:" and their file's name.
+  // Those aren't kept: after the page opens again, text set in one is in
+  // the paragraph's font till it's loaded again.
+  const loadedFonts = new Set();
+  const fontLabel = (value) => (!value ? "the paragraph's font" : value.startsWith("file:")
+    ? `${value.slice(5)}${loadedFonts.has(value) ? "" : " (load it again)"}`
+    : [...$("bundledFont").options].find((option) => option.value === value)?.textContent ?? value);
+  $("csFont").append(...[...$("bundledFont").options].map((option) => new Option(option.textContent, option.value)));
   // Where formatting changes (formatting.js's boundaryAt), a caret has two
   // places, in the formatting before and after: { offset, side }, the one
   // a key or click put it on, text typed there taking that formatting;
@@ -750,8 +790,18 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   }
 
   // The runs and paints over a paragraph from start, length characters long.
+  // Modifiers' characterStyle params as the style's look (styleLook).
+  function withStyleParams(use) {
+    const declared = registry[use.id]?.params ?? {};
+    if (!Object.values(declared).some((spec) => spec.type === "characterStyle")) return use;
+    const params = { ...use.params };
+    for (const [key, spec] of Object.entries(declared)) if (spec.type === "characterStyle") params[key] = styleLook(namedStyles, params[key]);
+    return { ...use, params };
+  }
   function stylesIn(start, length) {
-    return runsIn(formatting, start, length);
+    const out = runsIn(looks(), start, length);
+    for (const run of out.runs) if (run.modifiers) run.modifiers = run.modifiers.map(withStyleParams);
+    return out;
   }
 
   // An offset in the text box as one in the story's text, and back: a
@@ -776,10 +826,13 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   }
 
   // The sidebar's controls and what each sets: an attribute of the layout
-  // or paint, its value with nothing set (plain), and its scale in the
-  // control (percent for a fraction). Stroke is its color, weight and
-  // checkbox together (setStroke).
+  // or paint, its value with nothing set (plain; "", the paragraph's), and
+  // its scale in the control (percent for a fraction). Stroke is its color,
+  // weight and checkbox together. The font is a bundled one's file.
   const CHARACTER_CONTROLS = [
+    { id: "csFont", group: "layout", key: "font", plain: "" },
+    { id: "csWeight", group: "layout", key: "weight", plain: "" },
+    { id: "csFontSize", group: "layout", key: "fontSize", plain: "" },
     { id: "csTracking", group: "layout", key: "tracking", plain: 0 },
     { id: "csHorizontalScale", group: "layout", key: "horizontalScale", plain: 1, scale: 100 },
     { id: "csLanguage", group: "layout", key: "language", plain: "" },
@@ -831,8 +884,17 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     }
   }
 
+  // What the panel edits: "text", the selection's formatting, or "style",
+  // a named style (editingStyle, its id), and all text with it, whatever is
+  // selected.
+  let panelMode = "text";
+  let editingStyle = "";
+  const editedStyle = () => namedStyles.find((style) => style.id === editingStyle) ?? null;
+  // A named style's formatting as a run, for the controls to show and change.
+  const styleAsRun = (style) => ({ start: 0, end: 1, layout: { ...style.layout }, paint: { ...style.paint }, modifiers: style.modifiers.map((use) => ({ id: use.id, params: { ...use.params } })) });
+
   // The sidebar shows the selection's formatting, when the selection or
-  // the text has changed since it last did.
+  // the text has changed since it last did; editing a style, the style's.
   let shownSelection = "";
   function showSelection(force = false) {
     const { start, end } = selection();
@@ -842,28 +904,48 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     const key = `${start},${end},${after},${formattedText}`;
     if (!force && key === shownSelection) return;
     shownSelection = key;
-    const shown = formattingIn(formatting, start, after ? start + 1 : end);
+    const style = panelMode === "style" ? editedStyle() : null;
+    const shown = style ? { ...formattingIn([styleAsRun(style)], 0, 1), styles: { [style.id]: true } } : formattingIn(looks(), start, after ? start + 1 : end);
+    showNamedStyles(shown.styles);
+    showFontOption(shown.layout.font);
     for (const { id, group, key: name, plain, scale = 1, invert } of CHARACTER_CONTROLS) {
       const value = shown[group][name];
       const mixed = value === MIXED;
       const given = value === undefined || mixed ? plain : value;
       showValue($(id), typeof given === "number" ? Math.round(given * scale * 1000) / 1000 : invert ? !given : given, mixed);
     }
+    // After the controls, which show Weight's placeholder as theirs.
+    showAxes(shown.layout.font, shown.layout.variations);
     const stroke = shown.paint.stroke;
-    showValue($("csStroke"), stroke !== undefined, stroke === MIXED);
-    showValue($("csStrokeColor"), typeof stroke === "string" ? stroke : "#000000", stroke === MIXED);
+    showValue($("csStroke"), typeof stroke === "string" && stroke !== "none", stroke === MIXED);
+    showValue($("csStrokeColor"), typeof stroke === "string" && stroke !== "none" ? stroke : "#000000", stroke === MIXED);
     const weight = shown.paint.strokeWeight;
     showValue($("csStrokeWeight"), typeof weight === "number" ? weight : 0.1, weight === MIXED);
-    $("characterStyleNote").value = end > start ? "" : "Select some text, on the page or in the text box, to change it.";
+    $("characterStyleNote").value = panelMode === "style"
+      ? (style ? "" : "No styles yet: make one with New style.")
+      : end > start ? "" : "Select some text, on the page or in the text box, to change it.";
     showSelectionModifiers(shown.modifiers);
   }
 
   // Changes the selection's formatting: change(runs, start, end) → runs.
-  // Without a selection, nothing changes, and the controls show again
-  // what's there.
-  function formatSelection(change) {
+  // Editing a style, the style's instead (as a run), if styleToo. Without
+  // either, nothing changes, and the controls show again what's there.
+  function formatSelection(change, styleToo = true) {
     followEdits(currentText());
     const { start, end } = selection();
+    if (panelMode === "style") {
+      const style = styleToo ? editedStyle() : null;
+      if (!style) {
+        showSelection(true);
+        return false;
+      }
+      const [run] = change([styleAsRun(style)], 0, 1);
+      const changed = { layout: run?.layout ?? {}, paint: run?.paint ?? {}, modifiers: run?.modifiers ?? [] };
+      namedStyles = namedStyles.map((each) => (each === style ? { ...each, ...changed } : each));
+      showFormattedRuns();
+      scheduleUpdate();
+      return true;
+    }
     if (end <= start) {
       showSelection(true);
       return false;
@@ -880,15 +962,17 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       let value;
       if (element.type === "checkbox") value = (invert ? !element.checked : element.checked) || undefined;
       else if (element.type === "number") {
-        if (!Number.isFinite(element.valueAsNumber)) return;
-        value = element.valueAsNumber / scale;
+        // Emptied, taken off (the paragraph's).
+        if (element.value === "") value = undefined;
+        else if (!Number.isFinite(element.valueAsNumber)) return;
+        else value = element.valueAsNumber / scale;
         if (value === plain) value = undefined;
       } else {
         value = element.type === "color" ? element.value.toLowerCase() : element.value.trim();
         if (value === plain) value = undefined;
       }
       element.closest("label")?.classList.remove("mixed");
-      formatSelection((runs, start, end) => setAttribute(runs, start, end, group, key, value));
+      formatSelection((runs, start, end) => setOwn(runs, namedStyles, start, end, group, key, value, plain));
     });
   }
   // Stroke: on with its color and weight, or off.
@@ -898,7 +982,8 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       const on = $("csStroke").checked;
       const weight = Math.max($("csStrokeWeight").valueAsNumber || 0, 0);
       formatSelection((runs, start, end) => {
-        const stroked = setAttribute(runs, start, end, "paint", "stroke", on ? $("csStrokeColor").value.toLowerCase() : undefined);
+        // Off over a style with a stroke: "none".
+        const stroked = setOwn(runs, namedStyles, start, end, "paint", "stroke", on ? $("csStrokeColor").value.toLowerCase() : undefined, "none");
         return setAttribute(stroked, start, end, "paint", "strokeWeight", on ? weight : undefined);
       });
     });
@@ -906,16 +991,231 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 
   $("clearSelectionFormatting").addEventListener("click", () => {
     if (formatSelection((runs, start, end) => formatRange(runs, start, end, (run) => {
+      delete run.styles;
       run.layout = {};
       run.paint = {};
       run.modifiers = [];
-    }))) showSelection(true);
+    }), false)) showSelection(true);
   });
   $("clearCharacterStyles").addEventListener("click", () => {
     formatting = [];
     showFormattedRuns();
     showSelection(true);
     scheduleUpdate();
+  });
+
+  // The font's variation axes, a field each, for the text or style shown:
+  // its font's (else the paragraph's), as the worker reads them; the
+  // weight's range on Weight, which sets wght. Each sets that axis (setAxis),
+  // emptied, the font's default (or a style's under it).
+  const AXIS_NAMES = { wdth: "Width", opsz: "Optical size", ital: "Italic", slnt: "Slant", GRAD: "Grade", wght: "Weight" };
+  const axesOf = new Map(); // a font named by runs → its axes, or null while asked for
+  function showAxes(fontName, variations) {
+    const area = $("csAxes");
+    const weight = $("csWeight");
+    if (fontName === MIXED) {
+      area.replaceChildren();
+      weight.placeholder = "the font's";
+      return;
+    }
+    const name = fontName ?? "";
+    let axes = name ? axesOf.get(name) : font?.axes;
+    if (name && !axesOf.has(name)) {
+      axesOf.set(name, null);
+      ask({ type: "fontAxes", name }).then((answer) => {
+        axesOf.set(name, answer.error ? {} : answer.axes);
+        showSelection(true);
+      });
+    }
+    axes ??= {};
+    const wght = axes.wght;
+    weight.placeholder = wght ? `the font's, ${wght.default}` : "the font's";
+    weight.title = wght ? `${wght.min}–${wght.max}` : "No weight axis: only a font with one can change weight";
+    area.replaceChildren(...Object.entries(axes).filter(([tag]) => tag !== "wght").map(([tag, axis]) => {
+      const label = Object.assign(document.createElement("label"), { className: "field" });
+      const text = document.createElement("span");
+      text.textContent = `${AXIS_NAMES[tag] ?? tag} (${axis.min}–${axis.max})`;
+      const input = Object.assign(document.createElement("input"), { type: "number", min: axis.min, max: axis.max, step: 0.1 });
+      showValue(input, variations === MIXED ? "" : variations?.[tag] ?? "", variations === MIXED);
+      if (variations !== MIXED) input.placeholder = `the font's, ${axis.default}`;
+      input.addEventListener("input", () => {
+        if (input.value !== "" && !Number.isFinite(input.valueAsNumber)) return;
+        const value = input.value === "" ? undefined : input.valueAsNumber;
+        formatSelection((runs, start, end) => setAxis(runs, start, end, tag, value));
+      });
+      label.append(text, input);
+      return label;
+    }));
+  }
+
+  // A font the text or a style names in the Font menu, so it can show it.
+  function showFontOption(value) {
+    if (typeof value !== "string" || !value) return;
+    const option = [...$("csFont").options].find((each) => each.value === value);
+    if (option) option.textContent = fontLabel(value);
+    else $("csFont").append(new Option(fontLabel(value), value));
+  }
+  // A font file loaded in the worker, then chosen in the Font menu, so the
+  // selection (or the style edited) takes it.
+  $("csFontFile").addEventListener("change", async (event) => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    const name = `file:${file.name}`;
+    const data = await file.arrayBuffer();
+    const answer = await ask({ type: "namedFont", name, data }, [data]);
+    if (answer.error) {
+      $("characterStyleNote").value = `Could not load ${file.name}: ${answer.error}`;
+      return;
+    }
+    loadedFonts.add(name);
+    showFontOption(name);
+    $("csFont").value = name;
+    $("csFont").dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  // Named character styles, in a list, in the order they stack (where two
+  // on the same text set the same, the later wins). Editing text, each has
+  // a checkbox: on if all the selection has it, mixed if some, and it adds
+  // the style to the selection or takes it off, its own formatting kept.
+  // Editing a style, each is a choice of the one to edit, moved up or down
+  // the list; the name field renames it. The panel is tinted, its legend
+  // the style's name.
+  function showNamedStyles(shownStyles) {
+    const editing = panelMode === "style";
+    $("characterPanel").classList.toggle("editing-style", editing);
+    $("csModeText").checked = !editing;
+    $("csModeStyle").checked = editing;
+    const style = editing ? editedStyle() : null;
+    $("csStyleList").replaceChildren(...namedStyles.map((each, k) => {
+      const item = document.createElement("li");
+      const label = document.createElement("label");
+      const box = Object.assign(document.createElement("input"), editing
+        ? { type: "radio", name: "csEditedStyle", checked: each === style }
+        : { type: "checkbox", checked: shownStyles[each.id] === true, indeterminate: shownStyles[each.id] === MIXED });
+      box.addEventListener("input", () => {
+        if (editing) {
+          editingStyle = each.id;
+          showSelection(true);
+        } else if (formatSelection((runs, start, end) => setStyle(runs, start, end, each.id, box.checked))) {
+          showSelection(true);
+        }
+      });
+      label.append(box, ` ${each.name}`);
+      item.append(label);
+      if (editing) {
+        for (const [text, by, title] of [["↑", -1, "Up the list: stacked under the styles after it"], ["↓", 1, "Down the list: stacked over the styles before it"]]) {
+          const move = Object.assign(document.createElement("button"), { type: "button", textContent: text, title, disabled: !namedStyles[k + by] });
+          move.addEventListener("click", () => {
+            const order = namedStyles.slice();
+            [order[k], order[k + by]] = [order[k + by], order[k]];
+            namedStyles = order;
+            stylesChanged();
+          });
+          item.append(move);
+        }
+      }
+      return item;
+    }));
+    if (namedStyles.length === 0) $("csStyleList").append(Object.assign(document.createElement("li"), { textContent: "No styles yet." }));
+    $("characterLegend").textContent = editing ? `Editing style: ${style?.name ?? "none"}` : "Character styles";
+    const name = $("csStyleName");
+    name.disabled = !style;
+    if (document.activeElement !== name) name.value = style?.name ?? "";
+    $("deleteStyle").disabled = !style;
+    $("duplicateStyle").disabled = !style;
+    const { start, end } = selection();
+    $("redefineStyle").disabled = editing || !shownSelectionStyle() || end <= start;
+    $("clearOverrides").disabled = editing || end <= start;
+    $("clearSelectionFormatting").disabled = editing;
+  }
+  // The selection's styles: each on all of it (true) or some (MIXED).
+  function selectionStyles() {
+    const { start, end } = selection();
+    const after = start === end && sideFor(start) === "after";
+    return formattingIn(formatting, start, after ? start + 1 : end).styles;
+  }
+  // The selection's one style, if all of it has it and no other.
+  function shownSelectionStyle() {
+    const ids = Object.entries(selectionStyles());
+    return ids.length === 1 && ids[0][1] === true ? namedStyles.find((style) => style.id === ids[0][0]) ?? null : null;
+  }
+  // The styles changed: the text drawn again, the panel and runs shown again.
+  function stylesChanged() {
+    showFormattedRuns();
+    showSelection(true);
+    scheduleUpdate();
+  }
+  // Editing text or a style: a style, one the selection has, else the last
+  // edited, else the first.
+  for (const id of ["csModeText", "csModeStyle"]) {
+    $(id).addEventListener("input", () => {
+      panelMode = $("csModeStyle").checked ? "style" : "text";
+      if (panelMode === "style") {
+        const own = namedStyles.find((style) => selectionStyles()[style.id] === true);
+        if (own) editingStyle = own.id;
+        else if (!editedStyle()) editingStyle = namedStyles[0]?.id ?? "";
+      }
+      showSelection(true);
+    });
+  }
+  $("csStyleName").addEventListener("input", () => {
+    const style = editedStyle();
+    const name = $("csStyleName").value.trim();
+    if (panelMode !== "style" || !style || !name) return;
+    namedStyles = namedStyles.map((each) => (each === style ? { ...each, name } : each));
+    stylesChanged();
+  });
+  // A new style with the selection's formatting (as it looks), or empty
+  // with nothing selected; editing text, added to the selection's styles,
+  // its formatting now the style's. Then the panel edits it.
+  $("newStyle").addEventListener("click", () => {
+    followEdits(currentText());
+    const { start, end } = selection();
+    const style = newStyle(namedStyles, end > start ? formattingOf(looks(), start, end) : { layout: {}, paint: {}, modifiers: [] });
+    namedStyles = [...namedStyles, style];
+    if (end > start && panelMode === "text") formatting = clearOverrides(setStyle(formatting, start, end, style.id, true), start, end);
+    panelMode = "style";
+    editingStyle = style.id;
+    stylesChanged();
+  });
+  // The selection's style, if it has one alone, takes its formatting
+  // (InDesign's Redefine Style): all text with it changes; the selection's
+  // own formatting goes.
+  $("redefineStyle").addEventListener("click", () => {
+    followEdits(currentText());
+    const style = shownSelectionStyle();
+    const { start, end } = selection();
+    if (!style || end <= start) return;
+    namedStyles = namedStyles.map((each) => (each === style ? { ...each, ...formattingOf(looks(), start, end) } : each));
+    formatting = clearOverrides(formatting, start, end);
+    stylesChanged();
+  });
+  $("clearOverrides").addEventListener("click", () => {
+    if (formatSelection((runs, start, end) => clearOverrides(runs, start, end))) showSelection(true);
+  });
+  // A copy of the style edited ("Emphasis copy"), after it in the list, so
+  // stacked as it is; then the panel edits the copy.
+  $("duplicateStyle").addEventListener("click", () => {
+    const style = editedStyle();
+    if (panelMode !== "style" || !style) return;
+    const copy = newStyle(namedStyles, style, `${style.name} copy`);
+    const at = namedStyles.indexOf(style) + 1;
+    namedStyles = [...namedStyles.slice(0, at), copy, ...namedStyles.slice(at)];
+    editingStyle = copy.id;
+    stylesChanged();
+  });
+  // The style edited goes; text with it keeps its look, as its own
+  // formatting. The panel edits the next one, or text if none is left.
+  $("deleteStyle").addEventListener("click", () => {
+    const style = editedStyle();
+    if (panelMode !== "style" || !style) return;
+    const at = namedStyles.indexOf(style);
+    formatting = withoutStyle(formatting, style, namedStyles);
+    namedStyles = namedStyles.filter((each) => each !== style);
+    editingStyle = (namedStyles[at] ?? namedStyles[at - 1])?.id ?? "";
+    if (!editingStyle) panelMode = "text";
+    stylesChanged();
   });
 
   // Modifiers a character style may apply: ranged ones (modifiers/character.js,
@@ -972,12 +1272,16 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   // sets them, not the user.
   function showFormattedRuns() {
     const text = formattedText ?? currentText();
-    const shownRuns = formatting.filter((run) => Object.keys(run.layout).some((key) => key !== "directionPin")
+    const shownRuns = formatting.filter((run) => run.styles?.length || Object.keys(run.layout).some((key) => key !== "directionPin")
       || Object.keys(run.paint).length > 0 || run.modifiers.length > 0);
     $("characterStyles").replaceChildren(...shownRuns.map((run) => {
       const item = document.createElement("li");
       const shown = text.slice(run.start, run.end).replaceAll("\n", "¶").replaceAll(FORCED_LINE_BREAK, "↵");
-      const settings = Object.entries({ ...run.layout, ...run.paint }).filter(([key]) => key !== "directionPin").map(([key, value]) => (value === true ? key : `${key} ${value}`))
+      const named = namedStyles.filter((style) => run.styles?.includes(style.id)).map((style) => style.name);
+      const settings = (named.length > 0 ? [`[${named.join(" + ")}]`] : []).concat(Object.entries({ ...run.layout, ...run.paint }).filter(([key]) => key !== "directionPin")
+        .map(([key, value]) => (value === true ? key : key === "font" ? fontLabel(value)
+          : key === "variations" ? Object.entries(value).map(([tag, number]) => `${tag} ${number}`).join(", ")
+            : `${key} ${value === "" ? "the paragraph's" : value}`)))
         .concat(run.modifiers.map((use) => registry[use.id]?.name ?? use.id));
       const label = Object.assign(document.createElement("button"), { type: "button", className: "run", title: "Select it" });
       label.textContent = `“${shown.length > 24 ? `${shown.slice(0, 24)}…` : shown}”: ${settings.join(", ")}`;
@@ -987,7 +1291,10 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       });
       const remove = Object.assign(document.createElement("button"), { type: "button", textContent: "×", title: "Take its formatting off" });
       remove.addEventListener("click", () => {
-        formatting = formatRange(formatting, run.start, run.end, (piece) => Object.assign(piece, { layout: {}, paint: {}, modifiers: [] }));
+        formatting = formatRange(formatting, run.start, run.end, (piece) => {
+          delete piece.styles;
+          Object.assign(piece, { layout: {}, paint: {}, modifiers: [] });
+        });
         showFormattedRuns();
         showSelection(true);
         scheduleUpdate();
@@ -1315,6 +1622,12 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       input.type = "text";
       input.value = value;
       input.addEventListener("input", () => { set(input.value); });
+    } else if (spec.type === "characterStyle") {
+      // A named character style, by its id; a style deleted, none.
+      input = document.createElement("select");
+      input.append(new Option("None", "", false, !value));
+      for (const style of namedStyles) input.append(new Option(style.name, style.id, false, style.id === value));
+      input.addEventListener("input", () => { set(input.value); });
     } else {
       throw new Error(`Unknown param type "${spec.type}"`);
     }
@@ -1401,6 +1714,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     }
     font = { name: answer.name, axes: answer.axes };
     $("fontName").value = name;
+    showSelection(true);
     showWidthAxis(font.axes.wdth);
     scheduleUpdate();
   }
@@ -1618,6 +1932,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       })),
       overlays: OVERLAYS.filter((o) => enabledOverlays.has(o.id)).map((o) => o.id),
       formatting,
+      namedStyles,
     }, null, 2);
   }
 
@@ -1689,12 +2004,18 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     // Formatting runs, or the overlapping character styles saved before them.
     const runs = Array.isArray(saved.formatting) ? saved.formatting
       : Array.isArray(saved.characterStyles) ? saved.characterStyles : null;
+    const rangedUses = (uses) => (Array.isArray(uses) ? uses : []).filter((use) => registry[use?.id]?.ranged)
+      .map((use) => ({ id: use.id, params: { ...paramDefaults(registry[use.id].params), ...use.params } }));
+    if (Array.isArray(saved.namedStyles)) {
+      namedStyles = saved.namedStyles.filter((style) => typeof style?.id === "string" && typeof style.name === "string")
+        .map(({ id, name, layout, paint, modifiers: uses }) => ({ id, name, layout: { ...layout }, paint: { ...paint }, modifiers: rangedUses(uses) }));
+    }
     if (runs && typeof saved.text === "string") {
       const kept = runs.filter((run) => Number.isFinite(run?.start) && Number.isFinite(run?.end) && run.end > run.start)
-        .map(({ start, end, layout, paint, modifiers: uses }) => ({
-          start, end, layout: { ...layout }, paint: { ...paint },
-          modifiers: (Array.isArray(uses) ? uses : []).filter((use) => registry[use?.id]?.ranged)
-            .map((use) => ({ id: use.id, params: { ...paramDefaults(registry[use.id].params), ...use.params } })),
+        .map(({ start, end, style, styles, layout, paint, modifiers: uses }) => ({
+          start, end, styles: (Array.isArray(styles) ? styles : style ? [style] : []).filter((id) => namedStyles.some((named) => named.id === id)),
+          layout: { ...layout }, paint: { ...paint },
+          modifiers: rangedUses(uses),
         }));
       formatting = Array.isArray(saved.formatting) ? normalized(kept) : flattened(kept);
       formattedText = saved.text.replace(/\r\n?/g, "\n");

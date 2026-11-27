@@ -9,7 +9,11 @@ import { restyle } from "./util.js";
 // than its ruby is spaced to its width (1:2:1, 1:1:1, justified, at its
 // ends, or not at all), less what the ruby may reach over kana beside it;
 // a wider base has the ruby set over it centered, at its start or end, or
-// spread. The line makes room for it as for taller text. Each range it's
+// spread. The line makes room for it as for taller text. A character
+// style (the demo's named ones) gives it its font, weight, OpenType
+// features, all caps, small caps, horizontal scale, language and paint,
+// and adds its tracking (not its size, superscript or baseline shift: the
+// ruby's are its own); Own color, its color over that. Each range it's
 // applied to has a ruby of its own, with its own text: apply it once for
 // each base.
 export default {
@@ -50,15 +54,25 @@ export default {
       ],
     },
     tracking: { type: "number", default: 0, min: -500, max: 1000, step: 1, label: "Tracking (1/1000 em)" },
+    style: { type: "characterStyle", default: "", label: "Character style" },
     colored: { type: "boolean", default: false, label: "Own color" },
     color: { type: "color", default: "#d6336c", label: "Color" },
   },
 
   styleRuns(runs, ctx, params) {
     if (!/\S/u.test(params.text ?? "")) return runs;
+    // A character style's font, weight, features, caps, horizontal scale,
+    // language and paint, its own color over it; its tracking added to the ruby's.
+    const look = params.style && typeof params.style === "object" ? params.style : null;
+    const paint = { ...look?.paint, ...(params.colored ? { fill: params.color } : {}) };
     const ruby = {
       text: params.text, kind: params.kind, position: params.position, size: params.size / 100, gap: params.gap,
-      align: params.align, spread: params.spread, overhang: params.overhang, tracking: params.tracking, paint: params.colored ? { fill: params.color } : null,
+      align: params.align, spread: params.spread, overhang: params.overhang, tracking: (Number(params.tracking) || 0) + (Number(look?.tracking) || 0),
+      ...(look ? {
+        font: look.font ?? null, variations: look.variations ?? null, features: look.features ?? [],
+        allCaps: look.allCaps === true, smallCaps: look.smallCaps ?? null, horizontalScale: look.horizontalScale ?? 1, language: look.language ?? null,
+      } : {}),
+      paint: Object.keys(paint).length > 0 ? paint : null,
     };
     for (const range of params.ranges ?? [{ start: 0, end: ctx.text.length }]) {
       runs = restyle(runs, range.start, range.end, { ruby });
