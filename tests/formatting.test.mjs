@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  boundaryAt, directionPins, flattened, followEdit, formatRange, formattingIn, MIXED, normalized, runsIn, setAttribute, setModifier, setModifierParam,
+  boundaryAt, directionPins, engineLayout, flattened, followEdit, formatRange, formattingIn, MIXED, normalized, pinDirections, runsIn, setAttribute, setModifier, setModifierParam,
 } from "../demo/formatting.js";
 import { caretAt, caretMap, hit, hitTest, lineAt, lineEdges, lineSide, moveHorizontally, junctionAt, moveVertically, selectionRects, wordAt } from "../demo/caret.js";
 import { compose, createFrame } from "../src/engine.js";
@@ -199,6 +199,16 @@ test("where the text's direction changes, two offsets in one place: Left and Rig
   assert.equal(junctionAt(tight, 3, 0, 30), null);
   // At the line's end: nothing faces it.
   assert.equal(junctionAt(map, 4, 0, 40), null);
+});
+
+test("no junction inside a word in one direction, however its letters overlap", () => {
+  // Four right-to-left letters, the third over the second by 2: at the
+  // second's end (2), the nearest letter on its open side past TIGHT is
+  // the fourth's start (3), but they're written the same way.
+  const map = [{ top: 0, bottom: 10, x0: -10, x1: 40, rtl: true, items: [
+    { x: 20, w: 10, c: 0, e: 1, r: 1 }, { x: 12, w: 8, c: 1, e: 2, r: 1 }, { x: 4, w: 10, c: 2, e: 3, r: 1 }, { x: -6, w: 10, c: 3, e: 4, r: 1 },
+  ] }];
+  assert.equal(junctionAt(map, 2, 0, 12), null);
 });
 
 test("hit testing right to left: a glyph's right half is before its character", () => {
@@ -424,14 +434,87 @@ test("directionPins: nothing in text of one direction, or for what isn't an inse
   assert.deepEqual(directionPins([], old, old.slice(0, 14) + "!" + old.slice(14), 14, "ltr", rules, "rtl"), [{ start: 14, end: 15, direction: "ltr" }]);
 });
 
-test("a run that only sets a direction doesn't take what's typed next to it; boundaryAt doesn't see it", () => {
-  const pin = [{ start: 3, end: 4, layout: { characterDirection: "ltr" }, paint: {}, modifiers: [] }];
+test("a run that only sets a direction pin doesn't take what's typed next to it; boundaryAt doesn't see it", () => {
+  const pin = [{ start: 3, end: 4, layout: { directionPin: "ltr" }, paint: {}, modifiers: [] }];
   assert.equal(boundaryAt(pin, "abc! d", 4), null);
   assert.equal(boundaryAt(pin, "abc! d", 3), null);
   assert.deepEqual(followEdit(pin, "abc! d", "abc!x d", { at: 4, side: null }).map((run) => [run.start, run.end]), [[3, 4]]);
   assert.deepEqual(followEdit(pin, "abc! d", "abcx! d", { at: 3, side: null }).map((run) => [run.start, run.end]), [[4, 5]]);
   // With more set, as any run.
-  const bold = [{ start: 3, end: 4, layout: { characterDirection: "ltr", tracking: 10 }, paint: {}, modifiers: [] }];
-  assert.equal(boundaryAt(bold, "abc! d", 4), "before");
-  assert.deepEqual(followEdit(bold, "abc! d", "abc!x d", { at: 4, side: null }).map((run) => [run.start, run.end]), [[3, 5]]);
+  const tracked = [{ start: 3, end: 4, layout: { directionPin: "ltr", tracking: 10 }, paint: {}, modifiers: [] }];
+  assert.equal(boundaryAt(tracked, "abc! d", 4), "before");
+  assert.deepEqual(followEdit(tracked, "abc! d", "abc!x d", { at: 4, side: null }).map((run) => [run.start, run.end]), [[3, 5]]);
+  // The Character panel's direction is formatting like any other.
+  const set = [{ start: 3, end: 4, layout: { characterDirection: "ltr" }, paint: {}, modifiers: [] }];
+  assert.equal(boundaryAt(set, "abc! d", 4), "before");
+  // To the engine, a pin is its characterDirection, unless it has its own.
+  assert.deepEqual(engineLayout({ directionPin: "ltr" }), { characterDirection: "ltr" });
+  assert.deepEqual(engineLayout({ characterDirection: "rtl", directionPin: "ltr" }), { characterDirection: "rtl" });
+  assert.deepEqual(engineLayout({ directionPin: "ltr", characterDirection: "rtl" }), { characterDirection: "rtl" });
+});
+
+const pinsOf = (runs) => runs.filter((run) => run.layout.directionPin).map((run) => [run.start, run.end, run.layout.directionPin]);
+
+test("pinDirections: pins set as directionPin; pasted, deleted and typed over text keeps the rest where it was", () => {
+  const arabic = "\u0641\u064A testing \u062C\u0645\u064A\u0639";
+  // Typed: "!" after testing, as the caret points.
+  const typed = arabic.slice(0, 10) + "!" + arabic.slice(10);
+  assert.deepEqual(pinsOf(pinDirections([], arabic, typed, 10, "ltr", rules, "rtl")), [[10, 11, "ltr"]]);
+  // Pasted " more!" there: its "!" goes with "more", as the caret points;
+  // its leading space is between two English words already.
+  const pasted = arabic.slice(0, 10) + " more!" + arabic.slice(10);
+  assert.deepEqual(pinsOf(pinDirections([], arabic, pasted, 10, "ltr", rules, "rtl")), [[15, 16, "ltr"]]);
+  // Pasted Arabic with a comma in it: the rules decide inside it.
+  const inside = "abc  def";
+  const withArabic = "abc \u062C\u060C \u0645 def";
+  assert.deepEqual(directionPins([], inside, withArabic, 4, "ltr", rules, "ltr"), []);
+  // A letter typed: "x" after في; the space before testing would flip to
+  // go with it, so it stays right to left. Deleted again, the pin goes.
+  const before = "\u0641\u064A testing";
+  const pinned = pinDirections([], before, "\u0641\u064Ax testing", 2, "rtl", rules, "rtl");
+  assert.deepEqual(pinsOf(pinned), [[3, 4, "rtl"]]);
+  const back = followEdit(pinned, "\u0641\u064Ax testing", before, { at: 3, side: null });
+  assert.deepEqual(pinsOf(pinDirections(back, "\u0641\u064Ax testing", before, 3, "rtl", rules, "rtl")), []);
+  // Typed over a selection: "testing" replaced by "x", no caret direction.
+  const over = directionPins([], "\u0641\u064A testing \u062C", "\u0641\u064A x \u062C", null, null, rules, "rtl");
+  assert.deepEqual(over, []);
+});
+
+test("pinDirections: a deletion that would flip a space pins it", () => {
+  // In an English paragraph, "abc 123 جج": deleting "123" leaves the
+  // space between abc and the Arabic, still left to right.
+  const old = "abc \u062C\u062C def";
+  const text = "abc \u062C\u062C";
+  // The space before def took def's direction; with def gone it's at the
+  // paragraph's end, nothing to flip: the left-to-right paragraph's.
+  assert.deepEqual(directionPins([], old, text, null, null, rules, "ltr"), []);
+  // In a right-to-left paragraph, "جج abc def" with "def" deleted: the
+  // space after abc was between two English words, left to right; now it
+  // ends the paragraph, and stays with abc.
+  const rtlOld = "\u062C\u062C abc def";
+  const rtlText = "\u062C\u062C abc ";
+  assert.deepEqual(directionPins([], rtlOld, rtlText, null, null, rules, "rtl"), [{ start: 6, end: 7, direction: "ltr" }]);
+});
+
+test("pinDirections: a pin that changes nothing goes; what's typed takes no pin from its run", () => {
+  const arabic = "\u0641\u064A testing \u062C\u0645\u064A\u0639";
+  // A pin on the space before testing, right to left as the rules set it
+  // anyway: an edit in its paragraph drops it.
+  const stale = [{ start: 2, end: 3, layout: { directionPin: "rtl" }, paint: {}, modifiers: [] }];
+  const typed = arabic.slice(0, 15) + "\u0639" ;
+  assert.deepEqual(pinsOf(pinDirections(stale, arabic, typed + arabic.slice(15), 15, "rtl", rules, "rtl")), []);
+  // Still needed, it stays: "!" pinned after testing, then a letter typed
+  // elsewhere.
+  const needed = [{ start: 10, end: 11, layout: { directionPin: "ltr" }, paint: {}, modifiers: [] }];
+  const bang = arabic.slice(0, 10) + "!" + arabic.slice(10);
+  assert.deepEqual(pinsOf(pinDirections(needed, bang, bang + "\u0639", 16, "rtl", rules, "rtl")), [[10, 11, "ltr"]]);
+  // A run the pin is in doesn't pass it on to what's typed: "x" takes its
+  // tracking, not its pin; and with "x" after it, "!" needs none.
+  const tracked = [{ start: 10, end: 11, layout: { directionPin: "ltr", tracking: 10 }, paint: {}, modifiers: [] }];
+  const grown = followEdit(tracked, bang, bang.slice(0, 11) + "x" + bang.slice(11), { at: 11, side: null });
+  const out = pinDirections(grown, bang, bang.slice(0, 11) + "x" + bang.slice(11), 11, "ltr", rules, "rtl");
+  assert.deepEqual(out.map((run) => [run.start, run.end, run.layout.directionPin ?? null, run.layout.tracking]), [[10, 12, null, 10]]);
+  // The Character panel's direction isn't a pin: never dropped.
+  const set = [{ start: 2, end: 3, layout: { characterDirection: "rtl" }, paint: {}, modifiers: [] }];
+  assert.deepEqual(pinDirections(set, arabic, typed + arabic.slice(15), 15, "rtl", rules, "rtl")[0].layout, { characterDirection: "rtl" });
 });

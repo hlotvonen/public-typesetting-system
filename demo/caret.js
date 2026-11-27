@@ -261,14 +261,16 @@ export function junctionAt(map, offset, hint, x) {
     // The edge facing it: the nearest of the other side's edges of another
     // item on its open side, however far letter spacing or justification
     // put it, or a little over it, letter spacing tightened (TIGHT); one
-    // place to the caret.
+    // place to the caret, if it's written the other way: where two written
+    // the same way meet (letters of a word overlapping more than TIGHT),
+    // the direction doesn't change.
     let facing = null;
     for (const each of stops) {
       if (each.side !== -stop.side || each.item === stop.item) continue;
       if (stop.side > 0 ? each.x < stop.x - TIGHT : each.x > stop.x + TIGHT) continue;
       if (!facing || Math.abs(each.x - stop.x) < Math.abs(facing.x - stop.x)) facing = each;
     }
-    if (facing && facing.offset !== offset) return { toward: -stop.side, direction: stop.r ? -1 : 1 };
+    if (facing && facing.offset !== offset && Boolean(facing.r) !== Boolean(stop.r)) return { toward: -stop.side, direction: stop.r ? -1 : 1 };
   }
   return null;
 }

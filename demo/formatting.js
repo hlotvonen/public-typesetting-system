@@ -137,13 +137,13 @@ export function formattingIn(runs, start, end) {
 // none), else the side text typed there takes unless the caret is put on
 // the other: "before", the run before's, as InDesign's; "after", the run
 // after's, when the text before has none, so a bracket typed before
-// formatted text is in it. Character direction doesn't count: typing
-// sets it (directionPins), and the caret shows the direction itself.
+// formatted text is in it. A direction pin (directionPin, which editing
+// sets: pinDirections) doesn't count; the caret shows the direction itself.
 export function boundaryAt(runs, text, offset) {
   const keyAt = (k) => {
     const run = k < 0 || k >= text.length || text[k] === "\n" ? null : runs.find((each) => each.start <= k && k < each.end);
     if (!run) return null;
-    const { characterDirection, ...layout } = run.layout;
+    const { directionPin, ...layout } = run.layout;
     const rest = { ...run, layout };
     return isPlain(rest) ? null : contentKey(rest);
   };
@@ -161,8 +161,8 @@ export function boundaryAt(runs, text, offset) {
 // Without a hint, not the one after if it might have been typed a
 // character earlier (a space before " x"): which, the text can't tell.
 // Text typed over a selection takes its first character's formatting;
-// runs left empty go. A run that sets only characterDirection doesn't
-// take text typed at its start or end.
+// runs left empty go. A run that sets only a direction pin doesn't take
+// text typed at its start or end.
 export function followEdit(runs, old, text, hint = null) {
   if (old === text) return runs;
   const delta = text.length - old.length;
@@ -194,7 +194,7 @@ export function followEdit(runs, old, text, hint = null) {
     if (k < oldEnd) return newEnd;
     return k + delta;
   };
-  const onlyDirection = (run) => Object.keys(run.layout).join() === "characterDirection"
+  const onlyDirection = (run) => Object.keys(run.layout).join() === "directionPin"
     && Object.keys(run.paint).length === 0 && (run.modifiers ?? []).length === 0;
   return normalized(runs.map((run) => {
     const pin = onlyDirection(run);
@@ -202,59 +202,92 @@ export function followEdit(runs, old, text, hint = null) {
   }));
 }
 
-// Where text was typed (inserted at at, old the text before, text after,
-// runs the formatting after followEdit), the characters to set in a
-// direction (characterDirection) so they're where the caret showed: each
-// { start, end, direction }, in order. A space or punctuation typed takes
-// the caret's direction ("ltr" or "rtl"), if the bidi algorithm would give
-// it the other one; then any space or punctuation in its paragraph that
-// what was typed flipped keeps the direction it had. Punctuation between
-// two digits is left as it is: in a number (1,000) it goes with them.
-// bidi: src/bidi.js's, whose levels say how each character resolves (as
-// the engine sets it, its runs' characterDirection too); paragraph: the
+// The edit that turned old into text: { start, oldEnd, newEnd }, the text
+// from start to oldEnd replaced by the text from start to newEnd; at, if
+// given, where the caret was, for an insertion in a run of the same letter.
+export function editOf(old, text, at = null) {
+  const delta = text.length - old.length;
+  if (delta > 0 && Number.isInteger(at) && at >= 0 && at <= old.length
+    && text.slice(0, at) === old.slice(0, at) && text.slice(at + delta) === old.slice(at)) {
+    return { start: at, oldEnd: at, newEnd: at + delta };
+  }
+  let prefix = 0;
+  let suffix = 0;
+  while (prefix < old.length && prefix < text.length && old[prefix] === text[prefix]) prefix++;
+  while (suffix < old.length - prefix && suffix < text.length - prefix && old[old.length - 1 - suffix] === text[text.length - 1 - suffix]) suffix++;
+  return { start: prefix, oldEnd: old.length - suffix, newEnd: text.length - suffix };
+}
+
+// A character's direction as set: the Character panel's characterDirection,
+// else a pin editing set.
+const directionSetAt = (runs, k) => {
+  const layout = runs.find((run) => run.start <= k && k < run.end)?.layout;
+  return layout?.characterDirection ?? layout?.directionPin ?? null;
+};
+
+// Each character's direction, "ltr" or "rtl", in source from from to to,
+// as the engine sets it: bidi (src/bidi.js's) levels, its characters set
+// in a direction by setIn(k), k in source.
+function resolved(bidi, source, from, to, setIn, paragraph) {
+  const forced = [];
+  for (let k = from; k < to; k++) {
+    const value = setIn(k);
+    if (value !== "ltr" && value !== "rtl") continue;
+    const last = forced[forced.length - 1];
+    if (last && last.end === k - from && last.direction === value) last.end++;
+    else forced.push({ start: k - from, end: k - from + 1, direction: value });
+  }
+  return Array.from(bidi.levels(source.slice(from, to), paragraph, forced).levels, (level) => (level % 2 ? "rtl" : "ltr"));
+}
+
+// The paragraphs an edit touched, in text: { from, to }.
+function paragraphsOf(text, edit) {
+  const from = text.lastIndexOf("\n", edit.start - 1) + 1;
+  const after = text.indexOf("\n", edit.newEnd);
+  return { from, to: after < 0 ? text.length : after };
+}
+
+// After an edit (old the text before, text after, at where the caret was
+// or null, runs the formatting after followEdit), the characters to set in
+// a direction so nothing moves but what was typed, and that goes where the
+// caret showed: each { start, end, direction }, in order. A space or
+// punctuation at either end of what was typed or pasted takes the caret's
+// direction ("ltr" or "rtl"; null for none), if the bidi algorithm would
+// give it the other one (inside it, the algorithm decides); then any space
+// or punctuation in its paragraphs that the edit flipped keeps the
+// direction it had. Punctuation between two digits is left as it is: in a
+// number (1,000) it goes with them. bidi: src/bidi.js's; paragraph: the
 // paragraph's direction, "ltr", "rtl" or "auto".
 export function directionPins(runs, old, text, at, direction, bidi, paragraph = "ltr") {
-  const length = text.length - old.length;
-  if (!bidi || length <= 0 || !Number.isInteger(at) || at < 0 || at > old.length
-    || text.slice(0, at) !== old.slice(0, at) || text.slice(at + length) !== old.slice(at)) return [];
-  // The paragraph typed in, in each text, as the engine sets it alone.
-  const start = text.lastIndexOf("\n", at - 1) + 1;
-  const end = text.indexOf("\n", at + length) < 0 ? text.length : text.indexOf("\n", at + length);
-  const setAt = (k) => runs.find((run) => run.start <= k && k < run.end)?.layout?.characterDirection ?? null;
-  // Each character's direction, "ltr" or "rtl", in source from from to to,
-  // its characters set in a direction by setIn(k), k in source.
-  const resolve = (source, from, to, setIn) => {
-    const forced = [];
-    for (let k = from; k < to; k++) {
-      const value = setIn(k);
-      if (value !== "ltr" && value !== "rtl") continue;
-      const last = forced[forced.length - 1];
-      if (last && last.end === k - from && last.direction === value) last.end++;
-      else forced.push({ start: k - from, end: k - from + 1, direction: value });
-    }
-    return Array.from(bidi.levels(source.slice(from, to), paragraph, forced).levels, (level) => (level % 2 ? "rtl" : "ltr"));
-  };
+  if (!bidi || old === text) return [];
+  const edit = editOf(old, text, at);
+  const delta = text.length - old.length;
+  const { from, to } = paragraphsOf(text, edit);
   const digit = (char) => /\p{Nd}/u.test(char ?? "");
   const pinnable = (k) => bidi.forceable(text[k]) && !(digit(text[k - 1]) && digit(text[k + 1]));
-  // Before: the old text, with the formatting it had (the runs, mapped back).
-  const before = resolve(old, start, end - length, (k) => setAt(k < at ? k : k + length));
+  const typed = (k) => k >= edit.start && k < edit.newEnd;
+  const oldIndex = (k) => (k < edit.start ? k : k - delta);
+  // Before: the old text, with the formatting it had (the runs, mapped
+  // back; what was taken out had none that matters now).
+  const before = resolved(bidi, old, from, to - delta, (k) => (k < edit.start ? directionSetAt(runs, k) : k >= edit.oldEnd ? directionSetAt(runs, k + delta) : null), paragraph);
   const pins = new Map();
-  const setNow = (k) => pins.get(k) ?? setAt(k);
-  if (direction === "ltr" || direction === "rtl") {
-    const now = resolve(text, start, end, setNow);
-    for (let k = at; k < at + length; k++) {
-      if (pinnable(k) && now[k - start] !== direction) pins.set(k, direction);
-    }
+  const setNow = (k) => pins.get(k) ?? directionSetAt(runs, k);
+  if ((direction === "ltr" || direction === "rtl") && edit.newEnd > edit.start) {
+    const now = resolved(bidi, text, from, to, setNow, paragraph);
+    const edges = new Set();
+    for (let k = edit.start; k < edit.newEnd && bidi.forceable(text[k]); k++) edges.add(k);
+    for (let k = edit.newEnd - 1; k >= edit.start && bidi.forceable(text[k]); k--) edges.add(k);
+    for (const k of edges) if (pinnable(k) && now[k - from] !== direction) pins.set(k, direction);
   }
   // What was there and flipped keeps its direction; pinning one may flip
   // another, so again till none does.
   for (let round = 0; round < 4; round++) {
-    const now = resolve(text, start, end, setNow);
+    const now = resolved(bidi, text, from, to, setNow, paragraph);
     let flipped = false;
-    for (let k = start; k < end; k++) {
-      if (k >= at && k < at + length) continue;
-      const then = before[(k < at ? k : k - length) - start];
-      if (now[k - start] === then || !pinnable(k) || pins.has(k)) continue;
+    for (let k = from; k < to; k++) {
+      if (typed(k) || pins.has(k) || !pinnable(k)) continue;
+      const then = before[oldIndex(k) - from];
+      if (now[k - from] === then) continue;
       pins.set(k, then);
       flipped = true;
     }
@@ -266,6 +299,38 @@ export function directionPins(runs, old, text, at, direction, bidi, paragraph = 
     if (last && last.end === k && last.direction === pins.get(k)) last.end++;
     else out.push({ start: k, end: k + 1, direction: pins.get(k) });
   }
+  return out;
+}
+
+// The formatting after an edit, with directionPins' pins set as
+// directionPin: not the Character panel's characterDirection, which the
+// user sets, but the engine's the same where that isn't set (engineLayout).
+// What was typed or pasted keeps no pin it took from a run; and in the
+// paragraphs edited, a pin that changes nothing, the text set the same
+// without it, goes.
+export function pinDirections(runs, old, text, at, direction, bidi, paragraph = "ltr") {
+  if (!bidi || old === text) return runs;
+  const edit = editOf(old, text, at);
+  let out = edit.newEnd > edit.start ? setAttribute(runs, edit.start, edit.newEnd, "layout", "directionPin", undefined) : runs;
+  for (const pin of directionPins(out, old, text, at, direction, bidi, paragraph)) {
+    out = setAttribute(out, pin.start, pin.end, "layout", "directionPin", pin.direction);
+  }
+  const { from, to } = paragraphsOf(text, edit);
+  const pinned = [];
+  for (const run of out) {
+    if (!run.layout.directionPin || run.layout.characterDirection) continue;
+    for (let k = Math.max(run.start, from); k < Math.min(run.end, to); k++) pinned.push(k);
+  }
+  if (pinned.length === 0) return out;
+  const dropped = new Set();
+  const setIn = (k) => (dropped.has(k) ? null : directionSetAt(out, k));
+  const whole = resolved(bidi, text, from, to, setIn, paragraph);
+  for (const k of pinned) {
+    dropped.add(k);
+    const without = resolved(bidi, text, from, to, setIn, paragraph);
+    if (without.some((value, i) => value !== whole[i])) dropped.delete(k);
+  }
+  for (const k of dropped) out = setAttribute(out, k, k + 1, "layout", "directionPin", undefined);
   return out;
 }
 
@@ -310,12 +375,14 @@ export const OPENTYPE = {
 };
 
 // A run's layout as the engine takes it: its OpenType settings a list of
-// features.
+// features; a direction pin its characterDirection, unless it has its own.
 export function engineLayout(layout) {
   const out = {};
   const features = [];
   for (const [key, value] of Object.entries(layout)) {
-    if (OPENTYPE[key]) {
+    if (key === "directionPin") {
+      if (!layout.characterDirection) out.characterDirection = value;
+    } else if (OPENTYPE[key]) {
       if (value) features.push(...OPENTYPE[key](value));
     } else {
       out[key] = value;

@@ -492,7 +492,8 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   import characterModifiers from "./modifiers/character.js";
   import { caretAt, hit, lineAt, lineEdges, lineSide, moveHorizontally, junctionAt, moveVertically, selectionRects, wordAt } from "./demo/caret.js";
   import {
-    boundaryAt, directionPins, flattened, followEdit, formatRange, formattingIn, MIXED, normalized, runsIn, setAttribute, setModifier, setModifierParam,
+    boundaryAt, flattened, followEdit, formatRange, formattingIn, MIXED, normalized, pinDirections, runsIn, setAttribute, setModifier,
+    setModifierParam,
   } from "./demo/formatting.js";
   import { SAMPLES } from "./demo/samples.js";
   import { loadModifierFiles } from "./src/modifier-files.js";
@@ -764,25 +765,6 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     return { start: storyOffset(text.selectionStart), end: storyOffset(text.selectionEnd) };
   }
 
-  // Debugging the caret: each step logged as "[caret] what {…}", with the
-  // selection in the story (start, end) and in the text box (box), the
-  // text around the caret ("|" at start), and what's given. Off with
-  // CARET_LOG = false.
-  const CARET_LOG = true;
-  function caretLog(what, data = {}) {
-    if (!CARET_LOG) return;
-    const box = $("text");
-    const { start, end } = selection();
-    const text = currentText();
-    const around = text.slice(Math.max(start - 10, 0), start) + "|" + text.slice(start, start + 10);
-    const round = (value) => (typeof value === "number" ? Math.round(value * 100) / 100 : value);
-    const plain = JSON.parse(JSON.stringify(data, (key, value) => round(value)));
-    console.log(`[caret] ${what}`, JSON.stringify({
-      start, end, box: [box.selectionStart, box.selectionEnd, box.selectionDirection], around,
-      focused: document.activeElement === box, pageEditing, ...plain,
-    }));
-  }
-
   // Selects from anchor to focus, in the story's text, in the text box,
   // which keeps the selection, so typing, deleting and undo work there.
   function selectText(anchor, focus) {
@@ -986,12 +968,16 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
 
   // The formatted runs, each with its text and settings: a click selects
   // it, × takes its formatting off.
+  // Direction pins (formatting.js's pinDirections) aren't shown: editing
+  // sets them, not the user.
   function showFormattedRuns() {
     const text = formattedText ?? currentText();
-    $("characterStyles").replaceChildren(...formatting.map((run) => {
+    const shownRuns = formatting.filter((run) => Object.keys(run.layout).some((key) => key !== "directionPin")
+      || Object.keys(run.paint).length > 0 || run.modifiers.length > 0);
+    $("characterStyles").replaceChildren(...shownRuns.map((run) => {
       const item = document.createElement("li");
       const shown = text.slice(run.start, run.end).replaceAll("\n", "¶").replaceAll(FORCED_LINE_BREAK, "↵");
-      const settings = Object.entries({ ...run.layout, ...run.paint }).map(([key, value]) => (value === true ? key : `${key} ${value}`))
+      const settings = Object.entries({ ...run.layout, ...run.paint }).filter(([key]) => key !== "directionPin").map(([key, value]) => (value === true ? key : `${key} ${value}`))
         .concat(run.modifiers.map((use) => registry[use.id]?.name ?? use.id));
       const label = Object.assign(document.createElement("button"), { type: "button", className: "run", title: "Select it" });
       label.textContent = `“${shown.length > 24 ? `${shown.slice(0, 24)}…` : shown}”: ${settings.join(", ")}`;
@@ -1030,7 +1016,6 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   const hintFor = (offset) => (caretHint?.offset === offset ? caretHint.line : undefined);
   const hintXFor = (offset) => (caretHint?.offset === offset ? caretHint.x : undefined);
 
-  let lastDrawn = "";
   function drawSelection() {
     const { start, end } = selection();
     const focused = document.activeElement === $("text");
@@ -1038,13 +1023,8 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     let markup = selectionRects(caretLines, start, end)
       .map((r) => `<rect x="${f(r.x)}" y="${f(r.top)}" width="${f(r.width)}" height="${f(r.height)}"/>`).join("");
     const caret = focused && start === end ? caretOf(start) : null;
-    const drawn = caret ? `${start}@${caret.x.toFixed(2)},${caret.top.toFixed(1)} ${caret.direction > 0 ? ">" : "<"} flag ${caret.toward ?? 0}` : `none ${start}-${end}`;
-    if (drawn !== lastDrawn) {
-      lastDrawn = drawn;
-      caretLog("drawn", { caret: drawn, hint: caretHint, side: caretSide, typedCaret });
-    }
     if (caret) {
-      // A cyan triangle at its foot pointing the way the text there is
+      // A triangle at its foot pointing the way the text there is
       // written; where formatting or the text's direction changes, a flag
       // at its top toward the side it's on.
       const size = Math.min(Math.max((caret.bottom - caret.top) * 0.1, 1.25), 3.5);
@@ -1134,7 +1114,6 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       // Where formatting changes, on the side clicked.
       caretSide = { offset: at, side: (x >= found.x) !== Boolean(caretLines[found.line]?.rtl) ? "after" : "before" };
       pageEditing = true;
-      caretLog("click", { point: { x, y }, hit: found, side: caretSide });
       const text = currentText();
       const clicks = clickCount(event);
       if (clicks === 2 || clicks === 3) {
@@ -1174,7 +1153,6 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     pageEditing = false;
     caretHint = null;
     caretSide = null;
-    caretLog("click in the text box");
   });
   // Up and Down to the page's line above or below, at the same x; Left and
   // Right to the next place that side, as drawn; Cmd+Left and Cmd+Right to
@@ -1195,7 +1173,6 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     const k = lineAt(caretLines, from, hintFor(from));
     if (k < 0) return;
     event.preventDefault();
-    caretLog(`key ${event.key}${event.shiftKey ? " shift" : ""} from`, { from, line: k, hint: caretHint, side: caretSide, typedCaret });
     let target;
     if (horizontal && event.metaKey) {
       target = lineSide(caretLines, k, event.key === "ArrowLeft" ? -1 : 1, currentText());
@@ -1241,19 +1218,11 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     const keep = goalX;
     selectText(event.shiftKey ? fixed : target.offset, target.offset);
     goalX = keep;
-    caretLog(`key ${event.key} to`, { target, side: caretSide });
   });
   document.addEventListener("selectionchange", () => {
     if (document.activeElement !== $("text")) return;
-    const box = $("text");
-    const now = `${box.selectionStart},${box.selectionEnd}`;
-    if (now !== lastBoxSelection) {
-      lastBoxSelection = now;
-      caretLog("selectionchange");
-    }
     selectionChanged();
   });
-  let lastBoxSelection = "";
   for (const type of ["select", "keyup", "focus", "blur", "mouseup"]) $("text").addEventListener(type, selectionChanged);
 
   // Modifier stack UI, generated from each modifier's params declaration.
@@ -1512,14 +1481,13 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   // Text typed at a caret goes to the formatting on its side (sideFor),
   // and the caret stays on that side.
   // Spaces and punctuation typed go the way the caret shows (its
-  // direction), and those next to them stay as they were
-  // (formatting.js's directionPins).
+  // direction), and nothing an edit didn't touch changes direction
+  // (formatting.js's pinDirections).
   $("text").addEventListener("beforeinput", (event) => {
     followEdits(currentText());
     const { start, end } = selection();
     const shown = caretOf(start)?.direction;
     typedHint = start === end ? { at: start, side: sideFor(start), direction: shown ? (shown < 0 ? "rtl" : "ltr") : null } : null;
-    caretLog("beforeinput", { inputType: event.inputType, data: event.data, composing: event.isComposing, typedHint });
   });
   // The bidi algorithm, as the worker's engine has it, for directionPins.
   const bidiRules = bidiOf(bidiFactory());
@@ -1528,20 +1496,18 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     const side = hint?.side;
     const old = formattedText;
     followEdits(currentText());
-    if (hint && old !== null) {
-      const pins = directionPins(formatting, old, formattedText, hint.at, hint.direction, bidiRules, $("direction").value);
-      for (const each of pins) formatting = setAttribute(formatting, each.start, each.end, "layout", "characterDirection", each.direction);
-      if (pins.length > 0) {
+    if (old !== null && old !== formattedText) {
+      const before = formatting;
+      formatting = pinDirections(formatting, old, formattedText, hint?.at ?? null, hint?.direction ?? null, bidiRules, $("direction").value);
+      if (formatting !== before) {
         showFormattedRuns();
         showSelection();
-        caretLog("pins", { pins });
       }
     }
     if (side) caretSide = { offset: selection().start, side };
     const { start, end } = selection();
     typedCaret = start === end ? start : null;
     caretHint = null;
-    caretLog("input", { typedCaret });
   });
   $("text").addEventListener("input", (event) => {
     const text = $("text");
