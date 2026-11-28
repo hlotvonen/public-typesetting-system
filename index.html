@@ -19,9 +19,16 @@
   #characterPanel { background:#eee; grid-area: styles; display: grid; align-content: start; overflow: auto; height: 100%; }
   #output { grid-area: output; overflow: auto; height: 100%; }
 
-  fieldset {
-    background:white;
+  /* Each section, collapsible, as a fieldset was. */
+  details.section {
+    background: white;
+    border: 2px groove #ccc;
+    margin: 0;
+    padding: 0.2rem;
   }
+  details.section:not([open]) { padding-bottom: 0.2rem; }
+  details.section > summary { cursor: pointer; margin-bottom: 0.2rem; }
+  details.section:not([open]) > summary { margin-bottom: 0; }
   .field {
     display: grid;
     grid-template-columns: 1fr auto;
@@ -36,16 +43,16 @@
   .field.range > output { grid-area: value; }
 
   #text { width: 100%; box-sizing: border-box; tab-size: 4; }
-  #characterStyles { padding-left: 1.5rem; margin: 0.25rem 0; }
-  #characterStyles li { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem; align-items: start; }
+  #characterStyles { margin: 0.2rem 0; }
+  #characterStyles li { display: grid; grid-template-columns: 1fr auto; gap: 0.2rem; align-items: start; }
   #characterStyles button.run { font: inherit; text-align: start; background: none; border: none; padding: 0; cursor: pointer; }
   #characterStyles button.run:hover { text-decoration: underline; }
   #characterPanel label.mixed > span { font-style: italic; color: #777; }
   /* Editing a named style: what changes isn't the selection. */
   #characterPanel.editing-style { background: #f6e3a8; }
-  #csStyleList, #psList { list-style: none; padding: 0; margin: 0.25em 0; }
+  #csStyleList, #psList { list-style: none; padding: 0; margin: 0.2rem 0; }
   #psList .here { color: #777; margin-left: 0.3em; }
-  #csStyleList button { padding: 0 0.3em; margin-left: 0.3em; }
+  #csStyleList button { padding: 0 0.2rem; margin-left: 0.2rem; }
   #characterPanel.editing-style .text-only, #characterPanel:not(.editing-style) .style-only { display: none; }
   #characterPanel details { margin: 0.25rem 0; }
   #characterPanel summary { cursor: pointer; }
@@ -62,27 +69,22 @@
   #csModifiers { padding: 0; margin: 0; list-style: none; }
   .hint { color: #666; font-size: 0.85em; margin: 0.25rem 0; }
 
-  #stack { display: grid; padding:0; margin:0;}
+  #stack { display: grid; padding:0; margin:0; list-style: none;}
+  /* A modifier, collapsible: its name, on checkbox and buttons, its
+     settings under them. */
   .modifier {
     background:#eee;
     border:2px ridge #ccc;
-    padding:0.25rem;
-    margin:0.25rem;
-    display: grid;
-    grid-template-columns: 1fr auto auto;
+    padding:0.2rem;
+    margin:0;
     font-size:0.9em;
-    > label {
-        font-size:1em;
-        font-weight:bold;
-    }
-    grid-template-areas:
-      "enable up down"
-      "params params params";
   }
-  .modifier > .enable { grid-area: enable; }
-  .modifier > .up { grid-area: up; }
-  .modifier > .down { grid-area: down; }
-  .modifier > .params { grid-area: params; display: grid; }
+  .modifier summary { display: flex; align-items: center; gap: 0.25rem; cursor: pointer; list-style: none; }
+  .modifier summary::-webkit-details-marker { display: none; }
+  .modifier summary::before { content: "▸"; }
+  .modifier details[open] > summary::before { content: "▾"; }
+  .modifier .name { flex: 1; font-weight: bold; }
+  .modifier .params { display: grid; }
 
   /* Justification: one row per means, minimum / desired / maximum. */
   .justification {
@@ -164,16 +166,16 @@
 </head>
 <body>
 <form id="controls">
-  <fieldset>
-    <legend>Share</legend>
+  <details class="section" data-section="Share" open>
+    <summary>Share</summary>
     <button type="button" id="copySettings">Copy text and settings as JSON</button>
     <output id="copySettingsNote"></output>
     <button type="button" id="resetSettings">Reset all settings</button>
     <button type="button" id="downloadSVG">Download SVG</button>
-  </fieldset>
+  </details>
 
-  <fieldset>
-    <legend>Text</legend>
+  <details class="section" data-section="Text" open>
+    <summary>Text</summary>
     <textarea id="text" rows="14" spellcheck="false">Call me Ishmael. Some years ago, never mind how long precisely, having little or no money in my purse, and nothing particular to interest me on shore, I thought I would sail about a little and see the watery part of the world.
 It is a way I have of driving off the spleen and regulating the circulation. Whenever I find myself growing grim about the mouth; whenever it is a damp, drizzly November in my soul; then, I account it high time to get to sea as soon as I can.
 This is my substitute for pistol and ball.
@@ -186,20 +188,20 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <button type="button" id="insertIndentToHere" title="U+0007, InDesign's Indent to Here: the paragraph's lines after its line start where it is. It doesn't show in the text box.">Insert indent to here</button>
     <label class="field"><span>Object width (pt)</span><input type="number" id="objectWidth" value="40" min="0" step="1"></label>
     <label class="field"><span>Object height (pt)</span><input type="number" id="objectHeight" value="30" min="0" step="1"></label>
-  </fieldset>
+  </details>
 
-  <fieldset>
-    <legend id="paragraphLegend">Paragraph styles</legend>
+  <details class="section" data-section="Paragraph styles" open>
+    <summary id="paragraphLegend">Paragraph styles</summary>
     <ul id="psList" title="The one checked is the one the settings below edit"></ul>
     <label class="field"><span>Name</span><input type="text" id="psName" size="16"></label>
     <button type="button" id="psApply">Apply to the selected paragraphs</button>
     <button type="button" id="psNew">New style</button>
     <button type="button" id="psDelete">Delete style</button>
     <output id="psNote"></output>
-  </fieldset>
+  </details>
 
-  <fieldset class="paragraph">
-    <legend>Font</legend>
+  <details class="section paragraph" data-section="Font" open>
+    <summary>Font</summary>
     <label class="field"><span>Bundled</span>
       <select id="bundledFont">
         <option value="fonts/EBGaramond.ttf" selected>EB Garamond</option>
@@ -219,22 +221,22 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     </label>
     <label class="field"><span>OTF or TTF</span><input type="file" id="font" accept=".otf,.ttf,font/otf,font/ttf"></label>
     <output id="fontName"></output>
-  </fieldset>
+  </details>
 
-  <fieldset>
-    <legend>Frame</legend>
+  <details class="section" data-section="Frame" open>
+    <summary>Frame</summary>
     <label class="field"><span>Width (pt)</span><input type="number" id="frameWidth" value="320" min="1" step="1"></label>
     <label class="field"><span>Height (pt)</span><input type="number" id="frameHeight" value="400" min="1" step="1"></label>
-  </fieldset>
+  </details>
 
-  <fieldset>
-    <legend>Story</legend>
+  <details class="section" data-section="Story" open>
+    <summary>Story</summary>
     <label class="field"><span>Optical margin alignment</span><input type="checkbox" id="opticalMargin"></label>
     <label class="field"><span>Size (pt)</span><input type="number" id="opticalMarginSize" value="12" min="0.1" step="0.1"></label>
-  </fieldset>
+  </details>
 
-  <fieldset>
-    <legend>Text wrap</legend>
+  <details class="section" data-section="Text wrap" open>
+    <summary>Text wrap</summary>
     <label class="field"><span>Object</span>
       <select id="wrapShape">
         <option value="none" selected>None</option>
@@ -255,10 +257,10 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
         <option value="right">Right side</option>
       </select>
     </label>
-  </fieldset>
+  </details>
 
-  <fieldset class="paragraph">
-    <legend>Type</legend>
+  <details class="section paragraph" data-section="Type" open>
+    <summary>Type</summary>
     <label class="field"><span>Font size (pt)</span><input type="number" id="fontSize" value="12" min="1" step="0.1"></label>
     <label class="field"><span>Leading (pt)</span><input type="number" id="leading" value="15" min="1" step="0.1"></label>
     <label class="field"><span>Auto leading (120%)</span><input type="checkbox" id="autoLeading"></label>
@@ -275,10 +277,12 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <label class="field"><span>Right indent (pt)</span><input type="number" id="indentRight" value="0" step="0.1"></label>
     <label class="field"><span>First line indent (pt)</span><input type="number" id="indentFirstLine" value="0" step="0.1"></label>
     <label class="field"><span>Last line right indent (pt)</span><input type="number" id="indentLastLineRight" value="0" min="0" step="0.1"></label>
-  </fieldset>
+    <label class="field"><span>Space before (pt)</span><input type="number" id="spaceBefore" value="0" min="0" step="0.1"></label>
+    <label class="field"><span>Space after (pt)</span><input type="number" id="spaceAfter" value="0" min="0" step="0.1"></label>
+  </details>
 
-  <fieldset class="paragraph">
-    <legend>Justification</legend>
+  <details class="section paragraph" data-section="Justification" open>
+    <summary>Justification</summary>
     <div class="justification">
       <span></span><span>Min</span><span>Desired</span><span>Max</span>
       <span>Word spacing (%)</span>
@@ -307,10 +311,10 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       </select>
     </label>
     <output id="axisNote"></output>
-  </fieldset>
+  </details>
 
-  <fieldset class="paragraph">
-    <legend>Composer</legend>
+  <details class="section paragraph" data-section="Composer" open>
+    <summary>Composer</summary>
     <label class="field"><span>Composer</span>
       <select id="composer">
         <option value="paragraph" selected>Paragraph</option>
@@ -318,10 +322,10 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       </select>
     </label>
     <label class="field"><span>Tolerance</span><input type="number" id="tolerance" value="200" min="0" step="10"></label>
-  </fieldset>
+  </details>
 
-  <fieldset class="paragraph">
-    <legend>Hyphenation</legend>
+  <details class="section paragraph" data-section="Hyphenation" open>
+    <summary>Hyphenation</summary>
     <label class="field"><span>Hyphenate</span><input type="checkbox" id="hyphenate" checked></label>
     <label class="field"><span>Words with at least (letters)</span><input type="number" id="hyphenMinWord" value="5" min="1" step="1"></label>
     <label class="field"><span>After first (letters)</span><input type="number" id="hyphenMinBefore" value="2" min="1" step="1"></label>
@@ -332,19 +336,19 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <label class="field"><span>Hyphenate capitalized words</span><input type="checkbox" id="hyphenCapitalized" checked></label>
     <label class="field"><span>Hyphenate last word</span><input type="checkbox" id="hyphenLastWord" checked></label>
     <label class="field"><span>Hyphenation zone (pt, single-line)</span><input type="number" id="hyphenZone" value="0" min="0" step="0.1"></label>
-  </fieldset>
+  </details>
 
-  <fieldset class="paragraph">
-    <legend>Tabs</legend>
+  <details class="section paragraph" data-section="Tabs" open>
+    <summary>Tabs</summary>
     <label class="field"><span>Stops (pt from the frame's edge)</span><input type="text" id="tabStops" value="" placeholder='36, 120 R, 200 C, 260 .' size="16"></label>
     <label class="field"><span>Default stops every (pt)</span><input type="number" id="tabInterval" value="36" min="0" step="0.1"></label>
     <output id="tabsNote"></output>
     <p class="hint">After a position: <b>L</b>, <b>R</b> or <b>C</b> for left, right or center, or a character to align on (<b>.</b> for decimals); then a leader in quotes, as <code>300 R "."</code>. Tab in the text box types a tab; press Esc first to leave the box with Tab.</p>
     <button type="button" id="tabsExample">Try a table of contents</button>
-  </fieldset>
+  </details>
 
-  <fieldset class="paragraph">
-    <legend>Bullets and numbering</legend>
+  <details class="section paragraph" data-section="Bullets and numbering" open>
+    <summary>Bullets and numbering</summary>
     <label class="field"><span>List type</span>
       <select id="listType">
         <option value="none" selected>None</option>
@@ -383,25 +387,25 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <label class="field"><span>Tab position (pt, empty: none)</span><input type="number" id="listTab" value="" min="0" step="0.1"></label>
     <p class="hint">Each paragraph is an item; an empty one has no marker. The marker sits where the first line starts, set by the first line indent; a tab after it goes to the first stop past it: the tab position, or the left indent, as in InDesign, so a negative first line indent hangs it.</p>
     <button type="button" id="listExample">Try a list</button>
-  </fieldset>
+  </details>
 
-  <fieldset>
-    <legend>Modifier stack</legend>
+  <details class="section" data-section="Modifier stack" open>
+    <summary>Modifier stack</summary>
     <label class="field"><span>Your modifier files</span><input type="file" id="modifierFiles" accept=".js,text/javascript" multiple></label>
     <a href="modifiers/README.md">Writing a modifier</a>
     <output id="modifierFilesNote"></output>
     <ol id="stack"></ol>
-  </fieldset>
+  </details>
 
-  <fieldset>
-    <legend>Overlays</legend>
+  <details class="section" data-section="Overlays" open>
+    <summary>Overlays</summary>
     <div id="overlayToggles"></div>
-  </fieldset>
+  </details>
 </form>
 
 <form id="characterPanel">
-  <fieldset>
-    <legend id="characterLegend">Character styles</legend>
+  <details class="section" data-section="Character styles" open>
+    <summary id="characterLegend">Character styles</summary>
     <div class="field">
       <span>Edit</span>
       <div>
@@ -457,6 +461,13 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <label class="field"><span>Stroke</span><input type="checkbox" id="csStroke"></label>
     <label class="field"><span>Stroke color</span><input type="color" id="csStrokeColor" value="#000000"></label>
     <label class="field"><span>Stroke weight (pt)</span><input type="number" id="csStrokeWeight" value="0.1" min="0" step="0.01"></label>
+    <label class="field"><span>Stroke drawn</span>
+      <select id="csStrokeBehind">
+        <option value="" selected>Over the type</option>
+        <option value="line">Behind its line's type</option>
+        <option value="all">Behind all the type</option>
+      </select>
+    </label>
     <label class="field"><span>Faux bold</span><input type="checkbox" id="csFauxBold"></label>
     <label class="field"><span>Underline</span><input type="checkbox" id="csUnderline"></label>
     <label class="field"><span>Underline style</span>
@@ -507,7 +518,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <ol id="characterStyles"></ol>
     <button type="button" id="clearSelectionFormatting">Clear the selection's formatting</button>
     <button type="button" id="clearCharacterStyles">Clear all</button>
-  </fieldset>
+  </details>
 </form>
 
 <div id="output">
@@ -550,6 +561,40 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   // The forms whose controls are settings: the left sidebar's and the
   // character styles' on the right.
   const forms = [form, $("characterPanel")];
+
+  // The sections and modifiers open or closed, each by its key, as last
+  // left, in this browser only (not with the settings): a convenience,
+  // so none of it may be there.
+  const OPEN_KEY = "pts-demo-open";
+  let openState = {};
+  try {
+    openState = JSON.parse(localStorage.getItem(OPEN_KEY)) ?? {};
+  } catch {
+    openState = {};
+  }
+  function remembered(details, key, open) {
+    details.open = typeof openState[key] === "boolean" ? openState[key] : open;
+    details.addEventListener("toggle", () => {
+      if (openState[key] === details.open) return;
+      openState[key] = details.open;
+      try {
+        localStorage.setItem(OPEN_KEY, JSON.stringify(openState));
+      } catch {
+        // Not kept: it opens as it does by default next time.
+      }
+    });
+  }
+  for (const details of document.querySelectorAll("details[data-section]")) remembered(details, `section:${details.dataset.section}`, true);
+  // A collapsible modifier: its summary (name, checkbox, buttons) and its
+  // settings under it, open by default if open.
+  function collapsible(key, open, summaryItems, body) {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.append(...summaryItems);
+    details.append(summary, body);
+    remembered(details, key, open);
+    return details;
+  }
 
   // Composing and drawing happen in a worker (demo-worker.js), so the
   // controls stay responsive while it works. It draws on the canvas, handed
@@ -725,7 +770,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   let paragraphStyles = [];
   let editedParagraph = null;
   let paragraphStyleIds = [];
-  const PARAGRAPH_CONTROLS = [...form.querySelectorAll("fieldset.paragraph :is(input, select)[id]")].filter((element) => element.type !== "file");
+  const PARAGRAPH_CONTROLS = [...form.querySelectorAll("details.paragraph :is(input, select)[id]")].filter((element) => element.type !== "file");
   // A control's value as settings keep it: numbers as numbers (null for
   // none), checkboxes as true or false, the rest as strings.
   const controlValue = (element) => (element.type === "checkbox" ? element.checked
@@ -850,6 +895,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     { id: "csFill", group: "paint", key: "fill", plain: "#000000" },
     { id: "csTint", group: "paint", key: "tint", plain: 1, scale: 100 },
     { id: "csFauxBold", group: "paint", key: "fauxBold", plain: false },
+    { id: "csStrokeBehind", group: "paint", key: "strokeBehind", plain: "" },
     { id: "csUnderline", group: "paint", key: "underline", plain: false },
     { id: "csUnderlineStyle", group: "paint", key: "underlineStyle", plain: "" },
     { id: "csUnderlineGap", group: "paint", key: "underlineGap", plain: "" },
@@ -1236,7 +1282,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     $("csModifiers").replaceChildren(...uses.filter((use) => registry[use.id]).map((use) => {
       const item = document.createElement("li");
       item.className = "modifier";
-      const name = document.createElement("span");
+      const name = Object.assign(document.createElement("span"), { className: "name" });
       name.textContent = (registry[use.id].name ?? use.id) + (use.everywhere ? "" : " (on some of it)");
       const remove = Object.assign(document.createElement("button"), { type: "button", textContent: "×", title: "Take it off the selection" });
       remove.addEventListener("click", () => {
@@ -1252,7 +1298,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
           formatSelection((runs, start, end) => setModifierParam(runs, start, end, use.id, key, value, values));
         }));
       }
-      item.append(name, remove, params);
+      item.append(collapsible(`selection-modifier:${use.id}`, true, [name, remove], params));
       return item;
     }));
   }
@@ -1537,13 +1583,11 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       const item = document.createElement("li");
       item.className = "modifier";
 
-      const enable = document.createElement("label");
-      enable.className = "enable";
-      const checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.checked = use.enabled;
+      // The checkbox turns it on; a click on its name opens or closes it.
+      const checkbox = Object.assign(document.createElement("input"), { type: "checkbox", checked: use.enabled, title: "On" });
       checkbox.addEventListener("input", () => { use.enabled = checkbox.checked; });
-      enable.append(checkbox, " ", modifier.name ?? modifier.id);
+      const name = Object.assign(document.createElement("span"), { className: "name", textContent: modifier.name ?? modifier.id });
+      checkbox.setAttribute("aria-label", `${name.textContent} on`);
 
       const up = moveButton("up", "↑", index, -1);
       const down = moveButton("down", "↓", index, 1);
@@ -1554,7 +1598,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
         params.append(paramControl(spec, use.params[key], (value) => { use.params[key] = value; }));
       }
 
-      item.append(enable, up, down, params);
+      item.append(collapsible(`modifier:${use.id}`, use.enabled, [checkbox, name, up, down], params));
       return item;
     }));
   }

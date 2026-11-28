@@ -86,6 +86,8 @@ export function engineStyleOf(controls, modifiers = []) {
     widthAxis: { enabled: c.widthAxis === true, ...triple("wdth", 1) },
     singleWord: c.singleWord || "start",
     indents: { left, right, firstLine, lastLineRight },
+    spaceBefore: Math.max(or("spaceBefore", 0), 0),
+    spaceAfter: Math.max(or("spaceAfter", 0), 0),
     composer: c.composer || "paragraph",
     tolerance,
     hyphenation: {

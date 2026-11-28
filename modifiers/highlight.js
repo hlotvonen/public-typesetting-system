@@ -3,7 +3,11 @@ import { extentOf, stretchesIn } from "./util.js";
 // A highlight behind text, or a box around it, as a character style applies
 // it: on each line, one shape over the text there, from its letters' top to
 // their bottom and a padding out, at the sides and over and under. Where the text goes on to another line,
-// that end is left open, or closed as if it ended there.
+// that end is left open, or closed as if it ended there. The fill is behind
+// its line's text, or behind all the text, so where lines overlap (tight
+// leading, a padding over and under) it doesn't cover the letters of the
+// line before; the outline over the text, or behind either. Behind all
+// the text, the outline is over the fill.
 export default {
   id: "highlight",
   name: "Highlight",
@@ -20,6 +24,14 @@ export default {
     padding: { type: "number", default: 1, min: 0, max: 12, step: 0.1, unit: "length", label: "Padding at the sides" },
     paddingY: { type: "number", default: 1, min: 0, max: 12, step: 0.1, unit: "length", label: "Padding over and under" },
     radius: { type: "number", default: 0, min: 0, max: 12, step: 0.1, unit: "length", label: "Corner radius" },
+    behind: {
+      type: "select", default: "line", label: "Fill drawn",
+      options: [{ value: "line", label: "Behind its line's text" }, { value: "all", label: "Behind all the text" }],
+    },
+    outlineBehind: {
+      type: "select", default: "over", label: "Outline drawn",
+      options: [{ value: "over", label: "Over the text" }, { value: "line", label: "Behind its line's text" }, { value: "all", label: "Behind all the text" }],
+    },
     breaks: {
       type: "select", default: "open", label: "Where a line breaks it",
       options: [{ value: "open", label: "Leave the end open" }, { value: "close", label: "Close each line's part" }],
@@ -43,10 +55,11 @@ export default {
       const [left, right] = rtl ? [!after, !before] : [!before, !after];
       const r = Math.max(Math.min(params.radius, (x1 - x0) / 2, (y1 - y0) / 2), 0);
       if (params.shape !== "outline") {
-        shapes.push({ kind: "path", d: boxPath(x0, y0, x1, y1, r, left, right, false), fill: params.color, opacity: params.opacity / 100, layer: "under" });
+        shapes.push({ kind: "path", d: boxPath(x0, y0, x1, y1, r, left, right, false), fill: params.color, opacity: params.opacity / 100, layer: params.behind === "all" ? "back" : "under" });
       }
       if (params.shape !== "fill" && params.weight > 0) {
-        shapes.push({ kind: "path", d: boxPath(x0, y0, x1, y1, r, left, right, true), fill: "none", stroke: params.outline, strokeWidth: params.weight });
+        const layer = { line: "under", all: "back" }[params.outlineBehind];
+        shapes.push({ kind: "path", d: boxPath(x0, y0, x1, y1, r, left, right, true), fill: "none", stroke: params.outline, strokeWidth: params.weight, ...(layer ? { layer } : {}) });
       }
     }
     return shapes;

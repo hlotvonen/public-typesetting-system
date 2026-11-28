@@ -392,6 +392,24 @@ test("A warichu on the page: moved through in the order it reads, the caret and 
   assert.equal(caretAt(map, 7, 0, undefined, "after").top, map[0].top);
 });
 
+test("A warichu broken at a space: Left and Right go through the space, not back and forth over it", () => {
+  const sized = (segment) => [...segment.text].map((char, k) => ({
+    kind: "glyph", gid: char.charCodeAt(0), char: k, font, size: segment.style.fontSize, isSpace: char === " ", x: 0,
+    width: (char === " " ? 5 : 10) * segment.style.fontSize / 10, ascent: 0.8 * segment.style.fontSize, descent: 0.2 * segment.style.fontSize,
+  }));
+  // cd over ef, the space between them at the upper line's end, no width.
+  const text = "ab cd ef g";
+  const story = { paragraphs: [{ text, runs: [{ start: 3, end: 8, warichu: {} }], style: { font, fontSize: 10, leading: 12 } }] };
+  const map = caretMap(compose(story, createFrame(0, 0, 1000, 1000), { shape: sized }), story);
+  assert.equal(map[0].items.find((item) => item.c === 5).w, 0);
+  const walk = (offset, direction) => {
+    let at = { offset, line: 0 };
+    return Array.from({ length: 7 }, () => (at = moveHorizontally(map, at.offset, direction, at)).offset);
+  };
+  assert.deepEqual(walk(2, 1), [3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual(walk(9, -1), [8, 7, 6, 5, 4, 3, 2]);
+});
+
 const rules = bidiOf(bidiFactory());
 
 test("directionPins: punctuation typed at the end of an English word in Arabic takes the caret's direction", () => {

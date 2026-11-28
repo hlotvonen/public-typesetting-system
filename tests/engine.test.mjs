@@ -405,6 +405,27 @@ test("indents come off each line's span, the first line's indent off the first l
   assert.deepEqual(hanging.map((l) => l.span.x0), [0, 20, 20]);
 });
 
+test("space before and after: between two paragraphs, the first's after and the second's before; none at the story's start", () => {
+  const style = (more = {}) => ({ font, fontSize: 10, leading: 12, modifiers: [], ...more });
+  const paragraphs = [
+    { text: "aaa", style: style({ spaceBefore: 30, spaceAfter: 4 }) },
+    { text: "bbb", style: style({ spaceBefore: 6 }) },
+    { text: "ccc ddd eee fff", style: style() },
+    { text: "ggg", style: style({ spaceBefore: -5, spaceAfter: Number.NaN }) },
+  ];
+  for (const composer of ["single-line", "paragraph"]) {
+    const cache = {};
+    const set = () => compose({ paragraphs: paragraphs.map((p) => ({ ...p, style: { ...p.style, composer } })) }, createFrame(0, 0, 100, 1000),
+      { shape: shapeWith(), modifiers: registry, cache, checkFast: true }).lines;
+    // The first at its ascent, as without; 4 + 6 more than a leading before the second; a
+    // negative or missing space is none.
+    const expected = [8, 8 + 12 + 10, 30 + 12, 42 + 12, 54 + 12];
+    assert.deepEqual(set().map((l) => l.baseline), expected, composer);
+    // Composed again, from the cache: the same.
+    assert.deepEqual(set().map((l) => l.baseline), expected, composer);
+  }
+});
+
 test("last line right indent: the paragraph's last line's span narrower on the right, justified there with Last line too", () => {
   // Each word 30, a space 5: two words a line at 100, three at 120.
   const text = "aaa bbb ccc ddd eee fff";

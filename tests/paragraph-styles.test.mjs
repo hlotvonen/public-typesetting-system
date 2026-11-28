@@ -62,6 +62,10 @@ test("the engine's paragraph style from a style's controls", () => {
   assert.deepEqual(style.wordSpacing, { min: 0.8, desired: 1, max: 1.5 });
   assert.deepEqual(style.letterSpacing, { min: 0, desired: 0, max: 0.05 });
   assert.deepEqual(style.indents, { left: 10, right: 0, firstLine: -10, lastLineRight: 0 });
+  // Space before and after: none if not set (a style saved before them), never below 0.
+  assert.deepEqual([style.spaceBefore, style.spaceAfter], [0, 0]);
+  const spaced = engineStyleOf({ ...controls, spaceBefore: 6, spaceAfter: -3 });
+  assert.deepEqual([spaced.spaceBefore, spaced.spaceAfter], [6, 0]);
   assert.equal(style.composer, "single-line");
   assert.equal(style.hyphenation.weight, 7);
   assert.equal(style.hyphenation.capitalized, false);

@@ -3,7 +3,7 @@
 // filled from a Path2D made once per font, glyph and set of axis values.
 // One point is `scale` canvas pixels. Never calls the engine.
 
-import { underlinesOf, underlineMarks, boldened, glyphTransform, linePaints, pageSize, tinted, variationIds } from "./render.js";
+import { underlinesOf, underlineMarks, boldened, glyphTransform, linePaints, pageSize, strokeBehind, tinted, variationIds } from "./render.js";
 
 const paths = new WeakMap(); // font → Map(glyph and axis values → Path2D or null)
 
@@ -59,8 +59,10 @@ export function drawCanvas(canvas, result, frame, scale, { paintOf } = {}) {
     ctx.rotate((-angle * Math.PI) / 180);
     ctx.translate(-px, -py);
   };
-  const drawItem = (item, lineBaseline, paint) => {
+  // part: "all" of it, its "stroke" alone, or its "fill" alone (render.js's).
+  const drawItem = (item, lineBaseline, paint, part = "all") => {
     const baseline = lineBaseline - (item.baselineShift ?? 0);
+    if (part === "stroke" && item.kind !== "glyph") return;
     if (item.kind === "box") {
       // An anchored object: its frame, crossed, as InDesign draws an empty graphic frame.
       const [x0, y0] = [item.x, baseline - item.ascent];
@@ -106,11 +108,11 @@ export function drawCanvas(canvas, result, frame, scale, { paintOf } = {}) {
     }
     if (skew !== 0) ctx.transform(1, 0, -Math.tan((skew * Math.PI) / 180), 1, 0, 0);
     ctx.scale(scaleX, -scaleY);
-    if (paint?.fill !== "none") {
+    if (paint?.fill !== "none" && part !== "stroke") {
       ctx.fillStyle = use(paint?.fill, paint?.tint);
       ctx.fill(path);
     }
-    if (paint?.stroke && paint.stroke !== "none") {
+    if (paint?.stroke && paint.stroke !== "none" && part !== "fill") {
       ctx.strokeStyle = use(paint.stroke, paint.strokeTint);
       ctx.lineWidth = (paint.strokeWeight ?? 1) / scaleY;
       ctx.stroke(path);
@@ -149,12 +151,21 @@ export function drawCanvas(canvas, result, frame, scale, { paintOf } = {}) {
     }
     ctx.globalAlpha = 1;
   };
-  for (const line of result.lines) {
-    const paints = linePaints(line, paintOf);
+  // Shapes behind all the text first, so no line's covers another's, then
+  // strokes behind all the text (render.js's Paint, strokeBehind); then
+  // line by line, shapes under its text, strokes behind it, and the text.
+  const allPaints = result.lines.map((line) => linePaints(line, paintOf));
+  for (const line of result.lines) for (const shape of line.decorations ?? []) if (shape.layer === "back") drawShape(shape, line.baseline);
+  result.lines.forEach((line, j) => line.items.forEach((item, k) => {
+    if (strokeBehind(allPaints[j]?.[k]) === "all") drawItem(item, line.baseline, allPaints[j][k], "stroke");
+  }));
+  for (const [j, line] of result.lines.entries()) {
+    const paints = allPaints[j];
     const shapes = line.decorations ?? [];
     for (const shape of shapes) if (shape.layer === "under") drawShape(shape, line.baseline);
-    line.items.forEach((item, k) => drawItem(item, line.baseline, paints?.[k]));
-    for (const shape of shapes) if (shape.layer !== "under") drawShape(shape, line.baseline);
+    line.items.forEach((item, k) => { if (strokeBehind(paints?.[k]) === "line") drawItem(item, line.baseline, paints[k], "stroke"); });
+    line.items.forEach((item, k) => drawItem(item, line.baseline, paints?.[k], strokeBehind(paints?.[k]) ? "fill" : "all"));
+    for (const shape of shapes) if (shape.layer !== "under" && shape.layer !== "back") drawShape(shape, line.baseline);
     if (!paints) continue;
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     for (const mark of underlinesOf(line, paints).flatMap(underlineMarks)) {

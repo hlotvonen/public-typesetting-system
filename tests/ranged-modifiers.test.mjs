@@ -11,6 +11,7 @@ import { linePaints, render } from "../src/render.js";
 import modifierList from "../modifiers/index.js";
 import characterList from "../modifiers/character.js";
 import { inRanges, stretchesIn } from "../modifiers/util.js";
+import { waveAt } from "../modifiers/wave.js";
 
 const font = { ascender: 0.8, descender: -0.2, upem: 1000, glyphPath: () => "M0 0L1 1Z" };
 const near = (actual, expected, what = "") => assert.ok(Math.abs(actual - expected) < 1e-6, `${what} ${actual} ≠ ${expected}`);
@@ -132,6 +133,61 @@ test("Highlight: a shape on each line under the text, its ends open where the te
   assert.equal(taller[0].decorations[0].d, "M24 -5H46V11H24V-5Z");
   const closed = set(text, [{ start: 3, end: 8, modifiers: [use("highlight", { ...params, breaks: "close" })] }], { width: 50 }).lines;
   assert.equal(closed[0].decorations[1].d, "M24 -3H46V9H24V-3Z");
+});
+
+test("Highlight behind all the text: no line's fill covers another line's letters", () => {
+  const text = "aa bb cc dd";
+  const params = { shape: "both", padding: 1, paddingY: 4, color: "#ff0", outline: "#000", weight: 0.5, behind: "all" };
+  const result = set(text, [{ start: 0, end: 11, modifiers: [use("highlight", params)] }], { width: 50 });
+  assert.deepEqual(result.lines.map((line) => line.decorations.map((shape) => shape.layer)), [["back", undefined], ["back", undefined]]);
+  // Both fills drawn before any letter; each outline after its line's letters, as before.
+  const svg = render(result, null, createFrame(0, 0, 100, 100));
+  const fills = [...svg.matchAll(/fill="#ff0"/g)].map((m) => m.index);
+  const outlines = [...svg.matchAll(/stroke="#000"/g)].map((m) => m.index);
+  const glyphs = [...svg.matchAll(/<use /g)].map((m) => m.index);
+  assert.equal(fills.length, 2);
+  assert.ok(Math.max(...fills) < Math.min(...glyphs), "the fills first");
+  assert.ok(outlines.every((at) => at > Math.min(...glyphs)), "the outlines over the text");
+  // Behind its line's text, the default: the second line's fill after the first line's letters.
+  const plain = render(set(text, [{ start: 0, end: 11, modifiers: [use("highlight", { ...params, behind: "line" })] }], { width: 50 }), null, createFrame(0, 0, 100, 100));
+  const plainFills = [...plain.matchAll(/fill="#ff0"/g)].map((m) => m.index);
+  assert.ok(plainFills[1] > plain.indexOf("<use "));
+});
+
+test("Highlight's outline behind its line's text, or all the text, over the fill", () => {
+  const text = "aa bb cc dd";
+  const params = { shape: "both", padding: 1, color: "#ff0", outline: "#000", weight: 0.5 };
+  const layers = (more) => set(text, [{ start: 0, end: 11, modifiers: [use("highlight", { ...params, ...more })] }], { width: 50 }).lines[0].decorations.map((shape) => shape.layer);
+  assert.deepEqual(layers({}), ["under", undefined]);
+  assert.deepEqual(layers({ outlineBehind: "line" }), ["under", "under"]);
+  assert.deepEqual(layers({ behind: "all", outlineBehind: "all" }), ["back", "back"]);
+});
+
+test("A stroke behind the type: drawn before its line's glyphs, or before all of them; over its fill by default", () => {
+  const text = "aa bb cc dd";
+  const result = set(text, [], { width: 50 });
+  const svgWith = (strokeBehind) => render(result, null, createFrame(0, 0, 100, 100), "", {
+    paintOf: () => ({ fill: "#f00", stroke: "#00f", strokeWeight: 2, ...(strokeBehind ? { strokeBehind } : {}) }),
+  });
+  const uses = (svg) => [...svg.matchAll(/<use [^>]*>/g)].map((m) => m[0]);
+  const strokeOnly = (tag) => tag.includes(`fill="none"`) && tag.includes(`stroke="#00f"`);
+  const fillOnly = (tag) => tag.includes(`fill="#f00"`) && !tag.includes("stroke=");
+  const counts = result.lines.map((each) => each.items.filter((item) => item.kind === "glyph").length);
+  const total = counts[0] + counts[1];
+  assert.equal(counts.length, 2);
+  // Over: each glyph once, filled and stroked.
+  const over = uses(svgWith(null));
+  assert.equal(over.length, total);
+  assert.ok(over.every((tag) => tag.includes(`fill="#f00"`) && tag.includes(`stroke="#00f"`)));
+  // Behind its line's type: each line's four strokes, then its four fills.
+  const line = uses(svgWith("line"));
+  assert.deepEqual(line.map((tag) => (strokeOnly(tag) ? "s" : fillOnly(tag) ? "f" : "?")).join(""), counts.map((n) => "s".repeat(n) + "f".repeat(n)).join(""));
+  // Behind all the type: all eight strokes first.
+  const all = uses(svgWith("all"));
+  assert.deepEqual(all.map((tag) => (strokeOnly(tag) ? "s" : fillOnly(tag) ? "f" : "?")).join(""), "s".repeat(total) + "f".repeat(total));
+  // Without a stroke, nothing's drawn apart.
+  const none = render(result, null, createFrame(0, 0, 100, 100), "", { paintOf: () => ({ fill: "#f00", strokeBehind: "all" }) });
+  assert.equal(uses(none).length, total);
 });
 
 test("Keep together: a break inside costs its penalty", () => {
@@ -294,6 +350,53 @@ test("Wave: each letter up or down a sine of where it is across the column; draw
   // Drawn moved: 1 up from its baseline.
   const svg = render({ lines: [{ ...line, items: [{ ...letters[0], paint: { offsetX: 2, offsetY: 1 } }] }], items: [] }, null, createFrame(0, 0, 100, 100));
   assert.match(svg, new RegExp(`translate\\(2 ${line.baseline - 1}\\)`));
+});
+
+test("Wave: a Gaussian bell; normalized by a sine, each wave's and the span's; fitted, whole waves to a span's last letter", () => {
+  const text = "abcdefgh";
+  const base = { amplitude: 4, wavelength: 40, phase: 0, move: "letter" };
+  const wave = (params, ranges = [{ start: 0, end: 8 }]) => set(text, ranges.map((range) => ({ ...range, modifiers: [use("wave", {
+    ...base, ...params, ranges })] }))).lines[0].items.map((item) => item.paint?.offsetY ?? 0);
+  const at = (x, params, span) => waveAt(x, { ...base, ...params }, span);
+  // Bells: up from the baseline, its top at a wavelength's middle; letters' middles at 5, 15, ...
+  near(at(20, { curve: "bell" }), 4, "its top");
+  near(at(0, { curve: "bell", bellWidth: 17 }), 4 * Math.exp(-((0.5 / 0.17) ** 2) / 2), "its foot");
+  assert.ok(at(10, { curve: "bell" }) < at(15, { curve: "bell" }) && at(25, { curve: "bell" }) < at(15, { curve: "bell" }) + 4);
+  wave({ curve: "bell" }).forEach((y, k) => near(y, at(10 * k + 5, { curve: "bell" }), `bell, letter ${k}`));
+  // Not normalized, a span's ends are where the wave is across the column: 5 and 75 differ.
+  const loose = wave({ phase: 30 });
+  assert.ok(Math.abs(loose[0] - loose[7]) > 0.1);
+  // Normalized by a sine: each wave times a half sine over it, the whole times one over the
+  // span, from the first letter's middle (5) to the last's (75): both ends on the baseline.
+  for (const curve of ["sine", "bell"]) {
+    const normalized = wave({ curve, normalize: "sine", phase: 30 });
+    near(normalized[0], 0, `${curve} start`);
+    near(normalized[7], 0, `${curve} end`);
+    normalized.forEach((y, k) => {
+      const x = 10 * k + 5;
+      const u = (x / 40 + 30 / 360) % 1;
+      near(y, at(x, { curve, phase: 30 }) * Math.sin(Math.PI * u) * Math.sin((Math.PI * (x - 5)) / 70), `${curve} letter ${k}`);
+    });
+    assert.ok(normalized.some((y) => Math.abs(y) > 0.5), curve);
+  }
+  // Fitted: from the first letter's middle, two waves of 35 to the last's (70 apart);
+  // the ends at the same height, whatever the phase.
+  for (const phase of [0, 30, 90]) {
+    const fitted = wave({ fit: true, phase });
+    near(fitted[0], fitted[7], `fitted ${phase}`);
+    fitted.forEach((y, k) => near(y, at(10 * k, { wavelength: 35, phase }), `fitted ${phase} letter ${k}`));
+  }
+  // Each range its own span: abc (5 to 25) and fgh, normalized; d isn't in either.
+  const two = wave({ normalize: "sine" }, [{ start: 0, end: 3 }, { start: 5, end: 8 }]);
+  for (const k of [0, 2, 5, 7]) near(two[k], 0, `an end, ${k}`);
+  assert.ok(Math.abs(two[1]) > 0 && Math.abs(two[6]) > 0);
+  near(two[3], 0, "d, not in it");
+  // Leaning with it: its slope, the height's change over a little way, normalized too.
+  const leaning = set(text, [{ start: 0, end: 8, modifiers: [use("wave", { ...base, normalize: "sine", tilt: true, ranges: [{ start: 0, end: 8 }] })] }]).lines[0].items[3];
+  const h = 1e-4;
+  const span = { from: 5, to: 75 };
+  const slope = (at(35 + h, { normalize: "sine" }, span) - at(35 - h, { normalize: "sine" }, span)) / (2 * h);
+  assert.ok(Math.abs(leaning.paint.rotate - (Math.atan(slope) * 180) / Math.PI) < 1e-4);
 });
 
 test("A hyphen moves and turns with the letter before it (Wave, Tornado, Humane body)", () => {

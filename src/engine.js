@@ -111,6 +111,14 @@ const MIXED_SPACE = { min: 1 / 8, desired: 1 / 4, max: 1 / 2 };
 // span, firstLine more off the first line's left (it may be negative).
 export const DEFAULT_INDENTS = { left: 0, right: 0, firstLine: 0, lastLineRight: 0 };
 
+// Space Before and Space After, as InDesign's: style.spaceBefore and
+// spaceAfter, in points, 0 or more (default 0). Between two paragraphs, the
+// first's after and the second's before, both.
+function spaceBetween(before, after) {
+  const points = (value) => (Number.isFinite(value) ? Math.max(value, 0) : 0);
+  return points(before?.spaceAfter) + points(after?.spaceBefore);
+}
+
 // Optical Margin Alignment, as InDesign's Story panel sets it for a story:
 // style.opticalMargin, a size in points, 0 or none for off. A line's first
 // and last visible glyphs hang past its span's start and end, its span
@@ -605,16 +613,22 @@ export function compose(story, frame, options) {
 
     callEach(stack, "paragraphStart", (hook, params) => hook(paragraphCtx, params));
 
+    // Space Before and Space After (spaceBetween): between this paragraph
+    // and the one before, that one's after and this one's before, the
+    // first row down by both, on a row of its own; none before the story's
+    // first line, as InDesign has none at a frame's top.
+    const between = cursor.baseline === null ? 0 : spaceBetween(story.paragraphs[paragraphIndex - 1]?.style, paragraph.style);
+    const spaced = between > 0 ? { baseline: cursor.baseline + between, spans: null, spanIndex: 0, fixed: false } : cursor;
     // Modifiers may move the paragraph's first baseline, e.g. back onto the
     // previous paragraph's last line. On that line's row it starts in that
     // line's span, on any other row in its first.
     const firstHeight = items.length > 0 ? heightOf(items[0]) : endHeight;
-    const proposed = placeLine(paragraphFrame, cursor, firstHeight, style).baseline;
+    const proposed = placeLine(paragraphFrame, spaced, firstHeight, style).baseline;
     let moved = proposed;
     callEach(stack, "firstBaseline", (hook, params) => {
       moved = hook(moved, paragraphCtx, params) ?? moved;
     });
-    const start = moved === proposed ? cursor : {
+    const start = moved === proposed ? spaced : {
       baseline: moved, spans: null, spanIndex: lastSlot && moved === lastSlot.baseline ? lastSlot.spanIndex : 0, fixed: true,
     };
 

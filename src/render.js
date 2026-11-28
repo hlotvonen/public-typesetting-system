@@ -20,9 +20,12 @@ export function render(result, story, frame, overlayMarkup = "", { paintOf } = {
   // rule items as a bar from their bottom to their top above the baseline.
   // A placeLine hook's item.baselineShift moves it up (positive) or down,
   // without changing the line.
-  const drawItem = (item, lineBaseline, paint) => {
+  // part: "all" of it, its "stroke" alone, or its "fill" alone (a stroke
+  // behind the type, Paint's strokeBehind, drawn apart).
+  const drawItem = (item, lineBaseline, paint, part = "all") => {
     const baseline = lineBaseline - (item.baselineShift ?? 0);
     const turned = turnedAbout(paint, lineBaseline);
+    if (part === "stroke" && item.kind !== "glyph") return;
     if (item.kind === "box") {
       // An anchored object: its frame, crossed, as InDesign draws an empty graphic frame.
       const [x0, y0] = [item.x, baseline - item.ascent];
@@ -33,7 +36,7 @@ export function render(result, story, frame, overlayMarkup = "", { paintOf } = {
     }
     if (item.kind === "rule") {
       // A bar: Devanagari's headline across a gap the line stretched.
-      marks.push(`<rect x="${n(item.x)}" y="${n(baseline - item.top)}" width="${n(item.drawnWidth ?? item.width)}" height="${n(item.top - item.bottom)}"${turned ? ` transform="${turned}"` : ""}${svgPaint(paint, 1)}/>`);
+      marks.push(`<rect x="${n(item.x)}" y="${n(baseline - item.top)}" width="${n(item.drawnWidth ?? item.width)}" height="${n(item.top - item.bottom)}"${turned ? ` transform="${turned}"` : ""}${svgPaint(paint, 1, part)}/>`);
       return;
     }
     // Each set of axis values (a width-axis instance) gets its own paths.
@@ -48,7 +51,7 @@ export function render(result, story, frame, overlayMarkup = "", { paintOf } = {
     const y = baseline - (item.dy ?? 0) - offsetY;
     const rotated = rotate !== 0 ? ` rotate(${n4(-rotate)} ${n4(pivot)} 0)` : "";
     const skewed = skew !== 0 ? ` skewX(${n4(-skew)})` : "";
-    marks.push(`<use href="#${id}" transform="${turned ? `${turned} ` : ""}translate(${n(x)} ${n(y)})${rotated}${skewed} scale(${n4(scaleX)} ${n4(-scaleY)})"${svgPaint(paint, item.size / item.font.upem)}/>`);
+    marks.push(`<use href="#${id}" transform="${turned ? `${turned} ` : ""}translate(${n(x)} ${n(y)})${rotated}${skewed} scale(${n4(scaleX)} ${n4(-scaleY)})"${svgPaint(paint, item.size / item.font.upem, part)}/>`);
   };
   // A glyph's path, in defs once for each font, glyph and axis values.
   const glyphId = (item, path, instance) => {
@@ -72,18 +75,27 @@ export function render(result, story, frame, overlayMarkup = "", { paintOf } = {
       marks.push(`<use href="#${id}" transform="translate(${n(shape.x)} ${n(baseline - shape.y)}) scale(${n4(scale * (shape.scaleX ?? 1))} ${n4(-scale)})"${shapePaint(shape, scale)}/>`);
     }
   };
-  for (const line of lines) {
-    const paints = linePaints(line, paintOf);
+  // Shapes behind all the text first, so no line's covers another's, then
+  // strokes behind all the text (Paint's strokeBehind); then line by line,
+  // shapes under its text, strokes behind it, and the text.
+  const allPaints = lines.map((line) => linePaints(line, paintOf));
+  for (const line of lines) for (const shape of line.decorations ?? []) if (shape.layer === "back") drawShape(shape, line.baseline);
+  lines.forEach((line, j) => line.items.forEach((item, k) => {
+    if (strokeBehind(allPaints[j]?.[k]) === "all") drawItem(item, line.baseline, allPaints[j][k], "stroke");
+  }));
+  lines.forEach((line, j) => {
+    const paints = allPaints[j];
     const shapes = line.decorations ?? [];
     for (const shape of shapes) if (shape.layer === "under") drawShape(shape, line.baseline);
-    line.items.forEach((item, k) => drawItem(item, line.baseline, paints?.[k]));
-    for (const shape of shapes) if (shape.layer !== "under") drawShape(shape, line.baseline);
+    line.items.forEach((item, k) => { if (strokeBehind(paints?.[k]) === "line") drawItem(item, line.baseline, paints[k], "stroke"); });
+    line.items.forEach((item, k) => drawItem(item, line.baseline, paints?.[k], strokeBehind(paints?.[k]) ? "fill" : "all"));
+    for (const shape of shapes) if (shape.layer !== "under" && shape.layer !== "back") drawShape(shape, line.baseline);
     for (const mark of paints ? underlinesOf(line, paints).flatMap(underlineMarks) : []) {
       const alpha = mark.opacity < 1 ? ` opacity="${n(mark.opacity)}"` : "";
       if (mark.kind === "rect") marks.push(`<rect x="${n(mark.x)}" y="${n(mark.y)}" width="${n(mark.width)}" height="${n4(mark.height)}" fill="${mark.fill}"${alpha}/>`);
       else marks.push(`<path d="${mark.d}" fill="${mark.fill ?? "none"}"${mark.stroke ? ` stroke="${mark.stroke}" stroke-width="${n4(mark.strokeWidth)}"` : ""}${alpha}/>`);
     }
-  }
+  });
   for (const item of result.items) drawItem(item, item.baseline, null);
 
   const { width, height } = pageSize(result, frame);
@@ -101,6 +113,11 @@ export function render(result, story, frame, overlayMarkup = "", { paintOf } = {
 //   stroke           a CSS color around each glyph's outline, on its middle
 //   strokeWeight     points; default 1
 //   strokeTint       the stroke's, as tint
+//   strokeBehind     "line": the stroke behind its line's type, drawn before
+//                    any of the line's glyphs, so it only goes out from the
+//                    letters; "all": behind all the type, every line's
+//                    before any line's glyphs (and over shapes in layer
+//                    "back"); else over its fill, the default
 //   underline        true, or { offset, weight, color, tint, style, gap,
 //   strikethrough    skipInk }: offset points below the baseline to the
 //                    line's middle (above, for strikethrough), weight its
@@ -138,7 +155,9 @@ export function render(result, story, frame, overlayMarkup = "", { paintOf } = {
 //   stroke           a CSS color around it, on its middle
 //   strokeWidth      points; default 1
 //   opacity          0 to 1, of all of it; default 1
-//   layer            "under" the text, or "over" it (the default)
+//   layer            "under" the line's text, "back" behind all the text (all lines'
+//                    back shapes drawn first, so one never covers another line's
+//                    letters), or "over" it (the default)
 
 // A shape's fill, stroke and opacity as SVG attributes; unit as svgPaint's.
 function shapePaint(shape, unit = 1) {
@@ -233,12 +252,21 @@ function rgbOf(color) {
   return rgb ? rgb.slice(1, 4).map(Number) : null;
 }
 
+// Where a glyph's stroke is drawn (Paint's strokeBehind): "line", "all", or
+// null over its fill (or for no stroke).
+export function strokeBehind(paint) {
+  if (!paint?.stroke || paint.stroke === "none") return null;
+  return paint.strokeBehind === "line" || paint.strokeBehind === "all" ? paint.strokeBehind : null;
+}
+
 // The fill and stroke of a glyph or rule as SVG attributes; unit is points
-// per unit where it's drawn (font units, for a glyph), for the stroke's width.
-function svgPaint(paint, unit) {
+// per unit where it's drawn (font units, for a glyph), for the stroke's
+// width; part, "all", or its "stroke" or "fill" alone (drawItem's).
+function svgPaint(paint, unit, part = "all") {
   if (!paint) return "";
-  let out = "";
-  if (paint.fill !== undefined || paint.tint !== undefined) {
+  if (part === "fill") paint = { ...paint, stroke: undefined };
+  let out = part === "stroke" ? ` fill="none"` : "";
+  if (part !== "stroke" && (paint.fill !== undefined || paint.tint !== undefined)) {
     const { color, opacity } = tinted(paint.fill ?? "#000", paint.tint);
     out += ` fill="${color}"${opacity < 1 ? ` fill-opacity="${n(opacity)}"` : ""}`;
   }

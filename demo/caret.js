@@ -325,9 +325,12 @@ export function moveHorizontally(map, offset, direction, from = {}) {
   // Where text in one direction meets text in the other, two offsets are
   // in one place (junctionAt): at the edge of the item on the side it's
   // leaving, first to the edge of the other, there.
-  const here = stops.filter((stop) => stop.offset === offset && Math.abs(stop.x - x) <= EPSILON);
-  if (here.some((stop) => stop.side === direction)) {
-    const other = stops.find((stop) => Math.abs(stop.x - x) <= EPSILON && stop.offset !== offset && stop.side === -direction);
+  // Not to the other edge of the item it's at, one with no width (the
+  // space where a warichu's lines break): it would come back there.
+  const leaving = stops.filter((stop) => stop.offset === offset && Math.abs(stop.x - x) <= EPSILON && stop.side === direction);
+  if (leaving.length > 0) {
+    const other = stops.find((stop) => Math.abs(stop.x - x) <= EPSILON && stop.offset !== offset && stop.side === -direction
+      && !leaving.some((each) => each.item === stop.item));
     if (other) return { offset: other.offset, line: k, x: other.x };
   }
   const ahead = stops.filter((stop) => (direction > 0 ? stop.x > x + EPSILON : stop.x < x - EPSILON));
