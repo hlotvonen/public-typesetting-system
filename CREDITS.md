@@ -103,6 +103,7 @@ Note: Giliane Cachin's [Alternative Layout System](http://www.alternativelayouts
   - Source: Pierre-Simon Fournier, *Manuel typographique* (1764–66).
 - **Shift paragraph ends** moves the first characters and the last characters of a paragraph in opposite directions.
   - Source: an idea from Arja Karhumaa.
+  - Example: Arja Karhumaa first used this layout in *[Säihkyvät utopiat](https://kustantamo.sets.fi/kirja/saihkyvat-utopiat/?attribute_pa_format=nidottu)*, an essay mixtape by Aurora Ala-Hakula, Maaria Ylikangas and Arja Karhumaa (Kustantamo S&S, 2022).
 - **Monospace** puts each character in a cell of the same width.
   - Source: the CSS property `text-transform: full-width`. Heikki Lotvonen made a [demo of full-width letters](https://hlnet.neocities.org/full-width-letters).
 - **Kashida (Arabic)** lengthens the joins between Arabic letters before the word spaces stretch. The Lengthen option "Last line's last word" puts all the extra length of a paragraph's last line into one word. That word is the last word on the line that can take kashida.
