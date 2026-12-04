@@ -1,8 +1,9 @@
 import { RUN_LEADING, inRanges, leadingFor, restyle } from "./util.js";
 import { noise } from "./jitter.js";
 
-// Humane Type's Title (after Humane Type v1.5, an InDesign script, CC BY
-// 4.0): each letter a little off, as if set by hand: turned, skewed and
+// Humane Type's Title (after Humane Type v1.5, an InDesign script by
+// Beetroot design group, labs.beetrootdesign.com, CC BY 4.0): each letter
+// a little off, as if set by hand: turned, skewed and
 // raised or lowered, more tracking after it and a larger size, each by a
 // random amount. The amounts are as the script draws them, its rand(min,
 // max) a number from min up to max + 1 (so the size grows by up to a point

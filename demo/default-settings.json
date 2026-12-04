@@ -1,0 +1,1128 @@
+{
+  "text": "Customisable FOSS type engine\n\nPublic Typesetting System \nP.T.S. is a custom  (text engine / paragraph composer) for the web and Adobe InDesign. You can install it as a script for the web, or as a plugin for InDesign. \nPTS is on par with the best professional typesetting software, but also opens up a whole worldbhbhgvyg of possibilities for more unconventional typographic expression through style modifiers. Each modifier changes how PTS composes the paragraph's lines, e.g. how far spaces stretch, where lines break, and how the lines behave.\nModifiers make alignments possible that InDesign's own paragraph settings cannot produce. By default PTS comes with over 40 paragraph style modifiers. Here's a few:\nSemi-Justify\nSoft justify\nRag shaper (fuzzy-D, etc.)\nSwiss rag + custom rags\nAlternate justified + unjustified\nMesostic centering\nAutomatic (french) punctuation spacing\nCentering based on a word space:\nIt also comes with all the basic features, like optical margin alignment, text wrap, indentation settings, hyphenation (+settings), tabs, bullets —and it has support for multiple scripts (arabic with proper shaping and kashidas, korean with proper line breaking, japanese with proper spacing). It also has modifiers for character styles! Which bring another bag of interesting possibilities, like tornado!\nAnd it just works.... hehehe. And you can also write your own modifiers! It's also fairly fast: setting Moby Dick with \u2028(SOFT JUSTIFY + PAGED.JS) takes around 7 seconds... ",
+  "controls": {
+    "opticalMarginSize": 0
+  },
+  "paragraphStyles": [
+    {
+      "id": "ps0",
+      "name": "otsikko",
+      "controls": {
+        "bundledFont": "file:BauhausStd-Light.otf",
+        "fontSize": 16,
+        "leading": 20,
+        "hyphenate": false,
+        "hyphenCapitalized": true
+      },
+      "stack": []
+    },
+    {
+      "id": "ps1",
+      "name": "leipis",
+      "controls": {
+        "fontSize": 11
+      },
+      "stack": [
+        {
+          "id": "soft-justify",
+          "enabled": true,
+          "params": {
+            "zone": 5.9
+          }
+        },
+        {
+          "id": "korean-breaks",
+          "enabled": true
+        },
+        {
+          "id": "french-spacing",
+          "enabled": true
+        },
+        {
+          "id": "spacing-patterns",
+          "enabled": true,
+          "params": {
+            "math": "thin",
+            "pattern": "(?<=\\d)\\s*(?=x\\d)|(?<=\\dx)\\s*(?=\\d)",
+            "hair": 0.25
+          }
+        },
+        {
+          "id": "narrow-parentheses",
+          "enabled": true,
+          "params": {
+            "width": 71
+          }
+        }
+      ]
+    },
+    {
+      "id": "ps2",
+      "name": "LEIPIS-SIS",
+      "controls": {
+        "bundledFont": "file:FolioStd-Medium.otf",
+        "fontSize": 11,
+        "leading": 20,
+        "keepWithNext": 0,
+        "keepStart": 0,
+        "keepEnd": 0
+      },
+      "stack": [
+        {
+          "id": "short-last-line-to-end",
+          "enabled": true
+        },
+        {
+          "id": "bind-short-words",
+          "enabled": true,
+          "params": {
+            "maxLetters": 3
+          }
+        },
+        {
+          "id": "avoid-runts",
+          "enabled": true,
+          "params": {
+            "squeezeWords": 20,
+            "squeezeLetters": 3
+          }
+        },
+        {
+          "id": "korean-breaks",
+          "enabled": true
+        },
+        {
+          "id": "french-spacing",
+          "enabled": true
+        },
+        {
+          "id": "narrow-parentheses",
+          "enabled": true,
+          "params": {
+            "width": 71
+          }
+        }
+      ]
+    },
+    {
+      "id": "ps3",
+      "name": "list",
+      "controls": {
+        "bundledFont": "file:AmericanTypewriterStd-Cond.otf",
+        "fontSize": 16,
+        "leading": 20,
+        "keepWithNext": 98,
+        "keepStart": 100,
+        "keepEnd": 125,
+        "hyphenate": false,
+        "hyphenCapitalized": true,
+        "listType": "bullet"
+      },
+      "stack": [
+        {
+          "id": "french-spacing",
+          "enabled": true
+        },
+        {
+          "id": "spacing-patterns",
+          "enabled": true,
+          "params": {
+            "math": "thin",
+            "pattern": "(?<=\\d)\\s*(?=x\\d)|(?<=\\dx)\\s*(?=\\d)",
+            "hair": 0.25
+          }
+        }
+      ]
+    },
+    {
+      "id": "ps4",
+      "name": "space centered",
+      "controls": {
+        "bundledFont": "file:FolioStd-Medium.otf",
+        "fontSize": 11,
+        "keepWithNext": 98,
+        "keepStart": 100,
+        "keepEnd": 125
+      },
+      "stack": [
+        {
+          "id": "center-on-word-space",
+          "enabled": true,
+          "params": {
+            "position": 74
+          }
+        },
+        {
+          "id": "korean-breaks",
+          "enabled": true
+        },
+        {
+          "id": "french-spacing",
+          "enabled": true
+        },
+        {
+          "id": "spacing-patterns",
+          "enabled": true,
+          "params": {
+            "math": "thin",
+            "pattern": "(?<=\\d)\\s*(?=x\\d)|(?<=\\dx)\\s*(?=\\d)",
+            "hair": 0.25
+          }
+        },
+        {
+          "id": "narrow-parentheses",
+          "enabled": true,
+          "params": {
+            "width": 71
+          }
+        }
+      ]
+    }
+  ],
+  "paragraphStyle": "ps1",
+  "paragraphStyleIds": [
+    "ps0",
+    "ps0",
+    "ps0",
+    "ps2",
+    "ps2",
+    "ps1",
+    "ps3",
+    "ps3",
+    "ps3",
+    "ps3",
+    "ps3",
+    "ps3",
+    "ps3",
+    "ps3",
+    "ps4",
+    "ps1"
+  ],
+  "overlays": [
+    "meta",
+    "tabs"
+  ],
+  "formatting": [
+    {
+      "start": 0,
+      "end": 30,
+      "styles": [
+        "cs1"
+      ],
+      "paint": {
+        "fill": "#ff0000",
+        "stroke": "#ffff00",
+        "strokeWeight": 1,
+        "strokeJoin": "round",
+        "strokeBehind": "line"
+      }
+    },
+    {
+      "start": 31,
+      "end": 32,
+      "styles": [
+        "cs3",
+        "cs4"
+      ],
+      "layout": {
+        "weight": 926,
+        "fontSize": 50,
+        "tracking": -80
+      },
+      "paint": {
+        "fill": "#000000",
+        "stroke": "#ffff00",
+        "strokeWeight": 1,
+        "strokeBehind": "line"
+      },
+      "modifiers": [
+        {
+          "id": "sperrsatz",
+          "params": {
+            "spacing": 0,
+            "spaces": true
+          }
+        },
+        {
+          "id": "monospace",
+          "params": {
+            "cell": "custom",
+            "width": 48,
+            "scale": "all"
+          }
+        }
+      ]
+    },
+    {
+      "start": 32,
+      "end": 38,
+      "styles": [
+        "cs3",
+        "cs4"
+      ],
+      "layout": {
+        "weight": 926,
+        "tracking": 50
+      },
+      "paint": {
+        "fill": "#000000",
+        "stroke": "#ffff00",
+        "strokeWeight": 1,
+        "strokeBehind": "line"
+      },
+      "modifiers": [
+        {
+          "id": "sperrsatz",
+          "params": {
+            "spacing": 0,
+            "spaces": true
+          }
+        },
+        {
+          "id": "monospace",
+          "params": {
+            "cell": "custom",
+            "width": 48,
+            "scale": "all"
+          }
+        }
+      ]
+    },
+    {
+      "start": 38,
+      "end": 39,
+      "styles": [
+        "cs3",
+        "cs4"
+      ],
+      "layout": {
+        "weight": 926,
+        "fontSize": 50,
+        "tracking": -50
+      },
+      "paint": {
+        "fill": "#000000",
+        "stroke": "#ffff00",
+        "strokeWeight": 1,
+        "strokeBehind": "line"
+      },
+      "modifiers": [
+        {
+          "id": "sperrsatz",
+          "params": {
+            "spacing": 0,
+            "spaces": true
+          }
+        },
+        {
+          "id": "monospace",
+          "params": {
+            "cell": "custom",
+            "width": 48,
+            "scale": "all"
+          }
+        }
+      ]
+    },
+    {
+      "start": 39,
+      "end": 50,
+      "styles": [
+        "cs3",
+        "cs4"
+      ],
+      "layout": {
+        "weight": 926,
+        "tracking": 50
+      },
+      "paint": {
+        "fill": "#000000",
+        "stroke": "#ffff00",
+        "strokeWeight": 1,
+        "strokeBehind": "line"
+      },
+      "modifiers": [
+        {
+          "id": "sperrsatz",
+          "params": {
+            "spacing": 0,
+            "spaces": true
+          }
+        },
+        {
+          "id": "monospace",
+          "params": {
+            "cell": "custom",
+            "width": 48,
+            "scale": "all"
+          }
+        }
+      ]
+    },
+    {
+      "start": 50,
+      "end": 51,
+      "styles": [
+        "cs3",
+        "cs4"
+      ],
+      "layout": {
+        "weight": 926,
+        "fontSize": 50,
+        "tracking": 20
+      },
+      "paint": {
+        "fill": "#000000",
+        "stroke": "#ffff00",
+        "strokeWeight": 1,
+        "strokeBehind": "line"
+      },
+      "modifiers": [
+        {
+          "id": "sperrsatz",
+          "params": {
+            "spacing": 0,
+            "spaces": true
+          }
+        },
+        {
+          "id": "monospace",
+          "params": {
+            "cell": "custom",
+            "width": 48,
+            "scale": "all"
+          }
+        }
+      ]
+    },
+    {
+      "start": 51,
+      "end": 57,
+      "styles": [
+        "cs3",
+        "cs4"
+      ],
+      "layout": {
+        "weight": 926,
+        "tracking": 50
+      },
+      "paint": {
+        "fill": "#000000",
+        "stroke": "#ffff00",
+        "strokeWeight": 1,
+        "strokeBehind": "line"
+      },
+      "modifiers": [
+        {
+          "id": "sperrsatz",
+          "params": {
+            "spacing": 0,
+            "spaces": true
+          }
+        },
+        {
+          "id": "monospace",
+          "params": {
+            "cell": "custom",
+            "width": 48,
+            "scale": "all"
+          }
+        }
+      ]
+    },
+    {
+      "start": 57,
+      "end": 58,
+      "modifiers": [
+        {
+          "id": "ruby",
+          "params": {
+            "text": "customisable foss type engine",
+            "size": 29,
+            "gap": -12,
+            "spread": "1-1-1",
+            "tracking": -130,
+            "style": "cs1"
+          }
+        }
+      ]
+    },
+    {
+      "start": 58,
+      "end": 78,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "modifiers": [
+        {
+          "id": "highlight",
+          "params": {
+            "shape": "both",
+            "color": "#dbfaf1",
+            "outline": "#f9ffff",
+            "weight": 0,
+            "padding": 5.9,
+            "paddingY": 4.7,
+            "radius": 12,
+            "behind": "all",
+            "outlineBehind": "all",
+            "breaks": "close"
+          }
+        },
+        {
+          "id": "flow-type",
+          "params": {
+            "trackingTo": 82,
+            "scaleXFrom": 164,
+            "scaleXTo": 99,
+            "scaleYFrom": 129
+          }
+        }
+      ]
+    },
+    {
+      "start": 78,
+      "end": 79,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "modifiers": [
+        {
+          "id": "highlight",
+          "params": {
+            "shape": "both",
+            "color": "#dbfaf1",
+            "outline": "#f9ffff",
+            "weight": 0,
+            "padding": 5.9,
+            "paddingY": 4.7,
+            "radius": 12,
+            "behind": "all",
+            "outlineBehind": "all",
+            "breaks": "close"
+          }
+        },
+        {
+          "id": "flow-type",
+          "params": {
+            "trackingTo": 82,
+            "scaleXFrom": 164,
+            "scaleXTo": 99,
+            "scaleYFrom": 129
+          }
+        },
+        {
+          "id": "warichu",
+          "params": {
+            "size": 80,
+            "gap": -0.3,
+            "brackets": false
+          }
+        }
+      ]
+    },
+    {
+      "start": 79,
+      "end": 111,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "modifiers": [
+        {
+          "id": "highlight",
+          "params": {
+            "shape": "both",
+            "color": "#dbfaf1",
+            "outline": "#f9ffff",
+            "weight": 0,
+            "padding": 5.9,
+            "paddingY": 4.7,
+            "radius": 12,
+            "behind": "all",
+            "outlineBehind": "all",
+            "breaks": "close"
+          }
+        },
+        {
+          "id": "flow-type",
+          "params": {
+            "trackingTo": 82,
+            "scaleXFrom": 164,
+            "scaleXTo": 99,
+            "scaleYFrom": 129
+          }
+        },
+        {
+          "id": "warichu",
+          "params": {
+            "size": 80,
+            "gap": -0.3,
+            "align": "full",
+            "minBefore": 3,
+            "minAfter": 6,
+            "paddingStart": 5.1,
+            "paddingEnd": 5.1,
+            "brackets": false
+          }
+        }
+      ]
+    },
+    {
+      "start": 111,
+      "end": 112,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "modifiers": [
+        {
+          "id": "highlight",
+          "params": {
+            "shape": "both",
+            "color": "#dbfaf1",
+            "outline": "#f9ffff",
+            "weight": 0,
+            "padding": 5.9,
+            "paddingY": 4.7,
+            "radius": 12,
+            "behind": "all",
+            "outlineBehind": "all",
+            "breaks": "close"
+          }
+        },
+        {
+          "id": "flow-type",
+          "params": {
+            "trackingTo": 82,
+            "scaleXFrom": 164,
+            "scaleXTo": 99,
+            "scaleYFrom": 129
+          }
+        },
+        {
+          "id": "warichu",
+          "params": {
+            "size": 80,
+            "gap": -0.3,
+            "brackets": false
+          }
+        }
+      ]
+    },
+    {
+      "start": 112,
+      "end": 113,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "modifiers": [
+        {
+          "id": "highlight",
+          "params": {
+            "shape": "both",
+            "color": "#dbfaf1",
+            "outline": "#f9ffff",
+            "weight": 0,
+            "padding": 5.9,
+            "paddingY": 4.7,
+            "radius": 12,
+            "behind": "all",
+            "outlineBehind": "all",
+            "breaks": "close"
+          }
+        },
+        {
+          "id": "flow-type",
+          "params": {
+            "trackingTo": 82,
+            "scaleXFrom": 164,
+            "scaleXTo": 99,
+            "scaleYFrom": 129
+          }
+        }
+      ]
+    },
+    {
+      "start": 113,
+      "end": 125,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "modifiers": [
+        {
+          "id": "highlight",
+          "params": {
+            "shape": "both",
+            "color": "#dbfaf1",
+            "outline": "#f9ffff",
+            "weight": 0,
+            "padding": 5.9,
+            "paddingY": 4.7,
+            "radius": 12,
+            "behind": "all",
+            "outlineBehind": "line",
+            "breaks": "close"
+          }
+        },
+        {
+          "id": "flow-type",
+          "params": {
+            "trackingTo": 82,
+            "scaleXFrom": 164,
+            "scaleXTo": 99,
+            "scaleYFrom": 129
+          }
+        }
+      ]
+    },
+    {
+      "start": 125,
+      "end": 128,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "paint": {
+        "skew": 10
+      },
+      "modifiers": [
+        {
+          "id": "highlight",
+          "params": {
+            "shape": "both",
+            "color": "#dbfaf1",
+            "outline": "#f9ffff",
+            "weight": 0,
+            "padding": 5.9,
+            "paddingY": 4.7,
+            "radius": 12,
+            "behind": "all",
+            "outlineBehind": "line",
+            "breaks": "close"
+          }
+        },
+        {
+          "id": "flow-type",
+          "params": {
+            "trackingTo": 82,
+            "scaleXFrom": 164,
+            "scaleXTo": 99,
+            "scaleYFrom": 129
+          }
+        }
+      ]
+    },
+    {
+      "start": 128,
+      "end": 218,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "modifiers": [
+        {
+          "id": "highlight",
+          "params": {
+            "shape": "both",
+            "color": "#dbfaf1",
+            "outline": "#f9ffff",
+            "weight": 0,
+            "padding": 5.9,
+            "paddingY": 4.7,
+            "radius": 12,
+            "behind": "all",
+            "outlineBehind": "line",
+            "breaks": "close"
+          }
+        },
+        {
+          "id": "flow-type",
+          "params": {
+            "trackingTo": 82,
+            "scaleXFrom": 164,
+            "scaleXTo": 99,
+            "scaleYFrom": 129
+          }
+        }
+      ]
+    },
+    {
+      "start": 218,
+      "end": 219,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "modifiers": [
+        {
+          "id": "highlight",
+          "params": {
+            "shape": "both",
+            "color": "#dbfaf1",
+            "outline": "#f9ffff",
+            "padding": 5.9,
+            "paddingY": 4.7,
+            "radius": 12,
+            "behind": "all",
+            "outlineBehind": "line",
+            "breaks": "close"
+          }
+        },
+        {
+          "id": "flow-type",
+          "params": {
+            "trackingTo": 82,
+            "scaleXFrom": 164,
+            "scaleXTo": 99,
+            "scaleYFrom": 129
+          }
+        }
+      ]
+    },
+    {
+      "start": 219,
+      "end": 400,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "modifiers": [
+        {
+          "id": "humane-body",
+          "params": {
+            "droop": 24.8,
+            "shift": 13.1,
+            "drift": 0,
+            "seed": 637
+          }
+        }
+      ]
+    },
+    {
+      "start": 400,
+      "end": 409,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "paint": {
+        "skew": 10
+      },
+      "modifiers": [
+        {
+          "id": "humane-body",
+          "params": {
+            "droop": 24.8,
+            "shift": 13.1,
+            "drift": 0,
+            "seed": 637
+          }
+        }
+      ]
+    },
+    {
+      "start": 409,
+      "end": 546,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "modifiers": [
+        {
+          "id": "humane-body",
+          "params": {
+            "droop": 24.8,
+            "shift": 13.1,
+            "drift": 0,
+            "seed": 637
+          }
+        }
+      ]
+    },
+    {
+      "start": 546,
+      "end": 547,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "modifiers": [
+        {
+          "id": "humane-body",
+          "params": {
+            "droop": 6.7,
+            "shift": 0,
+            "drift": 1
+          }
+        }
+      ]
+    },
+    {
+      "start": 547,
+      "end": 712,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "modifiers": [
+        {
+          "id": "highlight",
+          "params": {
+            "shape": "both",
+            "color": "#dbfaf1",
+            "outline": "#f9ffff",
+            "weight": 0,
+            "padding": 5.9,
+            "paddingY": 4.7,
+            "radius": 12,
+            "behind": "all",
+            "outlineBehind": "all",
+            "breaks": "close"
+          }
+        },
+        {
+          "id": "flow-type",
+          "params": {
+            "trackingTo": 82,
+            "scaleXFrom": 164,
+            "scaleXTo": 99,
+            "scaleYFrom": 129
+          }
+        },
+        {
+          "id": "humane-body",
+          "params": {
+            "droop": 5.4,
+            "shift": 1.9,
+            "drift": 0.8,
+            "seed": 673
+          }
+        }
+      ]
+    },
+    {
+      "start": 1311,
+      "end": 1318,
+      "layout": {
+        "tracking": 200
+      },
+      "modifiers": [
+        {
+          "id": "tornado",
+          "params": {
+            "radius": 0.6,
+            "wavelength": 2,
+            "phase": 81
+          }
+        }
+      ]
+    },
+    {
+      "start": 1320,
+      "end": 1328,
+      "styles": [
+        "cs2",
+        "cs3"
+      ]
+    },
+    {
+      "start": 1328,
+      "end": 1349,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "modifiers": [
+        {
+          "id": "wave",
+          "params": {
+            "amplitude": 7.4,
+            "wavelength": 159.5,
+            "bellWidth": 36,
+            "normalize": "sine"
+          }
+        }
+      ]
+    },
+    {
+      "start": 1349,
+      "end": 1440,
+      "styles": [
+        "cs2",
+        "cs3"
+      ]
+    },
+    {
+      "start": 1440,
+      "end": 1441,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "modifiers": [
+        {
+          "id": "warichu",
+          "params": {
+            "size": 92,
+            "gap": -2.5,
+            "paddingStart": 3.2,
+            "paddingEnd": 2.4
+          }
+        }
+      ]
+    },
+    {
+      "start": 1441,
+      "end": 1464,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "layout": {
+        "smallCaps": "all"
+      },
+      "paint": {
+        "stroke": "#000000",
+        "strokeWeight": 0.1
+      },
+      "modifiers": [
+        {
+          "id": "warichu",
+          "params": {
+            "size": 92,
+            "gap": -2.5,
+            "paddingStart": 3.2,
+            "paddingEnd": 2.4
+          }
+        }
+      ]
+    },
+    {
+      "start": 1464,
+      "end": 1465,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "layout": {
+        "smallCaps": "all"
+      },
+      "modifiers": [
+        {
+          "id": "warichu",
+          "params": {
+            "size": 92,
+            "gap": -2.5,
+            "paddingStart": 3.2,
+            "paddingEnd": 2.4
+          }
+        }
+      ]
+    },
+    {
+      "start": 1465,
+      "end": 1466,
+      "styles": [
+        "cs2",
+        "cs3"
+      ],
+      "layout": {
+        "smallCaps": "all"
+      },
+      "modifiers": [
+        {
+          "id": "warichu",
+          "params": {
+            "size": 100,
+            "gap": -1.4
+          }
+        }
+      ]
+    },
+    {
+      "start": 1466,
+      "end": 1492,
+      "styles": [
+        "cs2",
+        "cs3"
+      ]
+    }
+  ],
+  "namedStyles": [
+    {
+      "id": "cs1",
+      "name": "smallcaps",
+      "layout": {
+        "smallCaps": "all",
+        "tracking": 100,
+        "weight": 900
+      },
+      "paint": {
+        "fill": "#ff0000"
+      },
+      "modifiers": [
+        {
+          "id": "monospace",
+          "params": {
+            "cell": "half",
+            "width": 51,
+            "align": "start",
+            "scale": "all"
+          }
+        }
+      ]
+    },
+    {
+      "id": "cs3",
+      "name": "monospace",
+      "modifiers": [
+        {
+          "id": "monospace",
+          "params": {
+            "cell": "custom",
+            "width": 48
+          }
+        }
+      ]
+    },
+    {
+      "id": "cs2",
+      "name": "Droop",
+      "modifiers": [
+        {
+          "id": "humane-body",
+          "params": {
+            "droop": 17.3,
+            "shift": 4,
+            "drift": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "cs4",
+      "name": "color",
+      "layout": {
+        "font": "file:FolioStd-Light.otf"
+      },
+      "paint": {
+        "underlineStyle": "double",
+        "fill": "#ff2600"
+      },
+      "modifiers": [
+        {
+          "id": "sperrsatz",
+          "params": {
+            "spacing": 207,
+            "spaces": true
+          }
+        }
+      ]
+    }
+  ]
+}

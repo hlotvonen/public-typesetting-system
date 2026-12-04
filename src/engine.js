@@ -1291,7 +1291,67 @@ export function compose(story, frame, options) {
   });
 
   cache.done();
+  keepTogether(lines, story, frame);
   return { lines, items: [] };
+}
+
+// Keep options, as InDesign's: style.keepWithNext, a number of lines (0 or
+// none, off), the paragraph's last line kept in the frame only with that
+// many of the next paragraph's first (all of them, if it has fewer); and
+// style.keepLines, "all", the paragraph's lines all in one frame, or
+// { start, end }, at least start of its first lines together and end of
+// its last (none, off). Where the frame ends inside a paragraph, or
+// between two kept together, the lines that would break them go on past
+// it, with the rest, as if to a next frame: the first of them moved down
+// to just below the frame, all after it as far, and all overset. If
+// keeping them would move every line, they break where they fall.
+function keepTogether(lines, story, frame) {
+  const fallen = lines.findIndex((line) => line.meta.overset);
+  if (fallen <= 0) return;
+  const count = (value) => (Number.isFinite(value) && value >= 1 ? Math.floor(value) : 0);
+  const keepsOf = (paragraph) => {
+    const style = story.paragraphs[paragraph]?.style ?? {};
+    const keep = style.keepLines;
+    return {
+      withNext: count(style.keepWithNext),
+      all: keep === "all",
+      start: keep && typeof keep === "object" ? count(keep.start) : 0,
+      end: keep && typeof keep === "object" ? count(keep.end) : 0,
+    };
+  };
+  // A paragraph's first and last line's indexes.
+  const extent = (paragraph) => {
+    const first = lines.findIndex((line) => line.paragraph === paragraph);
+    let last = first;
+    while (lines[last + 1]?.paragraph === paragraph) last++;
+    return { first, last };
+  };
+  let k = fallen; // the first line past the frame
+  for (let guard = 0; k > 0 && guard < lines.length * 4; guard++) {
+    const paragraph = lines[k].paragraph;
+    const { first, last } = extent(paragraph);
+    const keeps = keepsOf(paragraph);
+    if (k > first) {
+      // Broken inside its paragraph: too few lines before or after, or
+      // fewer before than the paragraph before is kept with?
+      const before = first > 0 ? keepsOf(lines[first - 1].paragraph).withNext : 0;
+      if (keeps.all || k - first < keeps.start || k - first < Math.min(before, last - first + 1)) k = first;
+      else if (last - k + 1 < keeps.end) k = Math.max(first, last - keeps.end + 1);
+      else break;
+      continue;
+    }
+    // Between paragraphs: the one before kept with this one's first lines,
+    // which all go on past the frame.
+    if (lines[k - 1] && keepsOf(lines[k - 1].paragraph).withNext > 0) k--;
+    else break;
+  }
+  if (k <= 0 || k >= fallen) return;
+  const bottom = frame.y + frame.height;
+  const delta = bottom - (lines[k].baseline - lines[k].ascent);
+  for (let j = k; j < lines.length; j++) {
+    lines[j].baseline += delta;
+    lines[j].meta = { ...lines[j].meta, overset: true };
+  }
 }
 
 // A cache kept in `store` (options.cache) between composes: remember(key,

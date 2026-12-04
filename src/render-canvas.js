@@ -3,7 +3,7 @@
 // filled from a Path2D made once per font, glyph and set of axis values.
 // One point is `scale` canvas pixels. Never calls the engine.
 
-import { underlinesOf, underlineMarks, boldened, glyphTransform, linePaints, pageSize, strokeBehind, tinted, variationIds } from "./render.js";
+import { underlinesOf, underlineMarks, boldened, glyphTransform, linePaints, pageSize, STROKE_JOINS, strokeBehind, tinted, variationIds } from "./render.js";
 
 const paths = new WeakMap(); // font → Map(glyph and axis values → Path2D or null)
 
@@ -115,7 +115,9 @@ export function drawCanvas(canvas, result, frame, scale, { paintOf } = {}) {
     if (paint?.stroke && paint.stroke !== "none" && part !== "fill") {
       ctx.strokeStyle = use(paint.stroke, paint.strokeTint);
       ctx.lineWidth = (paint.strokeWeight ?? 1) / scaleY;
+      ctx.lineJoin = STROKE_JOINS.includes(paint.strokeJoin) ? paint.strokeJoin : "miter";
       ctx.stroke(path);
+      ctx.lineJoin = "miter";
     }
     ctx.globalAlpha = 1;
   };

@@ -25,12 +25,16 @@
 //             and the text set again once it is: a run's in the paragraph's
 //             font till then, nothing till a style's is. A style's font that
 //             isn't loaded and can't be (a font file of the user's not chosen
-//             again since the page opened) is EB Garamond.
+//             again since the page opened) is EB Garamond. frame
+//             { x, y, width, height, autoHeight, side, wraps }: with
+//             autoHeight, height is ignored and the frame is as tall as the
+//             text.
 //   svg       {}: answered with svg { markup }, the page last drawn as SVG
 // Messages out: ready {} once loaded (messages sent before then may be lost),
-// frame { size, overlays, caret, times } after drawing on the canvas, page
-// { markup, caret, times } without one, error { message }; caret is
-// caret.js's map of the lines, for selecting text on the page.
+// frame { size, frameHeight, overlays, caret, times } after drawing on the
+// canvas, page { markup, frameHeight, caret, times } without one, error
+// { message }; caret is caret.js's map of the lines, for selecting text on
+// the page; frameHeight, the frame's as drawn (the text's, with autoHeight).
 
 import * as hb from "https://cdn.jsdelivr.net/npm/harfbuzzjs@1.6.3/dist/index.mjs";
 import bidiFactory from "https://cdn.jsdelivr.net/npm/bidi-js@1.0.3/dist/bidi.mjs";
@@ -60,6 +64,9 @@ const FALLBACKS = ["fonts/EBGaramond.ttf", "fonts/NotoNaskhArabic-wght.ttf", "fo
   "fonts/NotoSerifDevanagari-wdth-wght.ttf", "fonts/NotoSerifBengali-wdth-wght.ttf", "fonts/NotoSerifGurmukhi-wght.ttf"];
 // CSS pixels a point.
 const PX = 96 / 72;
+// A frame with auto height is set in one this tall (points), and nothing
+// in it is overset.
+const AUTO_HEIGHT = 1e6;
 
 const registry = Object.fromEntries([...modifiers, ...characterModifiers].map((modifier) => [modifier.id, modifier]));
 // Shaping and break candidates kept between composes (compose's options.cache).
@@ -159,28 +166,33 @@ function composeAndDraw({ paragraphs, styles, frame: frameOptions, overlays: sho
   if (paragraphStyles.some((style) => !style.font)) return; // EB Garamond, wanted, still loading
   const story = { paragraphs: paragraphs.map(({ text, style, objects, runs }) => ({ text, style: paragraphStyles[style] ?? paragraphStyles[0], objects, runs })) };
   const paintOf = paintsOf(paragraphs);
-  const { x, y, width, height, ...wrap } = frameOptions;
-  const frame = createFrame(x, y, width, height, wrap);
+  const { x, y, width, height, autoHeight, ...wrap } = frameOptions;
+  // Auto height: set in a frame too tall for any text to be overset, then
+  // drawn as tall as the text, from its top to its last line's bottom.
+  const composed = createFrame(x, y, width, autoHeight ? AUTO_HEIGHT : height, wrap);
   const t0 = performance.now();
   let result;
   try {
-    result = compose(story, frame, { shape, hyphenate, bidi, lineBreaks, modifiers: registry, cache });
+    result = compose(story, composed, { shape, hyphenate, bidi, lineBreaks, modifiers: registry, cache });
   } catch (error) {
     postMessage({ type: "error", message: error.message });
     console.error(error);
     return;
   }
+  const frame = autoHeight
+    ? { ...composed, height: Math.max(result.lines.reduce((bottom, line) => Math.max(bottom, line.baseline + line.descent), y) - y, 1) }
+    : composed;
   const t1 = performance.now();
   const overlayMarkup = overlays(result, story, frame, new Set(shown));
   last = { result, story, frame, overlays: overlayMarkup, paintOf };
   if (canvas) {
     const size = drawCanvas(canvas, result, frame, PX * pixelRatio, { paintOf });
     const t2 = performance.now();
-    postMessage({ type: "frame", size, overlays: overlayMarkup, caret: caretMap(result, story), times: { compose: t1 - t0, draw: t2 - t1 } });
+    postMessage({ type: "frame", size, frameHeight: frame.height, overlays: overlayMarkup, caret: caretMap(result, story), times: { compose: t1 - t0, draw: t2 - t1 } });
   } else {
     const markup = render(result, story, frame, overlayMarkup, { paintOf });
     const t2 = performance.now();
-    postMessage({ type: "page", markup, caret: caretMap(result, story), times: { compose: t1 - t0, draw: t2 - t1 } });
+    postMessage({ type: "page", markup, frameHeight: frame.height, caret: caretMap(result, story), times: { compose: t1 - t0, draw: t2 - t1 } });
   }
 }
 

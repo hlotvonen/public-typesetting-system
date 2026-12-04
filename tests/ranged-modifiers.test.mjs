@@ -185,6 +185,12 @@ test("A stroke behind the type: drawn before its line's glyphs, or before all of
   // Behind all the type: all eight strokes first.
   const all = uses(svgWith("all"));
   assert.deepEqual(all.map((tag) => (strokeOnly(tag) ? "s" : fillOnly(tag) ? "f" : "?")).join(""), "s".repeat(total) + "f".repeat(total));
+  // Round or bevelled corners; sharp (no attribute) by default, or for anything else.
+  const joined = (strokeJoin) => uses(render(result, null, createFrame(0, 0, 100, 100), "", { paintOf: () => ({ stroke: "#00f", strokeJoin }) }))[0];
+  assert.match(joined("round"), /stroke-linejoin="round"/);
+  assert.match(joined("bevel"), /stroke-linejoin="bevel"/);
+  assert.doesNotMatch(joined(undefined), /stroke-linejoin/);
+  assert.doesNotMatch(joined("arcs"), /stroke-linejoin/);
   // Without a stroke, nothing's drawn apart.
   const none = render(result, null, createFrame(0, 0, 100, 100), "", { paintOf: () => ({ fill: "#f00", strokeBehind: "all" }) });
   assert.equal(uses(none).length, total);

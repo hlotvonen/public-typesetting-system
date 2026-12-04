@@ -2,7 +2,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { engineStyleOf, followParagraphs, newParagraphStyle, paragraphsIn } from "../demo/paragraph-styles.js";
+import {
+  basedOnChoices, controlsOf, depthOf, engineStyleOf, followParagraphs, newParagraphStyle, ownControls, paragraphsIn, stackOf, withoutParagraphStyle,
+} from "../demo/paragraph-styles.js";
 
 test("paragraph styles follow edits: a split keeps the style in both halves, a join the first's", () => {
   const old = "Title\nBody one\nBody two";
@@ -30,15 +32,45 @@ test("the paragraphs a selection is in", () => {
   assert.deepEqual(paragraphsIn(text, 2, 2), { first: 0, last: 0 });
 });
 
-test("a new paragraph style has an id and name not taken, and its own copy of the settings", () => {
-  const stack = [{ id: "semi-justify", enabled: true, params: { a: 1 } }];
+test("a new paragraph style is based on the one given: an id and name not taken, nothing of its own", () => {
   const styles = [{ id: "ps0", name: "Basic Paragraph" }, { id: "ps1", name: "Paragraph Style 1" }];
-  const style = newParagraphStyle(styles, { fontSize: 12 }, stack);
-  assert.equal(style.id, "ps2");
-  assert.equal(style.name, "Paragraph Style 2");
-  style.stack[0].params.a = 2;
-  assert.equal(stack[0].params.a, 1);
-  assert.equal(newParagraphStyle(styles, {}, [], "Heading").name, "Heading");
+  const style = newParagraphStyle(styles, "ps0");
+  assert.deepEqual(style, { id: "ps2", name: "Paragraph Style 2", basedOn: "ps0", controls: {}, stack: null });
+  assert.equal(newParagraphStyle(styles, null, "Heading").name, "Heading");
+});
+
+test("based on: a style looks as the one it's based on, under its own settings, and follows it; its stack too", () => {
+  const stack = [{ id: "justify", enabled: true, params: {} }];
+  const styles = [
+    { id: "body", name: "Body", basedOn: null, controls: { fontSize: 10, leading: 12, direction: "ltr" }, stack },
+    { id: "head", name: "Head", basedOn: "body", controls: { fontSize: 18 }, stack: null },
+    { id: "sub", name: "Sub", basedOn: "head", controls: { leading: 20 }, stack: [] },
+  ];
+  assert.deepEqual(controlsOf(styles, "sub", { indentLeft: 0 }), { indentLeft: 0, fontSize: 18, leading: 20, direction: "ltr" });
+  assert.equal(stackOf(styles, "head"), stack);
+  assert.deepEqual(stackOf(styles, "sub"), []);
+  assert.equal(depthOf(styles, "sub"), 2);
+  // Body changed: Head and Sub follow, where they don't have their own.
+  styles[0].controls.direction = "rtl";
+  assert.equal(controlsOf(styles, "sub").direction, "rtl");
+  // Its own: what differs from the one it's based on, or all for none.
+  assert.deepEqual(ownControls({ fontSize: 18, leading: 12, listTab: null }, { fontSize: 10, leading: 12, listTab: null }), { fontSize: 18 });
+  assert.deepEqual(ownControls({ fontSize: 18 }, null), { fontSize: 18 });
+  // Not on itself, nor on one based on it.
+  assert.deepEqual(basedOnChoices(styles, "head").map((style) => style.id), ["body"]);
+  assert.deepEqual(basedOnChoices(styles, "body").map((style) => style.id), []);
+  // A loop, from settings saved some other way, doesn't hang.
+  const looped = [{ id: "a", basedOn: "b", controls: { x: 1 } }, { id: "b", basedOn: "a", controls: { y: 2 } }];
+  assert.deepEqual(controlsOf(looped, "a"), { x: 1, y: 2 });
+  // Deleted: those based on it are based on the one it was, looking as they did.
+  const without = withoutParagraphStyle(styles, "head");
+  assert.deepEqual(without.map((style) => style.id), ["body", "sub"]);
+  assert.equal(without[1].basedOn, "body");
+  assert.deepEqual(controlsOf(without, "sub"), controlsOf(styles, "sub"));
+  const rootless = withoutParagraphStyle(styles, "body");
+  assert.equal(rootless[0].basedOn, null);
+  assert.deepEqual(controlsOf(rootless, "head"), controlsOf(styles, "head"));
+  assert.equal(stackOf(rootless, "head"), stack);
 });
 
 test("the engine's paragraph style from a style's controls", () => {
@@ -62,6 +94,11 @@ test("the engine's paragraph style from a style's controls", () => {
   assert.deepEqual(style.wordSpacing, { min: 0.8, desired: 1, max: 1.5 });
   assert.deepEqual(style.letterSpacing, { min: 0, desired: 0, max: 0.05 });
   assert.deepEqual(style.indents, { left: 10, right: 0, firstLine: -10, lastLineRight: 0 });
+  // Keep options: none if not set; all lines, or at the start and end.
+  assert.deepEqual([style.keepWithNext, style.keepLines], [0, null]);
+  assert.equal(engineStyleOf({ ...controls, keepLines: "all", keepWithNext: 2 }).keepLines, "all");
+  assert.equal(engineStyleOf({ ...controls, keepWithNext: 2.7 }).keepWithNext, 2);
+  assert.deepEqual(engineStyleOf({ ...controls, keepLines: "edges", keepStart: 3, keepEnd: null }).keepLines, { start: 3, end: 2 });
   // Space before and after: none if not set (a style saved before them), never below 0.
   assert.deepEqual([style.spaceBefore, style.spaceAfter], [0, 0]);
   const spaced = engineStyleOf({ ...controls, spaceBefore: 6, spaceAfter: -3 });

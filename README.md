@@ -35,11 +35,10 @@ bench/         the benchmark
 fonts/         the bundled fonts and their licences
 hyphenation/   TeX's US English hyphenation patterns and their notice
 indesign/      the InDesign plug-in
-docs/          the spec and plans (docs/plans/plan.md first), and moving to a new Mac
 ```
 
 To write a modifier, start with [modifiers/README.md](modifiers/README.md).
 
 ## Licence
 
-PTS is by Heikki Lotvonen, under the [MIT licence](LICENSE). The fonts and hyphenation patterns keep their own licences, beside them in their folders.
+PTS is by Heikki Lotvonen, under the [MIT licence](LICENSE). The fonts and hyphenation patterns keep their own licences, beside them in their folders. [CREDITS.md](CREDITS.md) lists the code, fonts, data and ideas PTS builds on.

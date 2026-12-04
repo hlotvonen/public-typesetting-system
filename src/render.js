@@ -113,6 +113,7 @@ export function render(result, story, frame, overlayMarkup = "", { paintOf } = {
 //   stroke           a CSS color around each glyph's outline, on its middle
 //   strokeWeight     points; default 1
 //   strokeTint       the stroke's, as tint
+//   strokeJoin       the stroke's corners: "round", "bevel", else sharp (miter)
 //   strokeBehind     "line": the stroke behind its line's type, drawn before
 //                    any of the line's glyphs, so it only goes out from the
 //                    letters; "all": behind all the type, every line's
@@ -252,6 +253,9 @@ function rgbOf(color) {
   return rgb ? rgb.slice(1, 4).map(Number) : null;
 }
 
+// A stroke's corners other than sharp (miter, the default): Paint's strokeJoin.
+export const STROKE_JOINS = ["round", "bevel"];
+
 // Where a glyph's stroke is drawn (Paint's strokeBehind): "line", "all", or
 // null over its fill (or for no stroke).
 export function strokeBehind(paint) {
@@ -273,6 +277,7 @@ function svgPaint(paint, unit, part = "all") {
   if (paint.stroke && paint.stroke !== "none") {
     const { color, opacity } = tinted(paint.stroke, paint.strokeTint);
     out += ` stroke="${color}" stroke-width="${n4((paint.strokeWeight ?? 1) / unit)}"${opacity < 1 ? ` stroke-opacity="${n(opacity)}"` : ""}`;
+    if (STROKE_JOINS.includes(paint.strokeJoin)) out += ` stroke-linejoin="${paint.strokeJoin}"`;
   }
   return out;
 }

@@ -1,8 +1,9 @@
 import { inRanges } from "./util.js";
 import { rand } from "./humane-title.js";
 
-// Humane Type's Body (after Humane Type v1.5, an InDesign script, CC BY
-// 4.0): lines as if written by hand. The script sets each line of a frame
+// Humane Type's Body (after Humane Type v1.5, an InDesign script by
+// Beetroot design group, labs.beetrootdesign.com, CC BY 4.0): lines as if
+// written by hand. The script sets each line of a frame
 // on a path of its own: from where the line starts, level to where it ends,
 // then bending down to the frame's right edge, lower there by up to the
 // droop; the path moved left or right by up to the shift, and down by a

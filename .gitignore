@@ -12,3 +12,6 @@ indesign/build/release/
 
 # npm run build (bundle/build.mjs)
 dist/
+
+# The spec, plans and notes: kept locally, not in the repo
+docs/

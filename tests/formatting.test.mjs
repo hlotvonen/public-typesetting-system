@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  boundaryAt, clearOverrides, clearStyles, directionPins, engineLayout, flattened, followEdit, formatRange, formattingIn, formattingOf, MIXED, newStyle,
+  basedOnChoices, boundaryAt, clearOverrides, clearStyles, directionPins, resolvedStyle, styleDepth, withoutBasedOn, engineLayout, flattened, followEdit, formatRange, formattingIn, formattingOf, MIXED, newStyle,
   normalized, pinDirections, runsIn, setAttribute, setModifier, setAxis, setModifierParam, setOwn, setStyle, styleLook, withoutStyle, withStyles,
 } from "../demo/formatting.js";
 import { caretAt, caretMap, hit, hitTest, lineAt, lineEdges, lineSide, moveHorizontally, junctionAt, moveVertically, selectionRects, wordAt } from "../demo/caret.js";
@@ -408,6 +408,45 @@ test("A warichu broken at a space: Left and Right go through the space, not back
   };
   assert.deepEqual(walk(2, 1), [3, 4, 5, 6, 7, 8, 9]);
   assert.deepEqual(walk(9, -1), [8, 7, 6, 5, 4, 3, 2]);
+});
+
+test("character styles based on another: its formatting under theirs, following it; deleted, those based on it look as they did", () => {
+  const uses = (style) => style.modifiers.map((use) => use.id);
+  const styles = [
+    { id: "cs1", name: "Emphasis", layout: { tracking: 20, allCaps: true }, paint: { fill: "#f00" }, modifiers: [{ id: "highlight", params: { padding: 1 } }] },
+    { id: "cs2", name: "Strong emphasis", basedOn: "cs1", layout: { weight: 700, tracking: 50 }, paint: {}, modifiers: [] },
+    { id: "cs3", name: "Loud", basedOn: "cs2", layout: {}, paint: { fill: "#00f" }, modifiers: [] },
+  ];
+  const loud = resolvedStyle(styles, styles[2]);
+  assert.deepEqual(loud.layout, { tracking: 50, allCaps: true, weight: 700 });
+  assert.deepEqual(loud.paint, { fill: "#00f" });
+  assert.deepEqual(uses(loud), ["highlight"]);
+  assert.equal(resolvedStyle(styles, styles[0]), styles[0]);
+  assert.equal(styleDepth(styles, styles[2]), 2);
+  // Text with it looks so; the panel's setting taken off over it is set plain.
+  const runs = setStyle([], 0, 4, "cs3", true);
+  const [look] = withStyles(runs, styles);
+  assert.deepEqual([look.layout.tracking, look.layout.allCaps, look.paint.fill], [50, true, "#00f"]);
+  assert.deepEqual(setOwn(runs, styles, 0, 4, "layout", "allCaps", false, false)[0].layout, { allCaps: false });
+  // Emphasis changed: the others follow, where they don't set it themselves.
+  const changed = styles.map((style) => (style.id === "cs1" ? { ...style, layout: { ...style.layout, allCaps: false, skew: 10 } } : style));
+  assert.deepEqual([withStyles(runs, changed)[0].layout.allCaps, withStyles(runs, changed)[0].layout.skew], [false, 10]);
+  // As a modifier's characterStyle param, as it looks.
+  assert.equal(styleLook(styles, "cs3").tracking, 50);
+  // Not based on itself, nor on one based on it; a loop doesn't hang.
+  assert.deepEqual(basedOnChoices(styles, "cs2").map((style) => style.id), ["cs1"]);
+  const looped = [{ id: "a", basedOn: "b", layout: { tracking: 1 }, paint: {}, modifiers: [] }, { id: "b", basedOn: "a", layout: { skew: 2 }, paint: {}, modifiers: [] }];
+  assert.deepEqual(resolvedStyle(looped, looped[0]).layout, { skew: 2, tracking: 1 });
+  // Strong emphasis deleted: Loud based on Emphasis, looking as it did; its text keeps its look too.
+  const left = withoutBasedOn(styles, styles[1]);
+  assert.deepEqual(left.map((style) => [style.id, style.basedOn ?? null]), [["cs1", null], ["cs3", "cs1"]]);
+  assert.deepEqual(resolvedStyle(left, left[1]).layout, loud.layout);
+  const strong = setStyle([], 0, 4, "cs2", true);
+  const baked = withoutStyle(strong, styles[1], styles);
+  assert.deepEqual([baked[0].styles, baked[0].layout], [undefined, { tracking: 50, allCaps: true, weight: 700 }]);
+  // A copy keeps what it's based on.
+  assert.equal(newStyle(styles, styles[2], "Loud copy").basedOn, "cs2");
+  assert.equal("basedOn" in newStyle(styles, { layout: {}, paint: {}, modifiers: [] }), false);
 });
 
 const rules = bidiOf(bidiFactory());

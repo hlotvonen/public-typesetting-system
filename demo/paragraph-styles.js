@@ -1,8 +1,12 @@
-// The demo's named paragraph styles: each { id, name, controls, stack },
-// controls the left sidebar's paragraph settings by their ids, as the page
-// saves them (numbers as numbers or null, checkboxes as true or false, the
-// rest as strings), stack its modifier stack. Each paragraph of the story
-// has one, by its id; the sidebar's controls show the one being edited.
+// The demo's named paragraph styles: each { id, name, basedOn, controls,
+// stack }, controls the left sidebar's paragraph settings by their ids, as
+// the page saves them (numbers as numbers or null, checkboxes as true or
+// false, the rest as strings), stack its modifier stack. A style based on
+// another (basedOn, its id; null for none) has those of its settings that
+// differ from that one's, and the rest are that one's, as they change, as
+// InDesign's Based On; its stack, null, is that one's too. Each paragraph
+// of the story has one, by its id; the sidebar's controls show the one
+// being edited, as it looks.
 
 import { editOf } from "./formatting.js";
 import { parseTabStops } from "./tab-stops.js";
@@ -33,16 +37,64 @@ export function paragraphsIn(text, start, end) {
   return { first: newlinesIn(text, 0, start), last: newlinesIn(text, 0, Math.max(start, end)) };
 }
 
-// A new paragraph style's id and name, neither taken: "Paragraph Style 1"
-// and on, or base, then base 2 and on.
-export function newParagraphStyle(styles, controls, stack, base = "Paragraph Style") {
+// A new paragraph style, based on basedOn (an id) and so like it, all its
+// settings that one's: an id and name not taken, "Paragraph Style 1" and on,
+// or base, then base 2 and on.
+export function newParagraphStyle(styles, basedOn, base = "Paragraph Style") {
   const ids = new Set(styles.map((style) => style.id));
   const names = new Set(styles.map((style) => style.name));
   let n = 1;
   while (ids.has(`ps${n}`)) n++;
   let name = base === "Paragraph Style" ? `${base} 1` : base;
   for (let k = 2; names.has(name); k++) name = `${base} ${k}`;
-  return { id: `ps${n}`, name, controls: { ...controls }, stack: copyStack(stack) };
+  return { id: `ps${n}`, name, basedOn: basedOn ?? null, controls: {}, stack: null };
+}
+
+// A style and those it's based on, by id: the first based on none, it last;
+// a loop (one based on itself, round about) broken where it comes round.
+function chainOf(styles, id) {
+  const chain = [];
+  const seen = new Set();
+  for (let style = styles.find((each) => each.id === id); style && !seen.has(style.id); style = styles.find((each) => each.id === style.basedOn)) {
+    seen.add(style.id);
+    chain.unshift(style);
+  }
+  return chain;
+}
+
+// A style's settings as it looks: defaults, under each of those it's
+// based on, under its own.
+export const controlsOf = (styles, id, defaults = {}) => Object.assign({}, defaults, ...chainOf(styles, id).map((style) => style.controls));
+
+// A style's modifier stack: its own, or the nearest it's based on's; else fallback.
+export function stackOf(styles, id, fallback = []) {
+  const own = chainOf(styles, id).reverse().find((style) => Array.isArray(style.stack));
+  return own ? own.stack : fallback;
+}
+
+// A style's own settings, given all of them as it looks (values) and as
+// the one it's based on looks (inherited, or null, based on none): those
+// that differ, or all.
+export function ownControls(values, inherited) {
+  if (!inherited) return { ...values };
+  return Object.fromEntries(Object.entries(values).filter(([key, value]) => !Object.is(value, inherited[key])));
+}
+
+// The styles a style may be based on: not itself, nor one based on it.
+export const basedOnChoices = (styles, id) => styles.filter((style) => !chainOf(styles, style.id).some((each) => each.id === id));
+
+// How many it's based on, round about: 0 for none.
+export const depthOf = (styles, id) => chainOf(styles, id).length - 1;
+
+// The styles with one deleted (its id): those based on it are based on the
+// one it was, and look as they did, its own settings and stack theirs
+// where they had none of their own.
+export function withoutParagraphStyle(styles, id) {
+  const gone = styles.find((style) => style.id === id);
+  if (!gone) return styles;
+  return styles.filter((style) => style !== gone).map((style) => (style.basedOn !== id ? style : {
+    ...style, basedOn: gone.basedOn ?? null, controls: { ...gone.controls, ...style.controls }, stack: style.stack ?? gone.stack,
+  }));
 }
 
 // A modifier stack, its entries and their params copied.
@@ -86,6 +138,9 @@ export function engineStyleOf(controls, modifiers = []) {
     widthAxis: { enabled: c.widthAxis === true, ...triple("wdth", 1) },
     singleWord: c.singleWord || "start",
     indents: { left, right, firstLine, lastLineRight },
+    keepWithNext: Math.max(Math.floor(or("keepWithNext", 0)), 0),
+    keepLines: c.keepLines === "all" ? "all"
+      : c.keepLines === "edges" ? { start: Math.max(Math.floor(or("keepStart", 2)), 1), end: Math.max(Math.floor(or("keepEnd", 2)), 1) } : null,
     spaceBefore: Math.max(or("spaceBefore", 0), 0),
     spaceAfter: Math.max(or("spaceAfter", 0), 0),
     composer: c.composer || "paragraph",

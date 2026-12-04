@@ -426,6 +426,35 @@ test("space before and after: between two paragraphs, the first's after and the 
   }
 });
 
+test("keep options: lines that would break a kept paragraph go on past the frame, as if to the next one", () => {
+  // Each line 12 apart, the first at 8, 2 deep: in a frame h tall, the lines whose bottoms fit.
+  const style = (more = {}) => ({ font, fontSize: 10, leading: 12, modifiers: [], ...more });
+  const setIn = (height, styles, cache) => compose({ paragraphs: [
+    { text: "aaa", style: style(styles[0]) },
+    { text: "bbb ccc ddd eee fff ggg hhh", style: style(styles[1]) }, // three lines: 3, 3 and 1 words
+    { text: "iii", style: style(styles[2]) },
+  ] }, createFrame(0, 0, 100, height), { shape: shapeWith(), modifiers: registry, cache }).lines;
+  const where = (lines) => lines.map((line) => [line.baseline, Boolean(line.meta.overset)]);
+  // Without: four lines in a frame 50 tall, the fifth past it.
+  assert.deepEqual(where(setIn(50, [])), [[8, false], [20, false], [32, false], [44, false], [56, true]]);
+  // Kept with the next paragraph's first line: its last line goes too, its top at the frame's bottom (50).
+  assert.deepEqual(where(setIn(50, [{}, { keepWithNext: 1 }])), [[8, false], [20, false], [32, false], [58, true], [70, true]]);
+  // And its last two lines together: two go.
+  assert.deepEqual(where(setIn(50, [{}, { keepWithNext: 1, keepLines: { start: 1, end: 2 } }])), [[8, false], [20, false], [58, true], [70, true], [82, true]]);
+  // Broken inside it, all its lines kept together: all of it goes.
+  assert.deepEqual(where(setIn(38, [{}, { keepLines: "all" }])), [[8, false], [46, true], [58, true], [70, true], [82, true]]);
+  // Two lines at its start: one left before the frame's end isn't enough.
+  assert.deepEqual(where(setIn(26, [{}, { keepLines: { start: 2, end: 1 } }])).map(([, overset]) => overset), [false, true, true, true, true]);
+  // Kept with two lines of the next, where all would go: they break where they fall.
+  assert.deepEqual(where(setIn(26, [{ keepWithNext: 2 }])), where(setIn(26, [])));
+  // The same composed again, from the cache: not moved twice.
+  const cache = {};
+  const first = where(setIn(50, [{}, { keepWithNext: 1 }], cache));
+  assert.deepEqual(where(setIn(50, [{}, { keepWithNext: 1 }], cache)), first);
+  // Nothing past the frame: nothing moves.
+  assert.deepEqual(where(setIn(1000, [{ keepWithNext: 5 }, { keepLines: "all" }])).map(([, overset]) => overset), [false, false, false, false, false]);
+});
+
 test("last line right indent: the paragraph's last line's span narrower on the right, justified there with Last line too", () => {
   // Each word 30, a space 5: two words a line at 100, three at 120.
   const text = "aaa bbb ccc ddd eee fff";

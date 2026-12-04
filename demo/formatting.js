@@ -464,10 +464,50 @@ export function flattened(styles) {
 }
 
 // Named character styles. A run's styles in the order they stack: the
-// order of styles (the list of them), those not in it (gone) left out.
+// order of styles (the list of them), those not in it (gone) left out;
+// each as it looks, under those it's based on (resolvedStyle).
 function stackOf(run, styles) {
   const own = stylesOf(run);
-  return styles.filter((style) => own.includes(style.id));
+  return styles.filter((style) => own.includes(style.id)).map((style) => resolvedStyle(styles, style));
+}
+
+// A style and those it's based on (basedOn, an id, as InDesign's Based
+// On): the first based on none, it last; a loop broken where it comes round.
+function chainOf(styles, style) {
+  const chain = [];
+  const seen = new Set();
+  for (let each = style; each && !seen.has(each.id); each = each.basedOn ? styles.find((other) => other.id === each.basedOn) : null) {
+    seen.add(each.id);
+    chain.unshift(each);
+  }
+  return chain;
+}
+
+// A style as it looks: those it's based on stacked under it, its own
+// formatting winning; itself if it's based on none.
+export function resolvedStyle(styles, style) {
+  if (!style?.basedOn) return style;
+  return { ...style, ...stacked(chainOf(styles, style)) };
+}
+
+// The styles a style (its id) may be based on: not itself, nor one based on it.
+export const basedOnChoices = (styles, id) => styles.filter((style) => !chainOf(styles, style).some((each) => each.id === id));
+
+// How many a style is based on, round about: 0 for none.
+export const styleDepth = (styles, style) => chainOf(styles, style).length - 1;
+
+// The styles with one deleted: those based on it are based on the one it
+// was, and look as they did, its own formatting under theirs.
+export function withoutBasedOn(styles, style) {
+  return styles.filter((each) => each.id !== style.id).map((each) => {
+    if (each.basedOn !== style.id) return each;
+    const own = new Set(each.modifiers.map((use) => use.id));
+    return {
+      ...each, basedOn: style.basedOn ?? null,
+      layout: { ...style.layout, ...each.layout }, paint: { ...style.paint, ...each.paint },
+      modifiers: [...copyUses(style.modifiers).filter((use) => !own.has(use.id)), ...copyUses(each.modifiers)],
+    };
+  });
 }
 
 // A run's styles' formatting, stacked: each one's layout and paint over the
@@ -576,7 +616,8 @@ export function formattingOf(runs, start, end) {
 }
 
 // A new named style: an id not in styles, and a name not taken, "Style 1",
-// "Style 2" and on (or base, then base 2 and on).
+// "Style 2" and on (or base, then base 2 and on); based on what formatting
+// is (its basedOn), if it is.
 export function newStyle(styles, formatting, base = "Style") {
   const ids = new Set(styles.map((style) => style.id));
   const names = new Set(styles.map((style) => style.name));
@@ -585,13 +626,18 @@ export function newStyle(styles, formatting, base = "Style") {
   const id = `cs${n}`;
   let name = base === "Style" ? `${base} 1` : base;
   for (let k = 2; names.has(name); k++) name = `${base} ${k}`;
-  return { id, name, layout: { ...formatting.layout }, paint: { ...formatting.paint }, modifiers: copyUses(formatting.modifiers) };
+  return {
+    id, name, ...(formatting.basedOn ? { basedOn: formatting.basedOn } : {}),
+    layout: { ...formatting.layout }, paint: { ...formatting.paint }, modifiers: copyUses(formatting.modifiers),
+  };
 }
 
 // The runs with a named style deleted (styles, the list it was in): text
 // with it keeps its look, what it set its own, but for what its own
 // formatting or a later style of its sets.
-export function withoutStyle(runs, style, styles = [style]) {
+export function withoutStyle(runs, deleted, styles = [deleted]) {
+  // As it looked, with what it was based on.
+  const style = resolvedStyle(styles, deleted);
   return normalized(runs.map((run) => {
     if (!stylesOf(run).includes(style.id)) return run;
     const later = stacked(stackOf(run, styles.slice(styles.findIndex((each) => each.id === style.id) + 1)));
@@ -610,6 +656,6 @@ export function withoutStyle(runs, style, styles = [style]) {
 // the engine takes it (engineLayout: a font by name, a weight as wght) and
 // its paint as render.js does, { ...layout, paint }; null for none.
 export function styleLook(styles, id) {
-  const style = (styles ?? []).find((each) => each.id === id);
+  const style = resolvedStyle(styles, (styles ?? []).find((each) => each.id === id));
   return style ? { ...engineLayout(style.layout), paint: renderPaint(style.paint) } : null;
 }

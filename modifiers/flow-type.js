@@ -1,10 +1,11 @@
 import { RUN_LEADING, leadingFor, restyle } from "./util.js";
 
-// FlowType (after FlowType 1.0 by Beetroot design group, beetroot.gr, an
-// InDesign script, MIT License): the text's letters changing in a wave,
-// from one value to another and back: each character's place in the text
-// it's applied to (spaces counted) gives it an amount from 0 to 1, along a
-// cosine (curve) or straight (line), the waves half a wave long each
+// FlowType (after FlowType 1.0, an InDesign script by Beetroot design
+// group, labs.beetrootdesign.com, MIT License): the text's letters
+// changing in a wave, from one value to another and back: each
+// character's place in the text it's applied to (spaces counted) gives it
+// an amount from 0 to 1, along a cosine (curve) or straight (line), the
+// waves half a wave long each
 // `waves` over the text, moved on by `offset` quarter waves. Its size, from
 // one size to another (if Size is on: in points, as the script sets it);
 // tracking, horizontal and vertical scale from one value to another, over
