@@ -3,14 +3,14 @@
 PTS is a paragraph composer whose line breaking and line placement can be changed with small JavaScript modifiers. It runs as a demo page in the browser and as a composer plug-in for Adobe InDesign.
 
 ## Try it
-Try it on the web: [https://hlotvonen.github.io/public-typesetting-system/](Online demo)
+Try it on the web: [Online demo](https://hlotvonen.github.io/public-typesetting-system/)
 
 ## Download
 > WARNING: USE AT YOUR OWN RISK!
 The Public Typesetting System is in early development, so use the InDesign plugin *with caution*! 
 
-1. [https://github.com/hlotvonen/public-typesetting-system/releases#release-InDesign](Download for MacOS InDesign 2026)
-2. [https://github.com/hlotvonen/public-typesetting-system/releases/tag/Script](Download standalone scripts for the web)
+1. [Download for MacOS InDesign 2026](https://github.com/hlotvonen/public-typesetting-system/releases#release-InDesign)
+2. [Download standalone scripts for the web](https://github.com/hlotvonen/public-typesetting-system/releases/tag/Script)
 
 ## AI disclaimer
 The engine code and plugin is completely AI, and besides this note, so are all the docs (so far, I will work on them later). The engine was developed in JS with close parity with the InDesign SDK, then ported to C++. The JS side is there for the speed of debugging, but then I figured it works just as well for the web, so it's available as a stand-alone js module too. The modifiers themselves are JS, with a couple hooks that attach to the engine, and the same modifier files work for the web and for InDesign (the plugin is bundled with QuickJS).
