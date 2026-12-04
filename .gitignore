@@ -15,3 +15,6 @@ dist/
 
 # The spec, plans and notes: kept locally, not in the repo
 docs/
+
+# The InDesign SDK: a local symlink, see indesign/README.md
+indesign/sdk
