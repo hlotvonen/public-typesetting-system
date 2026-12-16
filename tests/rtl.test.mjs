@@ -67,7 +67,7 @@ const STACKS = {
   "rag pattern": [["rag-pattern"]],
   "rag no word on air": [["rag-no-word-on-air"]],
   "center on a word space": [["center-on-word-space"]],
-  "relative indent + alternate justified rag": [["relative-indent"], ["alternate-justified-rag"]],
+  "dropline indent + alternate justified rag": [["dropline-indent"], ["alternate-justified-rag"]],
   "short last line to end": [["short-last-line-to-end"]],
   "run-in + justify": [["justify"], ["run-in-paragraphs"]],
 };
@@ -178,9 +178,9 @@ test("run-in between paragraphs in opposite directions: the second takes the res
   near(ltrAfter[1], axis - after[0]);
 });
 
-test("relative indent between paragraphs in opposite directions: the second starts below where the first ended", () => {
+test("dropline indent between paragraphs in opposite directions: the second starts below where the first ended", () => {
   for (const directions of [["ltr", "rtl"], ["rtl", "ltr"]]) {
-    const lines = set("aaa bb cccc d ee fff\nqq rrr s tttt uu vvv", directions, { modifiers: [["relative-indent"]] });
+    const lines = set("aaa bb cccc d ee fff\nqq rrr s tttt uu vvv", directions, { modifiers: [["dropline-indent"]] });
     const first = lines.findIndex((line) => line.paragraph === 1);
     const ended = lines[first - 1];
     const visible = (line) => line.items.filter((item) => !item.isSpace);
@@ -188,4 +188,24 @@ test("relative indent between paragraphs in opposite directions: the second star
     const start = directions[1] === "ltr" ? Math.min(...visible(lines[first]).map((item) => item.x)) : Math.max(...visible(lines[first]).map(right));
     near(start, end, `${directions}`);
   }
+});
+
+test("dropline indent: a negative offset starts back under the previous end; too little room left starts a new line", () => {
+  const text = "aaa bb cccc d ee fff\nqq rrr s tttt uu vvv";
+  const visible = (line) => line.items.filter((item) => !item.isSpace);
+  const second = (lines) => lines[lines.findIndex((line) => line.paragraph === 1)];
+  const plain = set(text, "ltr", { modifiers: [["dropline-indent"]] });
+  const ended = Math.max(...visible(plain[plain.findIndex((line) => line.paragraph === 1) - 1]).map(right));
+  near(Math.min(...visible(second(plain)).map((item) => item.x)), ended, "offset 0");
+  const back = set(text, "ltr", { modifiers: [["dropline-indent", { offset: -5 }]] });
+  near(Math.min(...visible(second(back)).map((item) => item.x)), ended - 5, "offset -5");
+  near(second(back).span.x0, ended - 5, "span starts at the offset");
+  const fresh = set(text, "ltr", { modifiers: [["dropline-indent", { newLineBelow: 100 }]] });
+  near(second(fresh).span.x0, FRAME[0], "new line");
+  assert.equal(second(fresh).meta.droplineIndentX, "wrapped");
+  const least = set(text, "ltr", { modifiers: [["dropline-indent", { offset: -200, minIndent: 12 }]] });
+  near(second(least).span.x0, FRAME[0] + 12, "minimum indent");
+  const both = set(text, "ltr", { modifiers: [["dropline-indent", { newLineBelow: 100, minIndent: 12 }]] });
+  near(second(both).span.x0, FRAME[0] + 12, "new line at the minimum indent");
+  assert.equal(second(both).meta.droplineIndentX, "wrapped");
 });

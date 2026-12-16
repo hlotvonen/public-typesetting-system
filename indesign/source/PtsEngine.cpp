@@ -2183,7 +2183,7 @@ bool PtsSharesAcrossLines(const PtsModifierStack& stack)
 	// The modifiers in ../modifiers whose hooks read neither ctx.lineIndex
 	// nor line.baseline, and the C++ ones. Not alternate-left-right-rag,
 	// alternate-justified-rag, rag-shaper, rag-pattern, rag-no-word-on-air,
-	// relative-indent, run-in-paragraphs or shift-paragraph-ends.
+	// dropline-indent, run-in-paragraphs or shift-paragraph-ends.
 	static const char* const kReadNeither[] = {
 		"justify", "justify-all", "semi-justify", "align-center", "flush-right", "short-last-line-to-end", "bind-short-words",
 		"avoid-runts", "soft-justify", "tex-justify", "stretch-sentence-spaces", "center-on-word-space", "center-on-letter", "mesostic",

@@ -168,7 +168,7 @@
   "1 86-96 end ink 24.00–75.34 y 156.08 span 24.00–224.00",
   "2 0-42 end ink 24.00–203.63 y 171.08 span 24.00–224.00"
  ],
- "single-line: relative indent + alternate justified rag": [
+ "single-line: dropline indent + alternate justified rag": [
   "0 0-39 space ink 24.00–224.00 y 36.08 span 24.00–224.00 pins start@24.00 end@224.00",
   "0 39-84 space ink 24.00–220.87 y 51.08 span 24.00–224.00",
   "0 84-126 space ink 24.00–224.00 y 66.08 span 24.00–224.00 pins start@24.00 end@224.00",
@@ -181,7 +181,7 @@
   "2 0-22 space ink 128.64–224.00 y 171.08 span 128.64–224.00 pins start@128.64 end@224.00",
   "2 22-42 end ink 24.00–106.56 y 186.08 span 24.00–224.00"
  ],
- "single-line: relative indent + center": [
+ "single-line: dropline indent + center": [
   "0 0-39 space ink 35.51–212.49 y 36.08 span 24.00–224.00",
   "0 39-84 space ink 25.56–222.44 y 51.08 span 24.00–224.00",
   "0 84-126 space ink 26.25–221.75 y 66.08 span 24.00–224.00",
@@ -629,7 +629,7 @@
   "1 86-96 end ink 24.00–75.34 y 156.08 span 24.00–224.00",
   "2 0-42 end ink 24.00–203.63 y 171.08 span 24.00–224.00"
  ],
- "paragraph: relative indent + alternate justified rag": [
+ "paragraph: dropline indent + alternate justified rag": [
   "0 0-39 space ink 24.00–224.00 y 36.08 span 24.00–224.00 pins start@24.00 end@224.00",
   "0 39-84 space ink 24.00–220.87 y 51.08 span 24.00–224.00",
   "0 84-126 space ink 24.00–224.00 y 66.08 span 24.00–224.00 pins start@24.00 end@224.00",
@@ -642,7 +642,7 @@
   "2 0-11 space ink 168.74–224.00 y 171.08 span 168.74–224.00 pins start@168.74 end@224.00",
   "2 11-42 end ink 24.00–154.46 y 186.08 span 24.00–224.00"
  ],
- "paragraph: relative indent + center": [
+ "paragraph: dropline indent + center": [
   "0 0-39 space ink 35.51–212.49 y 36.08 span 24.00–224.00",
   "0 39-84 space ink 25.56–222.44 y 51.08 span 24.00–224.00",
   "0 84-126 space ink 26.25–221.75 y 66.08 span 24.00–224.00",
@@ -1130,7 +1130,7 @@
   "4 264-323 space ink 33.13–213.39 y 396.83 span 24.00–224.00 pins expansion@124.00",
   "4 323-357 end ink 58.74–166.69 y 414.83 span 24.00–224.00 pins expansion@124.00"
  ],
- "arabic, single-line: relative indent + alternate justified rag": [
+ "arabic, single-line: dropline indent + alternate justified rag": [
   "0 0-56 space ink 24.00–224.00 y 36.83 span 24.00–224.00 pins start@224.00 end@24.00",
   "0 56-110 space ink 44.96–224.00 y 54.83 span 24.00–224.00",
   "0 110-160 space ink 24.00–224.00 y 72.83 span 24.00–224.00 pins start@224.00 end@24.00",
@@ -1590,7 +1590,7 @@
   "4 264-323 space ink 33.13–213.39 y 396.83 span 24.00–224.00 pins expansion@124.00",
   "4 323-357 end ink 58.74–166.69 y 414.83 span 24.00–224.00 pins expansion@124.00"
  ],
- "arabic, paragraph: relative indent + alternate justified rag": [
+ "arabic, paragraph: dropline indent + alternate justified rag": [
   "0 0-56 space ink 24.00–224.00 y 36.83 span 24.00–224.00 pins start@224.00 end@24.00",
   "0 56-110 space ink 44.96–224.00 y 54.83 span 24.00–224.00",
   "0 110-160 space ink 24.00–224.00 y 72.83 span 24.00–224.00 pins start@224.00 end@24.00",

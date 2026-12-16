@@ -8,7 +8,7 @@ import semiJustify from "./semi-justify.js";
 import alternateLeftRightRag from "./alternate-left-right-rag.js";
 import centerOnWordSpace from "./center-on-word-space.js";
 import stretchSentenceSpaces from "./stretch-sentence-spaces.js";
-import relativeIndent from "./relative-indent.js";
+import droplineIndent from "./dropline-indent.js";
 import alternateJustifiedRag from "./alternate-justified-rag.js";
 import centerOnLetter from "./center-on-letter.js";
 import mesostic from "./mesostic.js";
@@ -50,7 +50,7 @@ export default [
   alternateJustifiedRag, alternateLeftRightRag, shortLastLineToEnd, centerVerse,
   kashida, headline, paragraphDirection,
   centerOnWordSpace, centerOnLetter, mesostic,
-  relativeIndent, hangingIndent, paragraphShape, runInParagraphs,
+  droplineIndent, hangingIndent, paragraphShape, runInParagraphs,
   bindShortWords, bindPatterns, avoidRunts, ragNoWordOnAir, maxChars, koreanBreaks, japanese, thaiWordGaps,
   cascadingWordSizes, sizeJustify, opentypePatterns, narrowParentheses,
   shiftParagraphEnds,

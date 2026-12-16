@@ -626,14 +626,14 @@ int main(int argc, char** argv)
 		Ok(PtsFinishLine(stack, second) == "{\"mesosticIndex\":2}", "moved on again");
 	});
 
-	Test("relative indent: the first line starts where the paragraph before ended", []
+	Test("dropline indent: the first line starts where the paragraph before ended", []
 	{
 		const std::shared_ptr<PtsScriptHost> host = Host();
 		if (host == nullptr) return;
-		const PtsModifierStack stack = Scripted(host, {"relative-indent"}, "{\"offset\": 5}");
+		const PtsModifierStack stack = Scripted(host, {"dropline-indent"}, "{\"offset\": 5}");
 		// "ab cd" flush left in 100 ends at 45: the next paragraph starts at 50.
 		const PtsState after = PtsFinishParagraph(stack, {Set(stack, u"ab cd")}, "");
-		Ok(after == "{\"relativeIndentX\":45}", "ended at 45: " + after);
+		Ok(after == "{\"droplineIndentX\":45}", "ended at 45: " + after);
 		const std::u16string text = u"ef gh";
 		PtsLineContext ctx;
 		ctx.text = &text;
@@ -652,7 +652,7 @@ int main(int argc, char** argv)
 		std::vector<PtsEvaluation> lines = {Set(stack, text)};
 		lines[0].ctx.state = after;
 		stack[0]->PlaceLine(lines[0], lines[0].ctx);
-		Ok(lines[0].meta == "{\"relativeIndentX\":\"wrapped\"}", "meta: " + lines[0].meta);
+		Ok(lines[0].meta == "{\"droplineIndentX\":\"wrapped\"}", "meta: " + lines[0].meta);
 	});
 
 	Test("cascade restyles the runs, from ctx.text and ctx.style", []
@@ -847,7 +847,7 @@ int main(int argc, char** argv)
 		Ok(FindError(host, "align-center", "[1]") != "", "params a list");
 		Ok(FindError(host, "align-center", "{") != "", "params not JSON");
 		for (const char* id : {"align-center", "justify", "semi-justify", "center-on-letter", "center-on-word-space", "stretch-sentence-spaces", "tex-justify", "bind-short-words",
-							   "alternate-left-right-rag", "alternate-justified-rag", "mesostic", "relative-indent"})
+							   "alternate-left-right-rag", "alternate-justified-rag", "mesostic", "dropline-indent"})
 		{
 			Ok(FindError(host, id) == "", std::string(id) + ": " + FindError(host, id));
 		}

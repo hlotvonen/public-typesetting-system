@@ -88,7 +88,7 @@ The modifiers in this section control which lines are justified and what shape t
   - Source: conversations with Fraser Muggeridge.
 - **Rag, no word on air** moves the last word of a line down when the line below does not reach under that word.
   - Source: an idea from Fraser Muggeridge. In Muggeridge's design practice, this work is part of "doing the line endings".
-- **Relative indent** starts the first line of each paragraph at the horizontal position where the previous paragraph ended.
+- **Dropline indent** starts the first line of each paragraph at the horizontal position where the previous paragraph ended.
   - Example: Paul Buck's *Lust* (1976). Robert Bringhurst calls this layout "dropline" paragraphs in *The Elements of Typographic Style*.
 - **Run-in paragraphs** continues each paragraph on the line where the previous paragraph ended, after a paragraph mark.
   - Example: Benjamin Vizcay León's *[Galería gráfica: revista profesional de artes gráficas](https://www.europeana.eu/item/343/https___hispana_mcu_es_lod_oai_bivaldi_gva_es_10000022959_ent0)*, no. 1 (May 1921). Biblioteca Valenciana Digital holds the scan.

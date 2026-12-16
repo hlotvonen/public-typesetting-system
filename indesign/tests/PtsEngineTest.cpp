@@ -359,7 +359,7 @@ namespace
 		}
 	};
 
-	// Indents the paragraph's first line by 30, as the demo's Relative indent
+	// Indents the paragraph's first line by 30, as the demo's Dropline indent
 	// narrows it; notes each line's index in its meta.
 	class IndentFirst : public PtsModifier
 	{

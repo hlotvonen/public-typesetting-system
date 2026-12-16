@@ -84,7 +84,7 @@ const stacks = [
   [M("rag-pattern")],
   [M("soft-justify", { zone: 3 }), M("rag-pattern", { pattern: "0 18 6", strength: 100 })],
   [M("alternate-left-right-rag"), M("rag-pattern")],
-  [M("relative-indent"), M("justify")],
+  [M("dropline-indent"), M("justify")],
   [M("hanging-indent"), M("justify")],
   [M("hanging-indent", { indent: -24, after: -2 })],
   [M("paragraph-shape", { widths: "100%, 80%, 120", position: "center" }), M("justify")],
