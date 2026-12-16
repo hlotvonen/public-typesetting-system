@@ -9,7 +9,7 @@ Try it on the web: [Online demo](https://hlotvonen.github.io/public-typesetting-
 > WARNING: USE AT YOUR OWN RISK!
 The Public Typesetting System is in early development, so use the InDesign plugin *with caution*! 
 
-1. [Download for MacOS InDesign 2026](https://github.com/hlotvonen/public-typesetting-system/releases#release-InDesign)
+1. [Download for MacOS InDesign 2026](https://github.com/hlotvonen/public-typesetting-system/releases/tag/InDesign)
 2. [Download standalone scripts for the web](https://github.com/hlotvonen/public-typesetting-system/releases/tag/Script)
 
 ## AI disclaimer

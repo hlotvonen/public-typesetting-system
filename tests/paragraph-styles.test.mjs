@@ -106,6 +106,9 @@ test("the engine's paragraph style from a style's controls", () => {
   assert.equal(style.composer, "single-line");
   assert.equal(style.hyphenation.weight, 7);
   assert.equal(style.hyphenation.capitalized, false);
+  // Hyphenated in the text's language, unless a dictionary is chosen.
+  assert.equal("language" in style.hyphenation, false);
+  assert.equal(engineStyleOf({ ...controls, hyphenLanguage: "de-1901" }).hyphenation.language, "de-1901");
   assert.deepEqual(style.tabs.map((stop) => [stop.position, stop.align]), [[36, "left"], [120, "right"]]);
   assert.deepEqual(style.list, { type: "number", bullet: "•", format: "^#.", numbers: "i", start: 3, align: "right", after: " ", tab: null });
   assert.deepEqual(style.modifiers, [{ id: "x" }]);

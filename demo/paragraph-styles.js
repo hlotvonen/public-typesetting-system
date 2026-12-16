@@ -150,6 +150,9 @@ export function engineStyleOf(controls, modifiers = []) {
       capitalized: c.hyphenCapitalized !== false,
       lastWord: c.hyphenLastWord !== false,
       zone: Math.max(or("hyphenZone", 0), 0),
+      // The patterns to hyphenate with, if not the text's language's: a
+      // language's tag, or "file:" and the name of the user's own.
+      ...(c.hyphenLanguage ? { language: String(c.hyphenLanguage) } : {}),
     },
     tabs: parseTabStops(String(c.tabStops ?? "")).stops,
     tabInterval: Math.max(or("tabInterval", 0), 0),

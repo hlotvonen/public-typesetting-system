@@ -15,6 +15,11 @@
 //             { id, axes } ({ tag: { min, default, max } }) or { id, error }
 //   modifiers { files, taken }: users' modifier files (modifier-files.js),
 //             loaded as the page loaded them
+//   patterns  { id, name, data }: hyphenation patterns of the user's own,
+//             for paragraph styles to name in hyphenation.language ("file:"
+//             and a name), data readPatterns' { patterns, exceptions,
+//             leftmin, rightmin }; answered with patterns { id, name } or
+//             { id, error }
 //   compose   { paragraphs, styles, frame, overlays, pixelRatio }: what to
 //             set, each paragraph { text, style, objects, runs, paints },
 //             style its index in styles, the paragraph styles, each with its
@@ -31,6 +36,8 @@
 //             text.
 //   svg       {}: answered with svg { markup }, the page last drawn as SVG
 // Messages out: ready {} once loaded (messages sent before then may be lost),
+// hyphenation { tag, state, message } as a language's patterns are fetched
+// (state "fetching", "fetched" or "failed", with the error's message),
 // frame { size, frameHeight, overlays, caret, times } after drawing on the
 // canvas, page { markup, frameHeight, caret, times } without one, error
 // { message }; caret is caret.js's map of the lines, for selecting text on
@@ -41,7 +48,8 @@ import bidiFactory from "https://cdn.jsdelivr.net/npm/bidi-js@1.0.3/dist/bidi.mj
 import * as linebreak from "https://cdn.jsdelivr.net/npm/@cto.af/linebreak@5.0.0/+esm";
 import { compose, createFrame } from "../src/engine.js";
 import { shaperOf } from "../src/shaper.js";
-import { byLanguage, createHyphenator } from "../src/hyphenator.js";
+import { createHyphenator } from "../src/hyphenator.js";
+import { LANGUAGES, PATTERNS_URL, patternsFor } from "./hyphenation-languages.js";
 import { bidiOf } from "../src/bidi.js";
 import { lineBreaksOf } from "../src/linebreak.js";
 import { render } from "../src/render.js";
@@ -56,8 +64,6 @@ const { loadFont, shape } = shaperOf(hb);
 const bidi = bidiOf(bidiFactory());
 const lineBreaks = lineBreaksOf(linebreak);
 
-const PATTERNS = "hyphenation/hyph-en-us.pat.txt";
-const EXCEPTIONS = "hyphenation/hyph-en-us.hyp.txt";
 // The bundled fonts, for text the chosen font has no glyphs for.
 const FALLBACKS = ["fonts/EBGaramond.ttf", "fonts/NotoNaskhArabic-wght.ttf", "fonts/NotoSerifKR-wght.ttf", "fonts/NotoSerifThai-wdth-wght.ttf", "fonts/NotoSerifJP-wght.ttf",
   "fonts/NotoSerifSC-wght.ttf", "fonts/NotoSerifLao-wdth-wght.ttf", "fonts/NotoSerifKhmer-wdth-wght.ttf", "fonts/NotoSerifMyanmar-Regular.ttf",
@@ -81,6 +87,12 @@ const fetching = new Set();
 const failed = new Set();
 const BUNDLED = /^fonts\/[\w.-]+\.(?:ttf|otf)$/u;
 const DEFAULT_FONT = "fonts/EBGaramond.ttf";
+// Hyphenators by their patterns: a tag in LANGUAGES, or "file:" and a
+// name for the user's own; the languages' being fetched, and those that
+// couldn't be.
+const hyphenators = {};
+const fetchingPatterns = new Set();
+const failedPatterns = new Set();
 let hyphenate = null;
 let last = null; // the last page drawn, for svg
 let requested = null; // the last compose request, to compose again when something arrives
@@ -150,6 +162,17 @@ async function handle(message) {
       toURL: (source) => URL.createObjectURL(new Blob([source], { type: "text/javascript" })),
     });
     for (const { modifier } of loaded) registry[modifier.id] = modifier;
+  } else if (message.type === "patterns") {
+    try {
+      const { patterns, exceptions, leftmin, rightmin } = message.data;
+      // Without hyphenmins, 2 and 2: the paragraph's own settings narrow them.
+      hyphenators[message.name] = createHyphenator(patterns, exceptions, { leftmin: leftmin ?? 2, rightmin: rightmin ?? 2 });
+      hyphenate = hyphenateWithLoaded();
+      composeAgain();
+      postMessage({ type: "patterns", id: message.id, name: message.name });
+    } catch (error) {
+      postMessage({ type: "patterns", id: message.id, error: error.message ?? String(error) });
+    }
   } else if (message.type === "svg") {
     postMessage({ type: "svg", markup: last ? render(last.result, last.story, last.frame, last.overlays, { paintOf: last.paintOf }) : "" });
   }
@@ -236,10 +259,10 @@ function paintsOf(paragraphs) {
   return (paragraph, char) => byChar[paragraph]?.[char] ?? null;
 }
 
-// Hyphenation patterns and fallback fonts, while the first font loads.
-// Without the patterns text just isn't hyphenated; without the fallback
-// fonts, text the font lacks shows as missing glyphs. Each composes the
-// last request again when it arrives.
+// US English's hyphenation patterns and the fallback fonts, fetched while
+// the first font loads. Without the patterns text just isn't hyphenated;
+// without the fallback fonts, text the font lacks shows as missing glyphs.
+// Each composes the last request again when it arrives.
 const composeAgain = () => {
   if (requested) scheduleCompose(requested);
 };
@@ -248,15 +271,52 @@ const fetched = async (url, as) => {
   if (!response.ok) throw new Error(`Could not fetch ${url}`);
   return response[as]();
 };
-Promise.all([fetched(PATTERNS, "text"), fetched(EXCEPTIONS, "text")])
-  .then(([patterns, exceptions]) => {
-    // US English for text in English or in no language; text in another
-    // language isn't hyphenated, there being no patterns for it here.
-    const english = createHyphenator(patterns, exceptions);
-    hyphenate = byLanguage({ en: english }, english);
-    composeAgain();
-  })
-  .catch((error) => console.error(error));
+
+// hyphenate(text, language) with the patterns loaded: the user's by their
+// name ("file:" and theirs), else the language's (patternsFor: "en-GB" has
+// British English's), US English's for text in no language. Text in a
+// language whose patterns are still being fetched isn't hyphenated till
+// they're here; then this is made again, a new function, so compose()'s
+// cache doesn't keep the breaks it found without them.
+function hyphenateWithLoaded() {
+  return (text, language) => {
+    const name = String(language ?? "").startsWith("file:") ? language : language ? patternsFor(language) : "en-us";
+    if (!name) return [];
+    if (hyphenators[name]) return hyphenators[name](text);
+    if (LANGUAGES[name]) fetchPatterns(name);
+    return [];
+  };
+}
+
+// A language's patterns (a tag in LANGUAGES), fetched once: US English's
+// from hyphenation/, the others from hyph-utf8's release on jsDelivr.
+function fetchPatterns(tag) {
+  if (hyphenators[tag] || fetchingPatterns.has(tag) || failedPatterns.has(tag)) return;
+  fetchingPatterns.add(tag);
+  postMessage({ type: "hyphenation", tag, state: "fetching" });
+  const { left, right, exceptions } = LANGUAGES[tag];
+  const text = async (kind) => {
+    const url = tag === "en-us" ? new URL(`../hyphenation/hyph-en-us.${kind}.txt`, import.meta.url) : `${PATTERNS_URL}hyph-${tag}.${kind}.txt`;
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Could not fetch hyph-${tag}.${kind}.txt (${response.status})`);
+    return response.text();
+  };
+  Promise.all([text("pat"), exceptions ? text("hyp") : ""])
+    .then(([patterns, words]) => {
+      hyphenators[tag] = createHyphenator(patterns, words, { leftmin: left, rightmin: right });
+      hyphenate = hyphenateWithLoaded();
+      postMessage({ type: "hyphenation", tag, state: "fetched" });
+      composeAgain();
+    })
+    .catch((error) => {
+      console.warn(`No ${tag} hyphenation:`, error);
+      failedPatterns.add(tag);
+      postMessage({ type: "hyphenation", tag, state: "failed", message: error.message ?? String(error) });
+    })
+    .finally(() => fetchingPatterns.delete(tag));
+}
+hyphenate = hyphenateWithLoaded();
+fetchPatterns("en-us");
 Promise.all(FALLBACKS.map(async (url) => loadFont(await fetched(url, "arrayBuffer"), url.split("/").pop())))
   .then((fonts) => {
     fallbackFonts = fonts;

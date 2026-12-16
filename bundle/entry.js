@@ -6,7 +6,7 @@
 
 export * from "../src/engine.js";
 export { shaperOf } from "../src/shaper.js";
-export { createHyphenator } from "../src/hyphenator.js";
+export { byLanguage, createHyphenator, readPatterns } from "../src/hyphenator.js";
 export { bidiOf } from "../src/bidi.js";
 export { lineBreaksOf } from "../src/linebreak.js";
 export { render } from "../src/render.js";

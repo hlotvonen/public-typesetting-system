@@ -55,6 +55,29 @@ test("hyphenation breaks a word and adds a hyphen", () => {
   assert.deepEqual(off.map((l) => lineText(text, l)), ["aaaa", "bbbbbbbbbb"]);
 });
 
+test("hyphenation.language hyphenates the paragraph's text in another language, but runs in one of their own", () => {
+  const text = "aaaa bbbbbbbbbb";
+  const asked = [];
+  const hyphenate = (t, language) => {
+    asked.push(language);
+    return language === "fi" ? [10] : [];
+  };
+  const set = (style, runs) => compose({ paragraphs: [{ text, runs, style: { font, fontSize: 10, leading: 12, ...style } }] },
+    createFrame(0, 0, 100, 1000), { checkFast: true, shape: shapeWith(), hyphenate }).lines.map((l) => lineText(text, l));
+  // In English, it has no points; in Finnish, bbbbb-bbbbb.
+  assert.deepEqual(set({ language: "en", hyphenation: { enabled: true } }), ["aaaa", "bbbbbbbbbb"]);
+  assert.deepEqual(asked, ["en"]);
+  asked.length = 0;
+  assert.deepEqual(set({ language: "en", hyphenation: { enabled: true, language: "fi" } }), ["aaaa bbbbb-", "bbbbb"]);
+  assert.deepEqual(asked, ["fi"]);
+  // With no language of its own, the same.
+  assert.deepEqual(set({ hyphenation: { enabled: true, language: "fi" } }), ["aaaa bbbbb-", "bbbbb"]);
+  // A run in a language of its own keeps it: the b's in German aren't hyphenated.
+  asked.length = 0;
+  assert.deepEqual(set({ language: "en", hyphenation: { enabled: true, language: "fi" } }, [{ start: 5, end: 15, language: "de" }]), ["aaaa", "bbbbbbbbbb"]);
+  assert.deepEqual(new Set(asked), new Set(["fi", "de"]));
+});
+
 test("a line may end after a dash between two words, before hyphenating", () => {
   const text = "aaaa bbbb—cccccc";
   const hyphenate = () => [12]; // cc-cccc

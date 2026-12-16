@@ -276,7 +276,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
         <option value="auto">Each paragraph's own</option>
       </select>
     </label>
-    <label class="field"><span>Language (BCP 47)</span><input type="text" id="language" value="" placeholder="e.g. en, ar, ja" size="6"></label>
+    <label class="field"><span>Language</span><select id="language"><option value="" selected>None</option></select></label>
     <label class="field"><span>OpenType features</span><input type="text" id="features" value="" placeholder="e.g. onum, smcp, -liga" size="12"></label>
     <label class="field"><span>Left indent (pt)</span><input type="number" id="indentLeft" value="0" step="0.1"></label>
     <label class="field"><span>Right indent (pt)</span><input type="number" id="indentRight" value="0" step="0.1"></label>
@@ -346,6 +346,16 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   <details class="section paragraph" data-section="Hyphenation" open>
     <summary>Hyphenation</summary>
     <label class="field"><span>Hyphenate</span><input type="checkbox" id="hyphenate" checked></label>
+    <label class="field"><span>Dictionary</span>
+      <select id="hyphenLanguage">
+        <option value="" selected>The text's language</option>
+        <optgroup id="hyphenLanguages" label="Languages"></optgroup>
+        <optgroup id="hyphenFilesGroup" label="Your patterns" hidden></optgroup>
+      </select>
+    </label>
+    <label class="field"><span>Your patterns (.pat.txt, .hyp.txt, .tex, .dic)</span><input type="file" id="hyphenFiles" accept=".txt,.tex,.dic" multiple></label>
+    <button type="button" id="forgetPatterns" title="Patterns you load are kept in this browser for when the page opens again">Forget my patterns</button>
+    <output id="hyphenNote"></output>
     <label class="field"><span>Words with at least (letters)</span><input type="number" id="hyphenMinWord" value="5" min="1" step="1"></label>
     <label class="field"><span>After first (letters)</span><input type="number" id="hyphenMinBefore" value="2" min="1" step="1"></label>
     <label class="field"><span>Before last (letters)</span><input type="number" id="hyphenMinAfter" value="2" min="1" step="1"></label>
@@ -449,7 +459,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <label class="field"><span>Size (pt)</span><input type="number" id="csFontSize" value="" min="0.1" step="0.1" placeholder="the paragraph's"></label>
     <label class="field"><span>Tracking (1/1000 em)</span><input type="number" id="csTracking" value="0" step="1"></label>
     <label class="field"><span>Horizontal scale (%)</span><input type="number" id="csHorizontalScale" value="100" min="1" step="1"></label>
-    <label class="field"><span>Language (BCP 47)</span><input type="text" id="csLanguage" value="" placeholder="the paragraph's" size="8"></label>
+    <label class="field"><span>Language</span><select id="csLanguage"><option value="">The paragraph's</option></select></label>
     <label class="field"><span>All caps</span><input type="checkbox" id="csAllCaps"></label>
     <label class="field"><span>Small caps</span>
       <select id="csSmallCaps">
@@ -578,7 +588,10 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     pinDirections, runsIn, setAttribute, setAxis, setModifier, setModifierParam, setOwn, setStyle, styleLook, withoutStyle, withStyles,
   } from "./demo/formatting.js";
   import { SAMPLES } from "./demo/samples.js";
-  import { forgetFonts, keepFont, keptFonts } from "./demo/font-store.js";
+  import { forgetFonts, forgetPatterns, keepFont, keepPatterns, keptFonts, keptPatterns } from "./demo/font-store.js";
+  import { LANGUAGES, patternsFor } from "./demo/hyphenation-languages.js";
+  import { LANGUAGES as TEXT_LANGUAGES } from "./demo/languages.js";
+  import { readPatterns } from "./src/hyphenator.js";
   import {
     basedOnChoices, controlsOf, copyStack, depthOf, engineStyleOf, followParagraphs, newParagraphStyle, ownControls, paragraphsIn,
     stackOf as paragraphStackOf, withoutParagraphStyle,
@@ -692,7 +705,10 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       showTimes(data.times);
     } else if (data.type === "error") {
       $("message").textContent = data.message;
-    } else if (data.type === "namedFont" || data.type === "fontAxes" || data.type === "svg") {
+    } else if (data.type === "hyphenation") {
+      fetchedPatterns.set(data.tag, data);
+      showHyphenationNote();
+    } else if (data.type === "namedFont" || data.type === "fontAxes" || data.type === "patterns" || data.type === "svg") {
       const key = data.type === "svg" ? "svg" : data.id;
       waiting.get(key)?.(data);
       waiting.delete(key);
@@ -769,6 +785,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     const weight = $("hyphenWeight").valueAsNumber;
     const factor = hyphenFactor(weight);
     $("hyphenWeightShown").value = `×${factor < 1 ? factor.toFixed(2) : factor < 10 ? factor.toFixed(1) : factor.toFixed(0)}`;
+    showHyphenationNote();
     const { bad: badTabs } = parseTabStops($("tabStops").value);
     $("tabsNote").value = badTabs.length ? `Invalid: ${badTabs.join(", ")}` : "";
     $("text").dir = $("direction").value; // the text box reads as the text is set
@@ -919,6 +936,17 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     selectionChanged();
   }
 
+  // The Language menus, the paragraph's and the Character panel's: the
+  // languages in languages.js, by name with their BCP 47 tags. A tag not
+  // among them (from saved or imported settings) gets an entry of its own.
+  for (const id of ["language", "csLanguage"]) {
+    $(id).append(...[...TEXT_LANGUAGES].sort(([, a], [, b]) => a.localeCompare(b)).map(([tag, name]) => new Option(`${name} (${tag})`, tag)));
+  }
+  function showLanguageOption(menu, value) {
+    if (typeof value !== "string" || !value.trim() || [...menu.options].some((option) => option.value === value)) return;
+    menu.append(new Option(value, value));
+  }
+
   // The sidebar's controls and what each sets: an attribute of the layout
   // or paint, its value with nothing set (plain; "", the paragraph's), and
   // its scale in the control (percent for a fraction). Stroke is its color,
@@ -1013,6 +1041,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       const value = shown[group][name];
       const mixed = value === MIXED;
       const given = value === undefined || mixed ? plain : value;
+      if (id === "csLanguage") showLanguageOption($(id), given);
       showValue($(id), typeof given === "number" ? Math.round(given * scale * 1000) / 1000 : invert ? !given : given, mixed);
     }
     // After the controls, which show Weight's placeholder as theirs.
@@ -1791,6 +1820,101 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     scheduleUpdate();
   });
 
+  // Hyphenation: the Dictionary menu, the patterns the paragraph style
+  // hyphenates with: the text's language's (patternsFor), one of
+  // LANGUAGES', or the user's own, loaded from files by "file:" and the
+  // files' name, kept in this browser (font-store.js) and loaded again
+  // when the page opens. The worker fetches a language's when text first
+  // needs them, and says how that went: fetchedPatterns, by tag.
+  const fetchedPatterns = new Map();
+  const loadedPatterns = new Set();
+  let patternsNote = ""; // about the files last loaded
+  $("hyphenLanguages").append(...Object.entries(LANGUAGES)
+    .sort(([, a], [, b]) => a.name.localeCompare(b.name))
+    .map(([tag, { name }]) => new Option(name, tag)));
+  const patternsLabel = (value) => (value.startsWith("file:")
+    ? `${value.slice(5)}${loadedPatterns.has(value) ? "" : " (load it again)"}`
+    : LANGUAGES[value]?.name ?? value);
+  // A menu entry for the user's patterns named value, if it has none.
+  function showPatternsOption(value) {
+    if (typeof value !== "string" || !value.startsWith("file:")) return;
+    const group = $("hyphenFilesGroup");
+    group.hidden = false;
+    const option = [...group.children].find((each) => each.value === value);
+    if (option) option.textContent = patternsLabel(value);
+    else group.append(new Option(patternsLabel(value), value));
+  }
+  // Which patterns the style edited hyphenates with, or why it doesn't.
+  function showHyphenationNote() {
+    const chosen = $("hyphenLanguage").value;
+    const language = $("language").value.trim();
+    const tag = chosen || (language ? patternsFor(language) : "en-us");
+    const fetch = fetchedPatterns.get(tag);
+    let note;
+    if (chosen.startsWith("file:")) note = loadedPatterns.has(chosen) ? "" : `${chosen.slice(5)} isn't loaded. Choose its files again.`;
+    else if (!tag) note = `No patterns for ${language}: its text isn't hyphenated.`;
+    else if (fetch?.state === "fetching") note = `Fetching ${patternsLabel(tag)}…`;
+    else if (fetch?.state === "failed") note = `Couldn't fetch ${patternsLabel(tag)}: ${fetch.message}`;
+    else note = chosen ? "" : `Patterns: ${patternsLabel(tag)}`;
+    $("hyphenNote").value = [patternsNote, note].filter(Boolean).join(" ");
+  }
+  // Patterns handed to the worker by name; true if it took them.
+  async function usePatterns(name, data) {
+    const answer = await ask({ type: "patterns", name, data });
+    if (answer.error) return false;
+    loadedPatterns.add(name);
+    showPatternsOption(name);
+    return true;
+  }
+  // Files chosen: those with the same name but for .pat.txt and .hyp.txt
+  // (hyph-en-us.pat.txt and hyph-en-us.hyp.txt), or .tex, .dic or .txt,
+  // are one set of patterns, by that name. The last set loaded is chosen.
+  $("hyphenFiles").addEventListener("change", async (event) => {
+    const files = [...event.target.files];
+    event.target.value = ""; // so the same files can be chosen again
+    const sets = new Map();
+    for (const file of files) {
+      const base = file.name.replace(/\.(?:pat|hyp)\.txt$|\.(?:tex|dic|txt)$/iu, "");
+      sets.set(base, [...(sets.get(base) ?? []), file]);
+    }
+    const loaded = [];
+    const problems = [];
+    for (const [base, group] of sets) {
+      const name = `file:${base}`;
+      try {
+        const read = await Promise.all(group.map(async (file) => readPatterns(await file.arrayBuffer())));
+        const join = (key) => read.map((each) => each[key]).filter(Boolean).join("\n");
+        const data = {
+          patterns: join("patterns"), exceptions: join("exceptions"),
+          leftmin: read.find((each) => each.leftmin !== null)?.leftmin ?? null,
+          rightmin: read.find((each) => each.rightmin !== null)?.rightmin ?? null,
+        };
+        if (!(await usePatterns(name, data))) throw new Error("The patterns couldn't be read");
+        keepPatterns(name, data);
+        loaded.push(name);
+      } catch (error) {
+        problems.push(`${group.map((file) => file.name).join(", ")}: ${error.message ?? error}`);
+      }
+    }
+    patternsNote = [loaded.length ? `Loaded ${loaded.map((name) => name.slice(5)).join(", ")}.` : "", ...problems].filter(Boolean).join(" ");
+    if (loaded.length) {
+      $("hyphenLanguage").value = loaded.at(-1);
+      $("hyphenLanguage").dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    showHyphenationNote();
+  });
+  // The patterns kept, loaded again as the page opens.
+  async function useKeptPatterns() {
+    for (const { name, data } of await keptPatterns()) await usePatterns(name, data);
+    showPatternsOption($("hyphenLanguage").value);
+    showHyphenationNote();
+  }
+  $("forgetPatterns").addEventListener("click", async () => {
+    await forgetPatterns();
+    patternsNote = "Patterns forgotten.";
+    showHyphenationNote();
+  });
+
   // Overlay toggles.
 
   $("overlayToggles").replaceChildren(...OVERLAYS.map((overlay) => {
@@ -2183,6 +2307,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       }
       replaceText(toTextBox(sample.text));
       $("direction").value = sample.direction;
+      showLanguageOption($("language"), sample.language);
       $("language").value = sample.language;
       if ($("bundledFont").value !== sample.font) {
         $("bundledFont").value = sample.font;
@@ -2358,6 +2483,8 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     for (const [id, value] of Object.entries(controls ?? {})) {
       const element = $(id);
       if (!element || element.type === "file") continue;
+      if (id === "hyphenLanguage") showPatternsOption(value);
+      if (id === "language") showLanguageOption(element, value);
       if (element.type === "checkbox") element.checked = Boolean(value);
       else element.value = value ?? "";
     }
@@ -2607,6 +2734,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   buildStack();
   showSelection(true);
   await useKeptFonts();
+  await useKeptPatterns();
   await showParagraphFont(!saved);
   requestAnimationFrame(() => { restoring = false; });
 </script>

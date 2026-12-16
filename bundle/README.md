@@ -89,6 +89,21 @@ Both are ES modules, and they work in module workers too.
 
 PTS hyphenates with TeX's patterns (Liang's algorithm). It comes with none: pass `createHyphenator()` the text of a language's `.pat.txt` file, and of its `.hyp.txt` file of exceptions if you like, from [hyph-utf8](https://github.com/hyphenation/tex-hyphen/tree/master/hyph-utf8/tex/generic/hyph-utf8/patterns/txt). Without a `hyphenate`, text isn't hyphenated.
 
+`readPatterns()` reads a pattern file of another format into what `createHyphenator()` takes. It reads hyph-utf8's `.pat.txt` and `.hyp.txt` files, TeX's `.tex` files and LibreOffice's `.dic` files. Pass it the file's text, or its bytes for a `.dic` file in an encoding other than UTF-8. It also gives the file's hyphenmins, where the file has them: the fewest letters before and after a hyphen that the patterns were made for. A file with no patterns and no exceptions throws an error.
+
+```js
+const { patterns, exceptions, leftmin, rightmin } = readPatterns(await (await fetch("hyph_fi_FI.dic")).arrayBuffer());
+const finnish = createHyphenator(patterns, exceptions, { leftmin: leftmin ?? 2, rightmin: rightmin ?? 2 });
+```
+
+`compose()` calls `hyphenate(text, language)` with each run's language. `byLanguage()` makes one `hyphenate` from hyphenators by language tag. A tag without a hyphenator falls back to the same tag without its last subtag: `en-GB` uses the `en-gb` hyphenator if there is one, else the `en` one. Text with no language uses the fallback, the second argument. Text in a language with no hyphenator isn't hyphenated.
+
+```js
+const hyphenate = byLanguage({ "en-us": english, "en-gb": british, en: english, fi: finnish }, english);
+```
+
+The paragraph style's `hyphenation.language` hyphenates the paragraph in another language than its `language`, without changing how the text is shaped. For example, `{ language: "en", hyphenation: { enabled: true, language: "en-gb" } }` sets English text with British hyphenation. A run with a language of its own keeps that language.
+
 ## Modifiers
 
 `modifiers` are the built-in ones. Your own are objects of the same shape, added to the registry. `modifiers/README.md` is the guide to writing them.

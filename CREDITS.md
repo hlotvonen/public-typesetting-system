@@ -27,6 +27,8 @@ The demo uses the fonts in this section. All of them are under the [SIL Open Fon
 
 In the browser, PTS hyphenates US English with the patterns by Gerard D.C. Kuiken (© 1990, 2004, 2005). The patterns are unmodified copies from the [hyph-utf8](https://github.com/hyphenation/tex-hyphen) package. [hyphenation/NOTICE.txt](hyphenation/NOTICE.txt) contains their licence. The InDesign plug-in uses InDesign's own hyphenation instead.
 
+The demo also hyphenates 78 other languages and spellings with their hyph-utf8 patterns. The demo fetches each language's patterns from jsDelivr when text in that language first needs them. The fetched files come from the hyph-utf8 release `CTAN-2024.12.31`, and this repository has no copies of them. Each language's authors and licence are in the header of its `.tex` file in hyph-utf8. [demo/hyphenation-languages.js](demo/hyphenation-languages.js) lists the languages.
+
 ## 4. Algorithms and standards
 
 PTS implements the published methods and standards in this section.

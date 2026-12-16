@@ -182,7 +182,11 @@ const LANGUAGE_SETTINGS = ["lineBreak", "cjk", "wordGap"];
 // whole, as InDesign's Hyphenate Last Word unticked. zone, InDesign's
 // Hyphenation Zone, in points: a word isn't hyphenated if the line without
 // it is ragged by less (0: off); in the paragraph composer, its hyphen's
-// penalty counts twice instead (inZone).
+// penalty counts twice instead (inZone). language, if given, is the
+// language (BCP 47, or a name options.hyphenate knows) to hyphenate the
+// paragraph's text in, instead of the paragraph's language: text in a run
+// of another language of its own is still hyphenated in that one. It
+// changes hyphenation only, not shaping or line breaks.
 export const DEFAULT_HYPHENATION = {
   enabled: false, minWord: 5, minBefore: 2, minAfter: 2, limit: 3, penalty: 50, weight: 5, capitalized: true, lastWord: true, zone: 0,
 };
@@ -405,7 +409,7 @@ export function compose(story, frame, options) {
     // whatever the hyphenation settings, for hooks (gaps, decorate) that
     // want its syllables.
     let points = null;
-    const hyphenationPoints = () => (points ??= hyphenate ? hyphenationPointsOf(paragraph.text, runs, hyphenate) : []);
+    const hyphenationPoints = () => (points ??= hyphenate ? hyphenationPointsOf(paragraph.text, runs, hyphenate, style) : []);
     // The runs as shaped: neighbors that differ only in No Break are one, so
     // it doesn't change how the text is kerned or ligated.
     const shapedGiven = shapingRuns(givenRuns);
@@ -3371,7 +3375,7 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
         if (word[0].includes(SOFT_HYPHEN)) for (let k = word.index + 1; k < word.index + word[0].length; k++) soft.add(k);
       }
     }
-    for (const k of hyphenationPointsOf(text, runs, hyphenate)) {
+    for (const k of hyphenationPointsOf(text, runs, hyphenate, style)) {
       const j = itemAt.get(k);
       if (taken.has(j) || k > lastWord || joined(k) || soft.has(k) || !hyphenAllowed(text, k, settings)) continue;
       if (j !== undefined) {
@@ -3392,12 +3396,19 @@ function breakCandidates(paragraph, items, runs, scripts, style, shapeText, hyph
 }
 
 // Where text may hyphenate, in order: hyphenate(text, language) for each
-// language its runs are in, each keeping its points where the letter before
-// is in a run in that language. One call if they're all in one.
-function hyphenationPointsOf(text, runs, hyphenate) {
-  const languages = [...new Set(runs.map((run) => run.language))];
+// language its runs are hyphenated in, each keeping its points where the
+// letter before is in a run hyphenated in that language. One call if
+// they're all in one. A run in the paragraph's language is hyphenated in
+// style.hyphenation.language, if there is one.
+function hyphenationPointsOf(text, runs, hyphenate, style) {
+  const override = style.hyphenation.language;
+  const hyphenatedIn = (run) => (override && run.language === style.language ? override : run.language);
+  const languages = [...new Set(runs.map(hyphenatedIn))];
   if (languages.length === 1) return hyphenate(text, languages[0]);
-  const languageAt = (k) => runs.find((run) => run.start < k && k <= run.end)?.language;
+  const languageAt = (k) => {
+    const run = runs.find((each) => each.start < k && k <= each.end);
+    return run ? hyphenatedIn(run) : undefined;
+  };
   return languages.flatMap((language) => hyphenate(text, language).filter((k) => languageAt(k) === language)).sort((a, b) => a - b);
 }
 
