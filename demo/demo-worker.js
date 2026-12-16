@@ -34,7 +34,8 @@
 //             { x, y, width, height, autoHeight, side, wraps }: with
 //             autoHeight, height is ignored and the frame is as tall as the
 //             text.
-//   svg       {}: answered with svg { markup }, the page last drawn as SVG
+//   svg       {}: answered with svg { markup }, the page last drawn as SVG,
+//             without its overlays
 // Messages out: ready {} once loaded (messages sent before then may be lost),
 // hyphenation { tag, state, message } as a language's patterns are fetched
 // (state "fetching", "fetched" or "failed", with the error's message),
@@ -174,7 +175,8 @@ async function handle(message) {
       postMessage({ type: "patterns", id: message.id, error: error.message ?? String(error) });
     }
   } else if (message.type === "svg") {
-    postMessage({ type: "svg", markup: last ? render(last.result, last.story, last.frame, last.overlays, { paintOf: last.paintOf }) : "" });
+    // The text alone: no overlays, nor room for them.
+    postMessage({ type: "svg", markup: last ? render(last.result, last.story, last.frame, "", { paintOf: last.paintOf, metaMargin: false }) : "" });
   }
 }
 
@@ -207,7 +209,7 @@ function composeAndDraw({ paragraphs, styles, frame: frameOptions, overlays: sho
     : composed;
   const t1 = performance.now();
   const overlayMarkup = overlays(result, story, frame, new Set(shown));
-  last = { result, story, frame, overlays: overlayMarkup, paintOf };
+  last = { result, story, frame, paintOf };
   if (canvas) {
     const size = drawCanvas(canvas, result, frame, PX * pixelRatio, { paintOf });
     const t2 = performance.now();

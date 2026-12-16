@@ -7,10 +7,13 @@ const META_WIDTH = 260;  // right margin for the meta overlay
 const fontIds = new WeakMap();
 let nextFontId = 0;
 
+// options.metaMargin: false leaves out the room on the right for the meta
+// overlay, for a page drawn without overlays: the frame then has MARGIN on
+// its right, as on its left in the demo.
 // options.paintOf(paragraph, char) → Paint | null: how each character is
 // drawn (Paint, below), by its paragraph's index in the story and its index
 // in the paragraph's text; null, or no paintOf, draws it plain, in black.
-export function render(result, story, frame, overlayMarkup = "", { paintOf } = {}) {
+export function render(result, story, frame, overlayMarkup = "", { paintOf, metaMargin = true } = {}) {
   const { lines } = result;
   const defs = new Map();
   const marks = [];
@@ -98,7 +101,7 @@ export function render(result, story, frame, overlayMarkup = "", { paintOf } = {
   });
   for (const item of result.items) drawItem(item, item.baseline, null);
 
-  const { width, height } = pageSize(result, frame);
+  const { width, height } = pageSize(result, frame, { metaMargin });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${n(width)}pt" height="${n(height)}pt" viewBox="0 0 ${n(width)} ${n(height)}">`
     + `<defs>${[...defs.values()].join("")}</defs>`
     + `<g id="text">${marks.join("")}</g>`
@@ -413,10 +416,11 @@ function decoration(kind, given, item, paint, lineBaseline) {
 }
 
 // The page's size in points: the frame with its margin, room for the meta
-// overlay on the right, and as far down as the lines go.
-export function pageSize({ lines }, frame) {
+// overlay on the right (or, without metaMargin, MARGIN), and as far down as
+// the lines go.
+export function pageSize({ lines }, frame, { metaMargin = true } = {}) {
   const bottom = lines.reduce((max, line) => Math.max(max, line.baseline + line.descent), frame.y + frame.height);
-  return { width: frame.x + frame.width + META_WIDTH, height: bottom + MARGIN * 2 };
+  return { width: frame.x + frame.width + (metaMargin ? META_WIDTH : MARGIN), height: bottom + MARGIN * 2 };
 }
 
 export function n(value) {

@@ -2358,8 +2358,8 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     URL.revokeObjectURL(link.href);
   });
 
-  // The page as SVG, from the worker: the text as glyph outlines, with the
-  // overlays shown.
+  // The page as SVG, from the worker: the text as glyph outlines, without
+  // the overlays.
   $("downloadSVG").addEventListener("click", async () => {
     const { markup } = await ask({ type: "svg" });
     if (!markup) return;

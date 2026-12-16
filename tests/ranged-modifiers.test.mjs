@@ -301,6 +301,13 @@ test("Sperrsatz: spaced between its letters, not after, and the spaces around it
   assert.deepEqual(glyphsOf(both).map((item) => item.x), [0, 10, 20, 27, 38, 48, 55, 65]);
 });
 
+test("render: room for the meta overlay on the right, or without metaMargin the frame's margin", () => {
+  const frame = createFrame(24, 24, 100, 100);
+  const width = (svg) => Number(svg.match(/viewBox="0 0 ([\d.]+)/)[1]);
+  assert.equal(width(render({ lines: [], items: [] }, null, frame)), 24 + 100 + 260);
+  assert.equal(width(render({ lines: [], items: [] }, null, frame, "", { metaMargin: false })), 24 + 100 + 24);
+});
+
 test("Gradient, Color by place and Hide: paints on items, drawn over the text's own", () => {
   const [gradient] = set("abc d", [{ start: 0, end: 3, modifiers: [use("gradient", { from: "#000000", to: "#ffffff", along: "text" })] }]).lines;
   assert.deepEqual(gradient.items.map((item) => item.paint?.fill), ["#000000", "#808080", "#ffffff", undefined, undefined]);
