@@ -1,0 +1,377 @@
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+* {
+  box-sizing: border-box;
+}
+
+body {
+  --panel: 22rem;
+  display: grid;
+  grid-template-columns: var(--panel) 1fr var(--panel);
+  grid-template-areas: "controls output styles";
+  align-items: start;
+  font-size: 11pt;
+}
+h1 {
+  font-size: 12pt;
+  margin: 0;
+  color:red;
+}
+
+#controls {
+  background: #f1f1f1;
+  grid-area: controls;
+  display: grid;
+  overflow: auto;
+  height: 100%;
+}
+
+#characterPanel {
+  background: #f1f1f1;
+  grid-area: styles;
+  display: grid;
+  align-content: start;
+  overflow: auto;
+  height: 100%;
+}
+
+#output {
+  grid-area: output;
+  overflow: auto;
+  height: 100%;
+}
+
+details.section {
+  background: #f1f1f1;
+  border: 2px groove #ddd;
+  margin: 0;
+  padding: 0.2rem;
+}
+
+details.section:not([open]) {
+  padding-bottom: 0.2rem;
+}
+
+details.section>summary {
+  cursor: pointer;
+  margin-bottom: 0.2rem;
+  font-weight: bold;
+  font-family: sans-serif;
+}
+
+details.section:not([open])>summary {
+  margin-bottom: 0;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "label input";
+}
+
+.field>span {
+  grid-area: label;
+}
+
+.field> :not(span) {
+  grid-area: input;
+}
+
+.field.range {
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "label value" "input input";
+}
+
+.field.range>output {
+  grid-area: value;
+}
+
+#text {
+  width: 100%;
+  box-sizing: border-box;
+  tab-size: 4;
+}
+
+#characterStyles {
+  margin: 0.2rem 0;
+}
+
+#characterStyles li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.2rem;
+  align-items: start;
+}
+
+#characterStyles button.run {
+  font: inherit;
+  text-align: start;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+#characterStyles button.run:hover {
+  text-decoration: underline;
+}
+
+#characterPanel label.mixed>span {
+  font-style: italic;
+  color: #777;
+}
+
+/* A setting not at its default (showChanged). */
+.changed {
+  background: #00ff00;
+}
+
+/* Editing a named style: what changes isn't the selection. */
+#characterPanel.editing-style {
+  background: #f6e3a8;
+}
+
+#csStyleList,
+#psList {
+  list-style: none;
+  padding: 0;
+  margin: 0.2rem 0;
+}
+
+#psList .here {
+  color: #777;
+  margin-left: 0.3em;
+}
+
+#csStyleList button {
+  padding: 0 0.2rem;
+  margin-left: 0.2rem;
+}
+
+#characterPanel.editing-style .text-only,
+#characterPanel:not(.editing-style) .style-only {
+  display: none;
+}
+
+#characterPanel details {
+  margin: 0.25rem 0;
+}
+
+#characterPanel summary {
+  cursor: pointer;
+}
+
+/* Selecting on the page: the selection and caret drawn over the text. */
+#page,
+#svgPage {
+  position: relative;
+  cursor: text;
+  user-select: none;
+}
+
+#selectionLayer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+#selectionLayer rect {
+  fill: rgb(0 110 255 / 0.25);
+}
+
+#selectionLayer.inactive rect {
+  fill: rgb(0 0 0 / 0.12);
+}
+
+#selectionLayer .caret {
+  animation: blink 1s steps(1) infinite;
+}
+
+#selectionLayer .caret line {
+  stroke: #000;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+#selectionLayer .caret polygon {
+  fill: #ff0000aa;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+#csModifiers {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.hint {
+  color: #666;
+  font-size: 0.85em;
+  margin: 0.25rem 0;
+}
+
+#stack {
+  display: grid;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+/* A modifier, collapsible: its name, on checkbox and buttons, its
+   settings under them. */
+.modifier {
+  background: #eee;
+  border: 2px ridge #ccc;
+  padding: 0.2rem;
+  margin: 0;
+  font-size: 0.9em;
+}
+
+.modifier summary {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.modifier summary::-webkit-details-marker {
+  display: none;
+}
+
+.modifier summary::before {
+  content: "▸";
+}
+
+.modifier details[open]>summary::before {
+  content: "▾";
+}
+
+.modifier .name {
+  flex: 1;
+  font-weight: bold;
+  font-family: sans-serif;
+}
+
+.modifier .params {
+  display: grid;
+}
+
+/* Justification: one row per means, minimum / desired / maximum. */
+.justification {
+  display: grid;
+  grid-template-columns: 1fr repeat(3, 4.5rem);
+  grid-template-areas: "label min desired max";
+}
+
+.justification>input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+#toggleOverlays {
+  position: fixed;
+  top: 0.5rem;
+  right: calc(var(--panel) + 0.5rem);
+  font: inherit;
+}
+
+#timing {
+  position: fixed;
+  bottom: 0.5rem;
+  right: calc(var(--panel) + 0.5rem);
+  color: #888;
+}
+
+/* The text drawn on a canvas by the worker, the overlays in SVG over it. */
+#page {
+  position: relative;
+}
+
+#page canvas {
+  display: block;
+}
+
+#overlayLayer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+#message {
+  white-space: pre-wrap;
+  margin: 1rem;
+}
+
+/*********** Baseline, reset styles ***********/
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  width: 100%;
+}
+
+/* Removes default focus */
+input[type="range"]:focus {
+  outline: none;
+}
+
+/******** Chrome, Safari, Opera and Edge Chromium styles ********/
+/* slider track */
+input[type="range"]::-webkit-slider-runnable-track {
+  background-color: #808080;
+  border-radius: 0rem;
+  height: 0.1rem;
+}
+
+/* slider thumb */
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  /* Override default look */
+  appearance: none;
+  margin-top: -7.2px;
+  /* Centers thumb on the track */
+  background-color: #808080;
+  border-radius: 0rem;
+  height: 1rem;
+  width: 0.5rem;
+}
+
+input[type="range"]:focus::-webkit-slider-thumb {
+  outline: 3px solid #808080;
+  outline-offset: 0.125rem;
+}
+
+/*********** Firefox styles ***********/
+/* slider track */
+input[type="range"]::-moz-range-track {
+  background-color: #808080;
+  border-radius: 0rem;
+  height: 0.1rem;
+}
+
+/* slider thumb */
+input[type="range"]::-moz-range-thumb {
+  background-color: #808080;
+  border: none;
+  /*Removes extra border that FF applies*/
+  border-radius: 0rem;
+  height: 1rem;
+  width: 0.5rem;
+}
+
+input[type="range"]:focus::-moz-range-thumb {
+  outline: 1px solid #808080;
+  outline-offset: 1px;
+}

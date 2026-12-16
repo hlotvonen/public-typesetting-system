@@ -253,7 +253,9 @@ export const FORBIDDEN = 10000;
 // full width: a sliver beside a wrap object can't hold a word.
 export const MIN_SPAN_EMS = 3;
 
-// Auto leading, as in InDesign: this much of the font size.
+// Auto leading, as in InDesign: this much of the font size, unless the
+// paragraph style's autoLeading (a fraction of the size, as InDesign's
+// Auto Leading percentage: 1.2 is 120%) says otherwise.
 export const AUTO_LEADING = 1.2;
 
 const EPSILON = 1e-6;
@@ -366,9 +368,10 @@ export function compose(story, frame, options) {
       singleWord: SINGLE_WORD.includes(paragraph.style.singleWord) ? paragraph.style.singleWord : "start",
       features: featureList(paragraph.style.features),
       listMarker: listMarkerOf(paragraph.style.list, paragraph.text, listCounts),
+      autoLeading: autoLeadingOf(paragraph.style),
     };
     // Text shaped on its own, in the paragraph's style, or in a run's.
-    const styleRun = resolveRun(coverRuns("", [], style)[0]);
+    const styleRun = resolveRun(coverRuns("", [], style)[0], style);
     const shapeText = (text, run = styleRun) => shapeSpan(
       textInfo(text, direction, bidi), 0, text.length, shapingStyleOf(paragraph.style, { ...styleRun, ...run }), style,
       shape, run.font === style.font,
@@ -404,7 +407,7 @@ export function compose(story, frame, options) {
     callEach(stack, "styleRuns", (hook, params) => {
       givenRuns = coverRuns(paragraph.text, hook(givenRuns.map((run) => ({ ...run })), indexed({ ...base }), params) ?? givenRuns, style);
     });
-    const runs = givenRuns.map(resolveRun);
+    const runs = givenRuns.map((run) => resolveRun(run, style));
     // Where the hyphenator would break the text, in its runs' languages,
     // whatever the hyphenation settings, for hooks (gaps, decorate) that
     // want its syllables.
@@ -413,7 +416,7 @@ export function compose(story, frame, options) {
     // The runs as shaped: neighbors that differ only in No Break are one, so
     // it doesn't change how the text is kerned or ligated.
     const shapedGiven = shapingRuns(givenRuns);
-    const shaped = shapedGiven.map(resolveRun);
+    const shaped = shapedGiven.map((run) => resolveRun(run, style));
     // The items, from the cache if what shaping reads is as it was: the text
     // and its levels, the runs, and the style's language, width axis and
     // font, and the anchored objects. Items aren't changed after shaping.
@@ -2232,7 +2235,7 @@ function shapeAt(segment, style, shape, withAxis = true) {
 // The paragraph's runs, covering its text in order, each with its font, size
 // and leading in points: paragraph.runs over the style.
 export function runsOf(paragraph, style) {
-  return coverRuns(paragraph.text, paragraph.runs, style).map(resolveRun);
+  return coverRuns(paragraph.text, paragraph.runs, style).map((run) => resolveRun(run, style));
 }
 
 const DIRECTIONS = ["ltr", "rtl"];
@@ -2546,13 +2549,20 @@ function variationsFor(font, variations) {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function resolveRun(run) {
-  return { ...run, leading: leadingOf(run.leading, run.fontSize) };
+function resolveRun(run, style) {
+  return { ...run, leading: leadingOf(run.leading, run.fontSize, autoLeadingOf(style)) };
 }
 
-// Leading in points: a number, or "auto", AUTO_LEADING of the size.
-export function leadingOf(leading, fontSize) {
-  return leading === "auto" ? AUTO_LEADING * fontSize : leading;
+// Leading in points: a number, or "auto", autoLeading of the size.
+export function leadingOf(leading, fontSize, autoLeading = AUTO_LEADING) {
+  return leading === "auto" ? autoLeading * fontSize : leading;
+}
+
+// A paragraph style's auto leading, a fraction of the size: its
+// autoLeading if that's a number above 0, else AUTO_LEADING.
+export function autoLeadingOf(style) {
+  const value = style?.autoLeading;
+  return typeof value === "number" && value > 0 ? value : AUTO_LEADING;
 }
 
 // An anchored object's character, as InDesign's: the object is set where it is.

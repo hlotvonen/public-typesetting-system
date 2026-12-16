@@ -55,6 +55,21 @@ test("hyphenation breaks a word and adds a hyphen", () => {
   assert.deepEqual(off.map((l) => lineText(text, l)), ["aaaa", "bbbbbbbbbb"]);
 });
 
+test("auto leading is 120% of the size, or the paragraph style's autoLeading", () => {
+  const text = "aaaa bbbb cccc dddd";
+  const gaps = (style) => {
+    const lines = compose({ paragraphs: [{ text, style: { font, fontSize: 10, leading: "auto", ...style } }] },
+      createFrame(0, 0, 50, 1000), { checkFast: true, shape: shapeWith() }).lines;
+    return lines.slice(1).map((line, k) => Math.round((line.baseline - lines[k].baseline) * 1000) / 1000);
+  };
+  assert.deepEqual(gaps({}), [12, 12, 12]);
+  assert.deepEqual(gaps({ autoLeading: 1.5 }), [15, 15, 15]);
+  // Not a number above 0: 120%.
+  assert.deepEqual(gaps({ autoLeading: 0 }), [12, 12, 12]);
+  // A fixed leading isn't changed.
+  assert.deepEqual(gaps({ leading: 11, autoLeading: 1.5 }), [11, 11, 11]);
+});
+
 test("hyphenation.language hyphenates the paragraph's text in another language, but runs in one of their own", () => {
   const text = "aaaa bbbbbbbbbb";
   const asked = [];

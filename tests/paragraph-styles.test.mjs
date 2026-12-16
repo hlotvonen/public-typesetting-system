@@ -114,6 +114,10 @@ test("the engine's paragraph style from a style's controls", () => {
   assert.deepEqual(style.modifiers, [{ id: "x" }]);
   // Auto leading; a size not above 0, or none, can't be set.
   assert.equal(engineStyleOf({ ...controls, autoLeading: true, leading: null }).leading, "auto");
+  // Auto leading's amount: a fraction of its percent; none (120%) if not set or not above 0.
+  assert.equal(engineStyleOf({ ...controls, autoLeadingPercent: 150 }).autoLeading, 1.5);
+  assert.equal("autoLeading" in style, false);
+  assert.equal("autoLeading" in engineStyleOf({ ...controls, autoLeadingPercent: 0 }), false);
   assert.equal(engineStyleOf({ ...controls, fontSize: 0 }), null);
   assert.equal(engineStyleOf({ ...controls, wordSpaceDesired: null }), null);
   assert.equal(engineStyleOf({ ...controls, tolerance: -1 }), null);

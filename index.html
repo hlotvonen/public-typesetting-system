@@ -4,169 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Public Typesetting System</title>
-<style>
-  html, body { height: 100%; margin:0;}
-  body {
-    --panel: 20rem; /* the character styles' sidebar, on the right */
-    display: grid;
-    grid-template-columns: minmax(18rem, 24rem) 1fr var(--panel);
-    grid-template-areas: "controls output styles";
-    align-items: start;
-    font-family: monospace;
-    font-size: 9pt;
-  }
-  #controls { background:#eee; grid-area: controls; display: grid; overflow: auto; height: 100%;}
-  #characterPanel { background:#eee; grid-area: styles; display: grid; align-content: start; overflow: auto; height: 100%; }
-  #output { grid-area: output; overflow: auto; height: 100%; }
-
-  /* Each section, collapsible, as a fieldset was. */
-  details.section {
-    background: white;
-    border: 2px groove #ccc;
-    margin: 0;
-    padding: 0.2rem;
-  }
-  details.section:not([open]) { padding-bottom: 0.2rem; }
-  details.section > summary { cursor: pointer; margin-bottom: 0.2rem; }
-  details.section:not([open]) > summary { margin-bottom: 0; }
-  .field {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    grid-template-areas: "label input";
-  }
-  .field > span { grid-area: label; }
-  .field > :not(span) { grid-area: input; }
-  .field.range {
-    grid-template-columns: 1fr auto;
-    grid-template-areas: "label value" "input input";
-  }
-  .field.range > output { grid-area: value; }
-
-  #text { width: 100%; box-sizing: border-box; tab-size: 4; }
-  #characterStyles { margin: 0.2rem 0; }
-  #characterStyles li { display: grid; grid-template-columns: 1fr auto; gap: 0.2rem; align-items: start; }
-  #characterStyles button.run { font: inherit; text-align: start; background: none; border: none; padding: 0; cursor: pointer; }
-  #characterStyles button.run:hover { text-decoration: underline; }
-  #characterPanel label.mixed > span { font-style: italic; color: #777; }
-  /* Editing a named style: what changes isn't the selection. */
-  #characterPanel.editing-style { background: #f6e3a8; }
-  #csStyleList, #psList { list-style: none; padding: 0; margin: 0.2rem 0; }
-  #psList .here { color: #777; margin-left: 0.3em; }
-  #csStyleList button { padding: 0 0.2rem; margin-left: 0.2rem; }
-  #characterPanel.editing-style .text-only, #characterPanel:not(.editing-style) .style-only { display: none; }
-  #characterPanel details { margin: 0.25rem 0; }
-  #characterPanel summary { cursor: pointer; }
-
-  /* Selecting on the page: the selection and caret drawn over the text. */
-  #page, #svgPage { position: relative; cursor: text; user-select: none; }
-  #selectionLayer { position: absolute; left: 0; top: 0; pointer-events: none; }
-  #selectionLayer rect { fill: rgb(0 110 255 / 0.25); }
-  #selectionLayer.inactive rect { fill: rgb(0 0 0 / 0.12); }
-  #selectionLayer .caret { animation: blink 1s steps(1) infinite; }
-  #selectionLayer .caret line { stroke: #000; stroke-width: 1px; vector-effect: non-scaling-stroke; }
-  #selectionLayer .caret polygon { fill: #ff0000aa; }
-  @keyframes blink { 50% { opacity: 0; } }
-  #csModifiers { padding: 0; margin: 0; list-style: none; }
-  .hint { color: #666; font-size: 0.85em; margin: 0.25rem 0; }
-
-  #stack { display: grid; padding:0; margin:0; list-style: none;}
-  /* A modifier, collapsible: its name, on checkbox and buttons, its
-     settings under them. */
-  .modifier {
-    background:#eee;
-    border:2px ridge #ccc;
-    padding:0.2rem;
-    margin:0;
-    font-size:0.9em;
-  }
-  .modifier summary { display: flex; align-items: center; gap: 0.25rem; cursor: pointer; list-style: none; }
-  .modifier summary::-webkit-details-marker { display: none; }
-  .modifier summary::before { content: "▸"; }
-  .modifier details[open] > summary::before { content: "▾"; }
-  .modifier .name { flex: 1; font-weight: bold; }
-  .modifier .params { display: grid; }
-
-  /* Justification: one row per means, minimum / desired / maximum. */
-  .justification {
-    display: grid;
-    grid-template-columns: 1fr repeat(3, 4.5rem);
-    grid-template-areas: "label min desired max";
-  }
-  .justification > input { width: 100%; box-sizing: border-box; }
-
-  #toggleOverlays { position: fixed; top: 0.5rem; right: calc(var(--panel) + 0.5rem); font: inherit; }
-  #timing { position: fixed; bottom: 0.5rem; right: calc(var(--panel) + 0.5rem); color: #888; }
-
-  /* The text drawn on a canvas by the worker, the overlays in SVG over it. */
-  #page { position: relative; }
-  #page canvas { display: block; }
-  #overlayLayer { position: absolute; left: 0; top: 0; pointer-events: none; }
-  #message { white-space: pre-wrap; margin: 1rem; }
-
-  /*********** Baseline, reset styles ***********/
-  input[type="range"] {
-    -webkit-appearance: none;
-    appearance: none;
-    background: transparent;
-    cursor: pointer;
-    width: 100%;
-  }
-
-  /* Removes default focus */
-  input[type="range"]:focus {
-    outline: none;
-  }
-
-  /******** Chrome, Safari, Opera and Edge Chromium styles ********/
-  /* slider track */
-  input[type="range"]::-webkit-slider-runnable-track {
-    background-color: #808080;
-    border-radius: 0rem;
-    height: 0.1rem;
-  }
-
-  /* slider thumb */
-  input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none; /* Override default look */
-    appearance: none;
-    margin-top: -7.2px; /* Centers thumb on the track */
-    background-color: #808080;
-    border-radius: 0rem;
-    height: 1rem;
-    width: 0.5rem;
-  }
-
-  input[type="range"]:focus::-webkit-slider-thumb {
-    outline: 3px solid #808080;
-    outline-offset: 0.125rem;
-  }
-
-  /*********** Firefox styles ***********/
-  /* slider track */
-  input[type="range"]::-moz-range-track {
-    background-color: #808080;
-    border-radius: 0rem;
-    height: 0.1rem;
-  }
-
-  /* slider thumb */
-  input[type="range"]::-moz-range-thumb {
-    background-color: #808080;
-    border: none; /*Removes extra border that FF applies*/
-    border-radius: 0rem;
-    height: 1rem;
-    width: 0.5rem;
-  }
-
-  input[type="range"]:focus::-moz-range-thumb{
-    outline: 1px solid #808080;
-    outline-offset: 1px;
-  }
-</style>
+<link rel="stylesheet" href="demo/demo.css">
 </head>
 <body>
 <form id="controls">
-  <div>Public Typesetting System, early alpha v.0.1.</div>
+  <h1><a href="https://github.com/hlotvonen/public-typesetting-system">Public Typesetting System, early alpha v.0.2.</a></h1>
   <details class="section" data-section="Share" open>
     <summary>Share</summary>
     <button type="button" id="copySettings">Copy text and settings as JSON</button>
@@ -268,7 +110,8 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <summary>Type</summary>
     <label class="field"><span>Font size (pt)</span><input type="number" id="fontSize" value="12" min="1" step="0.1"></label>
     <label class="field"><span>Leading (pt)</span><input type="number" id="leading" value="15" min="1" step="0.1"></label>
-    <label class="field"><span>Auto leading (120%)</span><input type="checkbox" id="autoLeading"></label>
+    <label class="field"><span>Auto leading</span><input type="checkbox" id="autoLeading"></label>
+    <label class="field"><span>Auto leading (% of the size)</span><input type="number" id="autoLeadingPercent" value="120" min="1" step="1"></label>
     <label class="field"><span>Direction</span>
       <select id="direction">
         <option value="ltr" selected>Left to right</option>
@@ -307,15 +150,15 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       <span>Word spacing (%)</span>
       <input type="number" id="wordSpaceMin" value="80" min="0" step="1">
       <input type="number" id="wordSpaceDesired" value="100" min="1" step="1">
-      <input type="number" id="wordSpaceMax" value="150" min="0" step="1">
+      <input type="number" id="wordSpaceMax" value="125" min="0" step="1">
       <span>Letter spacing (%)</span>
-      <input type="number" id="letterSpaceMin" value="0" step="0.1">
+      <input type="number" id="letterSpaceMin" value="-2" step="0.1">
       <input type="number" id="letterSpaceDesired" value="0" step="0.1">
-      <input type="number" id="letterSpaceMax" value="0" step="0.1">
+      <input type="number" id="letterSpaceMax" value="2" step="0.1">
       <span>Glyph scaling (%)</span>
-      <input type="number" id="glyphScaleMin" value="100" min="1" step="0.1">
+      <input type="number" id="glyphScaleMin" value="98" min="1" step="0.1">
       <input type="number" id="glyphScaleDesired" value="100" min="1" step="0.1">
-      <input type="number" id="glyphScaleMax" value="100" min="1" step="0.1">
+      <input type="number" id="glyphScaleMax" value="101" min="1" step="0.1">
       <label><input type="checkbox" id="widthAxis"> Width axis</label>
       <input type="number" id="wdthMin" step="0.1">
       <input type="number" id="wdthDesired" step="0.1">
@@ -348,7 +191,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <label class="field"><span>Hyphenate</span><input type="checkbox" id="hyphenate" checked></label>
     <label class="field"><span>Dictionary</span>
       <select id="hyphenLanguage">
-        <option value="" selected>The text's language</option>
+        <option value="" selected>Auto (based on language)</option>
         <optgroup id="hyphenLanguages" label="Languages"></optgroup>
         <optgroup id="hyphenFilesGroup" label="Your patterns" hidden></optgroup>
       </select>
@@ -452,14 +295,14 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       <button type="button" id="duplicateStyle" class="style-only" title="A copy of the style, after it in the list, to edit">Duplicate</button>
       <button type="button" id="deleteStyle" class="style-only" title="The style goes; text with it keeps its look">Delete style</button>
     </p>
-    <label class="field"><span>Font</span><select id="csFont"><option value="">The paragraph's</option></select></label>
+    <label class="field"><span>Font</span><select id="csFont"><option value="">Auto</option></select></label>
     <label class="field"><span>Font file</span><input type="file" id="csFontFile" accept=".otf,.ttf,font/otf,font/ttf"></label>
     <label class="field"><span>Weight</span><input type="number" id="csWeight" value="" min="1" max="1000" step="1" placeholder="the font's"></label>
     <div id="csAxes"></div>
-    <label class="field"><span>Size (pt)</span><input type="number" id="csFontSize" value="" min="0.1" step="0.1" placeholder="the paragraph's"></label>
+    <label class="field"><span>Size (pt)</span><input type="number" id="csFontSize" value="" min="0.1" step="0.1" placeholder="auto"></label>
     <label class="field"><span>Tracking (1/1000 em)</span><input type="number" id="csTracking" value="0" step="1"></label>
     <label class="field"><span>Horizontal scale (%)</span><input type="number" id="csHorizontalScale" value="100" min="1" step="1"></label>
-    <label class="field"><span>Language</span><select id="csLanguage"><option value="">The paragraph's</option></select></label>
+    <label class="field"><span>Language</span><select id="csLanguage"><option value="">Auto</option></select></label>
     <label class="field"><span>All caps</span><input type="checkbox" id="csAllCaps"></label>
     <label class="field"><span>Small caps</span>
       <select id="csSmallCaps">
@@ -525,7 +368,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     <label class="field"><span>Vertical scale (%)</span><input type="number" id="csVerticalScale" value="100" min="1" step="1"></label>
     <label class="field"><span>Character rotation (°)</span><input type="number" id="csRotate" value="0" step="0.1"></label>
     <label class="field"><span>No hyphenation</span><input type="checkbox" id="csNoHyphenation"></label>
-    <details>
+    <details open>
       <summary>OpenType</summary>
       <label class="field"><span>Ligatures</span><input type="checkbox" id="csLigatures" checked></label>
       <label class="field"><span>Discretionary ligatures</span><input type="checkbox" id="csDiscretionary"></label>
@@ -774,6 +617,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   // the one edited as the sidebar shows it, and each paragraph's.
   function update() {
     keepParagraphStyle();
+    showChanged();
     const [width, height] = ["frameWidth", "frameHeight"].map((id) => $(id).valueAsNumber);
     // Auto height: as tall as the text, the height set kept for when it's off.
     const autoHeight = $("frameAutoHeight").checked;
@@ -841,9 +685,63 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
   const controlValue = (element) => (element.type === "checkbox" ? element.checked
     : element.type === "number" ? (Number.isFinite(element.valueAsNumber) ? element.valueAsNumber : null)
     : element.value);
+  // A control's value as the page's HTML gives it, as controlValue has it:
+  // not as it is when the script runs, which the browser may have filled
+  // in again from before a reload.
+  function htmlValue(element) {
+    if (element.type === "checkbox") return element.defaultChecked;
+    if (element.tagName === "SELECT") return ([...element.options].find((option) => option.defaultSelected) ?? element.options[0])?.value ?? "";
+    if (element.type === "number") return element.defaultValue.trim() === "" || !Number.isFinite(Number(element.defaultValue)) ? null : Number(element.defaultValue);
+    return element.defaultValue;
+  }
   const paragraphControls = () => Object.fromEntries(PARAGRAPH_CONTROLS.map((element) => [element.id, controlValue(element)]));
-  // As the page opens, for a style saved before a control was added.
-  const PARAGRAPH_DEFAULTS = paragraphControls();
+  // The page's, for a style saved before a control was added.
+  const PARAGRAPH_DEFAULTS = Object.fromEntries(PARAGRAPH_CONTROLS.map((element) => [element.id, htmlValue(element)]));
+
+  // Settings not at their defaults are marked (.changed, a lime background),
+  // so what was changed shows: each control's default, as controlValue has
+  // it, by the control. The sidebars' are their values in the HTML (htmlValue);
+  // the width axis's, the font's range and default (showWidthAxis); a
+  // modifier's, off, and its params' their declared defaults
+  // (paramControl). In the Character
+  // panel, a setting is marked if the selection has a value of its own
+  // that isn't the default, or several (mixed). A section's header is
+  // marked if anything in it is. Not marked: the names of styles and what
+  // they're based on, and controls switched off.
+  const defaults = new Map();
+  const NOT_SETTINGS = new Set(["psName", "psBasedOn", "csStyleName", "csBasedOn", "csModifierChoice"]);
+  for (const element of document.querySelectorAll(":is(#controls, #characterPanel) :is(input, select)[id]")) {
+    if (element.type !== "file" && element.type !== "radio" && !NOT_SETTINGS.has(element.id)) defaults.set(element, htmlValue(element));
+  }
+  // Whether a control's value is its default: numbers as numbers, an empty
+  // number as an empty text, colors in either case.
+  function sameSetting(a, b) {
+    if (a === b) return true;
+    const empty = (value) => value === null || value === undefined || value === "";
+    if (empty(a) || empty(b)) return empty(a) && empty(b);
+    if (typeof a !== "boolean" && typeof b !== "boolean" && Number.isFinite(Number(a)) && Number.isFinite(Number(b))) return Math.abs(Number(a) - Number(b)) < 1e-9;
+    return String(a).toLowerCase() === String(b).toLowerCase();
+  }
+  function showChanged() {
+    const changed = new Set(); // the fields marked
+    for (const [element, value] of defaults) {
+      if (!element.isConnected) {
+        defaults.delete(element); // a modifier's, built again
+        continue;
+      }
+      const field = element.closest("label, summary") ?? element;
+      if (!element.disabled && (field.classList.contains("mixed") || !sameSetting(controlValue(element), value))) changed.add(field);
+    }
+    for (const field of document.querySelectorAll(".changed")) if (!changed.has(field)) field.classList.remove("changed");
+    for (const field of changed) field.classList.add("changed");
+    // A section's or a modifier's header, if anything in it is marked,
+    // even while it's closed; a modifier's also if it's on.
+    for (const summary of document.querySelectorAll(":is(#controls, #characterPanel) details > summary")) {
+      const details = summary.parentElement;
+      const inside = [...changed].some((field) => field !== summary && details.contains(field));
+      summary.classList.toggle("changed", changed.has(summary) || inside);
+    }
+  }
   const editedParagraphStyle = () => paragraphStyles.find((each) => each.id === editedParagraph) ?? paragraphStyles[0];
   // A paragraph's style, by the paragraph's index: its index in paragraphStyles.
   const paragraphStyleIndex = (k) => Math.max(paragraphStyles.findIndex((each) => each.id === paragraphStyleIds[k]), 0);
@@ -1044,6 +942,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       if (id === "csLanguage") showLanguageOption($(id), given);
       showValue($(id), typeof given === "number" ? Math.round(given * scale * 1000) / 1000 : invert ? !given : given, mixed);
     }
+    showChanged();
     // After the controls, which show Weight's placeholder as theirs.
     showAxes(shown.layout.font, shown.layout.variations);
     const stroke = shown.paint.stroke;
@@ -1425,7 +1324,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       const settings = (named.length > 0 ? [`[${named.join(" + ")}]`] : []).concat(Object.entries({ ...run.layout, ...run.paint }).filter(([key]) => key !== "directionPin")
         .map(([key, value]) => (value === true ? key : key === "font" ? fontLabel(value)
           : key === "variations" ? Object.entries(value).map(([tag, number]) => `${tag} ${number}`).join(", ")
-            : `${key} ${value === "" ? "the paragraph's" : value}`)))
+            : `${key} ${value === "" ? "auto" : value}`)))
         .concat(run.modifiers.map((use) => registry[use.id]?.name ?? use.id));
       const label = Object.assign(document.createElement("button"), { type: "button", className: "run", title: "Select it" });
       label.textContent = `“${shown.length > 24 ? `${shown.slice(0, 24)}…` : shown}”: ${settings.join(", ")}`;
@@ -1697,6 +1596,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       // The checkbox turns it on; a click on its name opens or closes it.
       const checkbox = Object.assign(document.createElement("input"), { type: "checkbox", checked: use.enabled, title: "On" });
       checkbox.addEventListener("input", () => { use.enabled = checkbox.checked; });
+      defaults.set(checkbox, false);
       const name = Object.assign(document.createElement("span"), { className: "name", textContent: modifier.name ?? modifier.id });
       checkbox.setAttribute("aria-label", `${name.textContent} on`);
 
@@ -1709,9 +1609,10 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
         params.append(paramControl(spec, use.params[key], (value) => { use.params[key] = value; }));
       }
 
-      item.append(collapsible(`modifier:${use.id}`, use.enabled, [checkbox, name, up, down], params));
+      item.append(collapsible(`modifier:${use.id}`, true, [checkbox, name, up, down], params));
       return item;
     }));
+    showChanged();
   }
 
   function moveButton(className, text, index, delta) {
@@ -1785,6 +1686,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     }
 
     if (!label.contains(input)) label.append(text, input);
+    if (spec.default !== undefined) defaults.set(input, spec.default);
     return label;
   }
 
@@ -2013,6 +1915,7 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       return;
     }
     for (const id of ids.slice(1)) Object.assign($(id), { min: axis.min, max: axis.max });
+    defaults.set($("wdthMin"), axis.min).set($("wdthDesired"), axis.default).set($("wdthMax"), axis.max);
     if (reset || !Number.isFinite($("wdthMin").valueAsNumber)) {
       $("wdthMin").value = axis.min;
       $("wdthDesired").value = axis.default;

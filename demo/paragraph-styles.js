@@ -112,6 +112,9 @@ export function engineStyleOf(controls, modifiers = []) {
   const or = (id, fallback) => (Number.isFinite(number(id)) ? number(id) : fallback);
   const fontSize = number("fontSize");
   const leading = c.autoLeading ? "auto" : number("leading");
+  // Auto leading's amount, for the paragraph's auto leading and its runs':
+  // 120% if not set (a style saved before it) or not above 0.
+  const autoLeading = number("autoLeadingPercent") / 100;
   if (!(fontSize > 0) || (leading !== "auto" && !(leading > 0))) return null;
   // Min, desired and max from three controls, as fractions of their percent.
   const triple = (prefix, scale = 100) => {
@@ -131,6 +134,7 @@ export function engineStyleOf(controls, modifiers = []) {
   return {
     font: c.bundledFont || null,
     fontSize, leading,
+    ...(autoLeading > 0 ? { autoLeading } : {}),
     direction: c.direction || "ltr",
     ...(language ? { language } : {}),
     features: String(c.features ?? "").split(/[\s,]+/u).filter(Boolean),
