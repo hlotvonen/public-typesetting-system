@@ -13,6 +13,7 @@
     <summary>Share</summary>
     <button type="button" id="copySettings">Copy text and settings as JSON</button>
     <output id="copySettingsNote"></output>
+    <button type="button" id="saveSettings">Save text and settings as JSON</button>
     <button type="button" id="importSettings">Import text and settings from JSON</button>
     <button type="button" id="resetSettings">Reset all settings</button>
     <button type="button" id="downloadSVG">Download SVG</button>
@@ -2343,6 +2344,15 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
       $("copySettingsNote").value = copied ? "Copied." : "Couldn't copy. See the console.";
       if (!copied) console.log(json);
     }
+  });
+
+  // The text and settings as Copy has them, in a file, pts-settings.json.
+  $("saveSettings").addEventListener("click", () => {
+    const link = Object.assign(document.createElement("a"), {
+      href: URL.createObjectURL(new Blob([settingsJSON({ relevant: true })], { type: "application/json" })), download: "pts-settings.json",
+    });
+    link.click();
+    URL.revokeObjectURL(link.href);
   });
 
   // The page as SVG, from the worker: the text as glyph outlines, with the
