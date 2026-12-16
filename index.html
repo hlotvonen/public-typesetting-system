@@ -14,6 +14,9 @@
     <button type="button" id="copySettings">Copy text and settings as JSON</button>
     <output id="copySettingsNote"></output>
     <button type="button" id="saveSettings">Save text and settings as JSON</button>
+    <button type="button" id="loadSettings">Load text and settings from JSON</button>
+    <input type="file" id="loadSettingsFile" accept=".json,application/json" hidden>
+    <output id="loadSettingsNote"></output>
     <button type="button" id="importSettings">Import text and settings from JSON</button>
     <button type="button" id="resetSettings">Reset all settings</button>
     <button type="button" id="downloadSVG">Download SVG</button>
@@ -2476,21 +2479,37 @@ There now is your insular city of the Manhattoes, belted round by wharves as Ind
     $("importNote").value = "";
     $("importDialog").showModal();
   });
-  $("importConfirm").addEventListener("click", (event) => {
+  // Text and settings as JSON, as Copy and Save have them, set in place of
+  // the page's: kept as its settings, and the page opened again with them.
+  // Why not, if they can't be: null if they could.
+  function useSettingsJSON(json) {
     let imported;
     try {
-      imported = JSON.parse($("importJSON").value);
-    } catch (error) {
-      imported = error;
+      imported = JSON.parse(json);
+    } catch {
+      return "Not valid JSON";
     }
-    if (!imported || typeof imported !== "object" || Array.isArray(imported) || imported instanceof Error) {
-      event.preventDefault();
-      $("importNote").value = imported instanceof Error ? "Not valid JSON" : "Not valid settings";
-      return;
-    }
+    if (!imported || typeof imported !== "object" || Array.isArray(imported)) return "Not valid settings";
     resetting = true;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(imported));
     location.reload();
+    return null;
+  }
+  $("importConfirm").addEventListener("click", (event) => {
+    const problem = useSettingsJSON($("importJSON").value);
+    if (problem) {
+      event.preventDefault();
+      $("importNote").value = problem;
+    }
+  });
+  // A file of them, as Save makes.
+  $("loadSettings").addEventListener("click", () => $("loadSettingsFile").click());
+  $("loadSettingsFile").addEventListener("change", async (event) => {
+    const file = event.target.files[0];
+    event.target.value = ""; // so the same file can be chosen again
+    if (!file) return;
+    const problem = useSettingsJSON(await file.text());
+    $("loadSettingsNote").value = problem ? `${file.name}: ${problem}` : "";
   });
 
   // Undo and redo, as InDesign's: of the text, its formatting, the styles
